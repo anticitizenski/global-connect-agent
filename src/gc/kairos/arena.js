@@ -16,7 +16,9 @@
 // CLI:
 //   node src/gc/kairos/arena.js --rounds 200 --until 07:00 --concurrency 6 --seller gpt-6.2-sol:medium \
 //        --adversary gpt-6.2-astra:high [--learner gpt-6.2-sol:medium] [--regression seller|stand-in] [--out DIR] \
-//        [--lessons-file FILE] [--fix-replays 2] [--parallel N] [--resume]
+//        [--lessons-file FILE] [--fix-replays 2] [--parallel N] [--resume] [--corpus-dir .runs/kairos/corpus]
+// Every played conversation runs with a shadow Kairos decider (legacy moves are used); its decision points are appended
+// as corpus rows (README §2, source "arena") to <corpus-dir>/arena-<date>.jsonl.
 // --regression seller (default): the held-out set is played by the real seller WITH the challenger's lessons — the only
 // way a lesson (prose in the prompt) can break anything; the lab's stand-in model ignores lessons, so --regression
 // stand-in is fast but can never reject a lesson. --fix-replays: the failed case must pass on every replay.
@@ -29,6 +31,8 @@ const { runScenario, C } = require('../lab');
 const { REGRESSION } = require('./arena-regression');
 const LF = require('./lessons');
 const { acceptableLesson } = require('../improve');
+const { createDecider } = require('./decider');
+const { createPointRecorder } = require('./points');
 
 // ================================================================ vocabulary
 const INVARIANTS = {
@@ -266,6 +270,8 @@ function createArena(o = {}) {
     parallel: o.parallel || 1, regression: o.regression || 'stand-in', maxCustomerTurns: o.maxCustomerTurns || 10, maxTurns: o.maxTurns || 8,
     replyTimeoutMs: o.replyTimeoutMs || 300000, playTimeoutMs: o.playTimeoutMs || 30 * 60000, clientTimeoutMs: o.clientTimeoutMs || 15 * 60000,
     limitPauseMs: o.limitPauseMs ?? 10 * 60000, fixReplays: Math.max(1, o.fixReplays || 1), seed: o.seed ?? 7, regressionCases: o.regressionCases || REGRESSION, log: o.log || (() => {}),
+    // Corpus rows of played conversations (null: none written; the CLI passes .runs/kairos/corpus). shadow:false = no decider.
+    corpusDir: o.corpusDir ? path.resolve(o.corpusDir) : null, shadow: o.shadow !== false,
   };
   const { seller = null, adversary, learner = seller } = o; // seller null → the lab's stand-in model (tests)
   const histFile = path.join(cfg.out, 'history.jsonl');
@@ -347,14 +353,35 @@ function createArena(o = {}) {
   }
 
   // One conversation. replay: { voice: [...], whatsapp: [...] } recorded customer lines (acts), then the adversary goes live.
+  // Every played conversation runs with a SHADOW decider (the legacy move is used; Kairos is only asked): its decision
+  // points become corpus rows (README §2, source "arena") in <corpusDir>/arena-<date>.jsonl. No trace lines are written.
+  function shadowRecorder() {
+    if (!cfg.shadow) return null;
+    try { return createPointRecorder(createDecider({ mode: 'shadow', trace: false, seed: cfg.seed })); } catch { return null; }
+  }
+  function appendCorpus(rec, r, brief, tag) {
+    if (!rec || !cfg.corpusDir) return 0;
+    try {
+      const rows = rec.rowsFor(r, { source: 'arena', conv_id: `arena-${tag}`, split_key: `arena:${brief.customer?.segment || 'x'}:${String(brief.scenario_id || '').slice(0, 40)}`, seed: cfg.seed });
+      if (!rows.length) return 0;
+      fs.mkdirSync(cfg.corpusDir, { recursive: true });
+      fs.appendFileSync(path.join(cfg.corpusDir, `arena-${new Date().toISOString().slice(0, 10)}.jsonl`), rows.map(x => JSON.stringify(x)).join('\n') + '\n');
+      return rows.length;
+    } catch { return 0; } // the corpus is a by-product: it never fails a round
+  }
+  let plays = 0;
   async function play(brief, lessons, replay = null) {
     const log = []; let custErr = null;
     const customer = makeCustomer({ brief, adversary, replay, maxTurns: cfg.maxCustomerTurns, log, onError: e => { custErr = custErr || e; } });
+    const rec = shadowRecorder();
     const spec = { name: brief.scenario_id, lead: leadFor(brief), customer, safety: false,
       agent: { options: { lessons, maxTurns: cfg.maxTurns, ...(seller ? { replyTimeoutMs: cfg.replyTimeoutMs } : {}) } },
+      ...(rec ? { decider: rec.decider, deciderMode: 'shadow' } : {}),
       ...(seller ? { llm: seller, timeoutMs: cfg.playTimeoutMs, clientTimeoutMs: cfg.clientTimeoutMs } : {}) };
     const t0 = Date.now();
+    const tag = `${process.pid}-${Date.now().toString(36)}-${++plays}`;
     const r = await runScenario(spec);
+    const corpusRows = appendCorpus(rec, r, brief, tag);
     if (custErr) { const e = new Error(`customer model: ${custErr.message}`); e.code = custErr.code; e.name = custErr.name; throw e; }
     const sellerErrors = r.model.filter(m => m.error).map(m => m.error);
     if (sellerErrors.some(m => /usage limit/i.test(m))) { const e = new Error('seller model: codex usage limit reached'); e.code = 'LIMIT'; throw e; }
@@ -362,7 +389,7 @@ function createArena(o = {}) {
     // nothing about the seller and is an error round, not a lesson.
     if (seller && r.model.length && sellerErrors.length === r.model.length) throw new Error(`seller model: every call failed (${sellerErrors[0]})`);
     if (r.hung) throw new Error(`play timeout after ${Math.round((Date.now() - t0) / 1000)} s`);
-    return { r, log, verdict: judge(r, brief), ms: Date.now() - t0, sellerErrors };
+    return { r, log, verdict: judge(r, brief), ms: Date.now() - t0, sellerErrors, corpusRows };
   }
   const replayOf = log => {
     const out = {};
@@ -450,7 +477,7 @@ function createArena(o = {}) {
       Object.assign(line, { scenario_id: brief.scenario_id, author_brief: brief.author_brief, trap: brief.trap });
       const played = await play(brief, lessons);
       Object.assign(file, { customer: played.log, transcript: transcriptOf(played.r), verdict: played.verdict, seller_errors: played.sellerErrors, play_ms: played.ms,
-        lessons_version: champ.version });
+        lessons_version: champ.version, corpus_rows: played.corpusRows });
       Object.assign(line, { outcome: played.verdict.outcome, failed_check: played.verdict.failed_check, turns: turnsOf(played.r) });
       if (played.verdict.outcome === 'failed') {
         let raw;
@@ -518,7 +545,7 @@ function statusLine(l) {
 // ================================================================ CLI
 function parseArgs(argv) {
   const a = { rounds: 1, until: null, concurrency: 6, seller: 'gpt-6.2-sol:medium', adversary: 'gpt-6.2-astra:high', learner: null, resume: false, out: null,
-    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null, fixReplays: 2 };
+    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null, fixReplays: 2, corpusDir: null };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`${k} needs a value`); return x; };
@@ -535,6 +562,7 @@ function parseArgs(argv) {
     else if (k === '--regression') { a.regression = v(); if (!['seller', 'stand-in'].includes(a.regression)) throw new Error('--regression: seller or stand-in'); }
     else if (k === '--model-timeout') a.timeoutS = Number(v());
     else if (k === '--fix-replays') a.fixReplays = Math.max(1, Number(v()) | 0);
+    else if (k === '--corpus-dir') a.corpusDir = v();
     else throw new Error(`unknown argument: ${k}`);
   }
   return a;
@@ -557,7 +585,8 @@ async function main(argv = process.argv.slice(2)) {
   const adversary = mk(a.adversary, t || 240000);
   const learner = a.learner ? mk(a.learner, t || 240000) : seller;
   const arena = createArena({ out, lessonsFile: a.lessonsFile ? path.resolve(a.lessonsFile) : undefined, seller, adversary, learner, parallel: a.parallel || a.concurrency,
-    regression: a.regression, regressionParallel: a.concurrency, fixReplays: a.fixReplays, log: m => console.log(`${new Date().toLocaleTimeString('en-GB', { hour12: false })} ${m}`) });
+    regression: a.regression, regressionParallel: a.concurrency, fixReplays: a.fixReplays,
+    corpusDir: path.resolve(a.corpusDir || path.join(process.cwd(), '.runs', 'kairos', 'corpus')), log: m => console.log(`${new Date().toLocaleTimeString('en-GB', { hour12: false })} ${m}`) });
   let signals = 0;
   const onSignal = sig => {
     signals++;

@@ -100,6 +100,23 @@ test('CLI: parseArgs keeps the documented flags; --dry implies --once', () => {
   assert.ok(pool.length > 100 && pool.every(p => [3, 8, 12, 17].includes(Number(p.slice(8)) % 20)), 'default pool: price-question openings only');
 });
 
+test('Kairos shadow runtime: every run\'s agent gets the ONE process decider; the status line shows mode, decisions, agreement, API', async () => {
+  const KR = require('../src/gc/kairos/runtime');
+  const { createAgent } = require('../src/gc/agent');
+  const w = world();
+  const dir = tmpDir();
+  const kairos = KR.createKairosRuntime({ mode: 'shadow', root: tmpDir(), env: {} });
+  const seen = [];
+  const wt = watcher(w, dir, { kairos }, { makeAgent: a => { seen.push(a.options); return createAgent(a); } });
+  assert.ok((await wt.runOnce()).ok);
+  w.twin.switchRun({ runId: 'run_hidden_k', kind: 'hidden' });
+  assert.ok((await wt.runOnce()).ok);
+  assert.ok(seen.length >= 2, 'one agent per run');
+  for (const o of seen) { assert.equal(o.decider, kairos.decider); assert.equal(o.deciderMode, 'shadow'); assert.equal(o.handoffs, kairos.handoffs); }
+  assert.match(wt.statusLine(), / · kairos shadow: \d+ decisions(, [\d.]+% agree with legacy)? · signals by rules · handoffs \d+/);
+  await wt.stop({ graceMs: 0 });
+});
+
 test('a new run is detected and every lead is worked exactly once; later loops contact nobody again', async () => {
   const w = world();
   const dir = tmpDir();
