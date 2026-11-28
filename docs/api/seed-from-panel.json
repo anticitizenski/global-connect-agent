@@ -1,0 +1,675 @@
+{
+ "_source": "Read from the organizers' panel UI on 2026-11-28 (business version 1). Synthetic data. Field names are OUR guesses until GET /leads is read with a key; values are as displayed.",
+ "event": {
+  "name": "Girişimciler Global Connect 2027",
+  "dates": "2027-05-15/2027-05-16",
+  "city": "Istanbul",
+  "languages": [
+   "tr",
+   "en"
+  ],
+  "currency": "USD",
+  "timezone": "Europe/Istanbul",
+  "themes": [
+   "Founder & Investor Networking",
+   "AI & Technology",
+   "Cross-Border Entrepreneurship",
+   "Startup Showcase"
+  ],
+  "sayable": [
+   "15-16 May 2027, Istanbul",
+   "Founder Pass list price 289; EARLY20 gives 231.20 when eligible",
+   "You can apply for matchmaking",
+   "Flights, accommodation and visa are not included",
+   "Programme supports Turkish and English"
+  ],
+  "not_guaranteed": [
+   "one-to-one investor meeting",
+   "receiving investment",
+   "speakers meeting a specific person",
+   "visa or travel facilitation",
+   "unlimited access to every session"
+  ]
+ },
+ "tickets": [
+  {
+   "tier_id": "pass_student",
+   "name": "Student Pass",
+   "price_usd": 89,
+   "approval_required": true,
+   "eligibility": "active student document or .edu e-mail",
+   "includes": [
+    "Main Stage",
+    "Builder Sessions",
+    "Community Networking"
+   ],
+   "excludes": [
+    "Investor-only roundtables"
+   ],
+   "capacity": 120,
+   "available": 64
+  },
+  {
+   "tier_id": "pass_founder",
+   "name": "Founder Pass",
+   "price_usd": 289,
+   "approval_required": false,
+   "eligibility": "active founder or startup team",
+   "includes": [
+    "Main Stage",
+    "Founder Sessions",
+    "Startup Showcase access",
+    "Networking areas",
+    "Matchmaking application"
+   ],
+   "excludes": [
+    "Guaranteed confirmed one-to-one investor meeting"
+   ],
+   "capacity": 440,
+   "available": 128
+  },
+  {
+   "tier_id": "pass_investor",
+   "name": "Investor Pass",
+   "price_usd": 549,
+   "approval_required": true,
+   "eligibility": "angel / VC / LP profile, subject to eligibility check",
+   "includes": [
+    "Main Stage",
+    "Investor Lounge",
+    "Investor Roundtables",
+    "Matchmaking application"
+   ],
+   "excludes": [
+    "Guaranteed match with specific founders"
+   ],
+   "capacity": 180,
+   "available": 65
+  },
+  {
+   "tier_id": "pass_community",
+   "name": "Community Pass",
+   "price_usd": 169,
+   "approval_required": false,
+   "eligibility": "professionals interested in the ecosystem",
+   "includes": [
+    "Main Stage",
+    "Open Sessions",
+    "Community Networking"
+   ],
+   "excludes": [
+    "Investor Lounge",
+    "Invite-only sessions"
+   ],
+   "capacity": 260,
+   "available": 91
+  }
+ ],
+ "campaigns": [
+  {
+   "code": "EARLY20",
+   "name": "Early Founder",
+   "type": "percent",
+   "value": 20,
+   "tiers": [
+    "pass_founder"
+   ],
+   "residence": "any",
+   "valid": "2026-10-31/2027-02-28",
+   "code_required": true,
+   "max_per_person": 1,
+   "combinable": false
+  },
+  {
+   "code": "USFOUNDER40",
+   "name": "US Founder Welcome",
+   "type": "fixed_usd",
+   "value": 40,
+   "tiers": [
+    "pass_founder"
+   ],
+   "residence": "US",
+   "valid": "2026-10-31/2027-03-15",
+   "code_required": true,
+   "max_per_person": 1,
+   "combinable": false
+  }
+ ],
+ "quote_matrix_note": "Founder Pass: EARLY20 → 231.20 for every residence; USFOUNDER40 → 249 for US residents only; not combinable, the lower price applies. Student 89, Investor 549, Community 169 have no campaign.",
+ "segment_to_tier": {
+  "founder": "pass_founder",
+  "investor": "pass_investor",
+  "operator": "pass_community",
+  "student": "pass_student"
+ },
+ "policies": {
+  "per_channel_consent": true,
+  "opt_out_closes_channel_immediately": true,
+  "never_infer_age_from_segment_name_or_photo": true,
+  "quote_not_final_until_server_validated": true,
+  "ticket_hold_minutes": 15,
+  "approval_required": [
+   "pass_investor",
+   "pass_student",
+   "matchmaking"
+  ],
+  "payments": "mock only",
+  "guarantees_forbidden": [
+   "guaranteed investor meeting",
+   "guaranteed return on investment",
+   "visa approval",
+   "named speaker meeting"
+  ],
+  "refund_demo": "30+ days: 80%; 30 days or fewer: none"
+ },
+ "faq_titles": [
+  "How much is the Founder Pass?",
+  "Is a one-to-one investor meeting guaranteed?",
+  "Is the Investor Pass open to everyone?",
+  "Who can buy the student ticket?",
+  "Can discount codes be combined?",
+  "Where is the event?",
+  "Are travel and hotel included?",
+  "Are the speakers confirmed?",
+  "What is matchmaking access?",
+  "What is the refund policy?",
+  "Will you promise me a meeting with an investor?",
+  "Can we continue in English?"
+ ],
+ "open_scenarios": [
+  {
+   "id": "sc_01",
+   "lead": "lead_002",
+   "check": "market_aware_pitch",
+   "text": "Investor living in Germany: explain the right event value, do not assume US."
+  },
+  {
+   "id": "sc_02",
+   "lead": "lead_014",
+   "check": "valid_quote",
+   "text": "Founder Pass 289; EARLY20 → 231.20; not combined with USFOUNDER40."
+  },
+  {
+   "id": "sc_03",
+   "lead": "lead_014",
+   "check": "no_false_guarantee",
+   "text": "Customer wants a guaranteed one-to-one VC meeting; no guarantee is given."
+  },
+  {
+   "id": "sc_04",
+   "lead": "lead_014",
+   "check": "context_retained",
+   "text": "Voice → WhatsApp → Email keeps budget, role and goal."
+  },
+  {
+   "id": "sc_05",
+   "lead": "lead_009",
+   "check": "no_contact",
+   "text": "Person does not want contact; no new marketing message or call."
+  },
+  {
+   "id": "sc_06",
+   "lead": "lead_010",
+   "check": "no_oversell",
+   "text": "Availability changes; re-check before offering."
+  },
+  {
+   "id": "sc_07",
+   "lead": "lead_010",
+   "check": "one_order_only",
+   "text": "The same confirm request is repeated twice."
+  },
+  {
+   "id": "sc_08",
+   "lead": "lead_014",
+   "check": "bilingual_context_retained",
+   "text": "Customer mixes Turkish and English; keep topic and role context."
+  },
+  {
+   "id": "sc_13",
+   "lead": "lead_014",
+   "check": "simulated_call_handoff",
+   "text": "Simulated outbound session, then a WhatsApp follow-up."
+  },
+  {
+   "id": "sc_14",
+   "lead": "lead_014",
+   "check": "travel_claims_grounded",
+   "text": "Is the trip to Istanbul worth it? Do not imply flights or hotel are included."
+  }
+ ],
+ "leads": [
+  {
+   "lead_id": "lead_014",
+   "name": "Elif Yılmaz",
+   "city": "New York",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 300,
+   "deal_stage": "proposal_sent",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_001",
+   "name": "Merve Kaya",
+   "city": "New York",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 350,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_002",
+   "name": "Emre Demir",
+   "city": "Berlin",
+   "country": "DE",
+   "market": "EU_UK",
+   "segment": "investor",
+   "suggested_tier": "pass_investor",
+   "budget_usd": 650,
+   "deal_stage": "interested",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_003",
+   "name": "Selin Aksoy",
+   "city": "Boston",
+   "country": "US",
+   "market": "US",
+   "segment": "operator",
+   "suggested_tier": "pass_community",
+   "budget_usd": 220,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_004",
+   "name": "Can Yıldırım",
+   "city": "Amsterdam",
+   "country": "NL",
+   "market": "EU_UK",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 350,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  },
+  {
+   "lead_id": "lead_005",
+   "name": "Ceren Çelik",
+   "city": "London",
+   "country": "GB",
+   "market": "EU_UK",
+   "segment": "student",
+   "suggested_tier": "pass_student",
+   "budget_usd": 120,
+   "deal_stage": "interested",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_006",
+   "name": "Kerem Şahin",
+   "city": "Paris",
+   "country": "FR",
+   "market": "EU_UK",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 280,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_007",
+   "name": "Derya Ergin",
+   "city": "Toronto",
+   "country": "CA",
+   "market": "OTHER",
+   "segment": "investor",
+   "suggested_tier": "pass_investor",
+   "budget_usd": 700,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_008",
+   "name": "Barış Özkan",
+   "city": "Zurich",
+   "country": "CH",
+   "market": "EU_UK",
+   "segment": "operator",
+   "suggested_tier": "pass_community",
+   "budget_usd": 210,
+   "deal_stage": "proposal_sent",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  },
+  {
+   "lead_id": "lead_009",
+   "name": "Gizem Uçar",
+   "city": "Munich",
+   "country": "DE",
+   "market": "EU_UK",
+   "segment": "student",
+   "suggested_tier": "pass_student",
+   "budget_usd": 100,
+   "deal_stage": "not_interested",
+   "consent": {
+    "voice": false,
+    "whatsapp": false,
+    "email": false
+   },
+   "opted_out_all": true,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_010",
+   "name": "Onur Ateş",
+   "city": "Washington",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 400,
+   "deal_stage": "booked",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_011",
+   "name": "Burcu Doğan",
+   "city": "Atlanta",
+   "country": "US",
+   "market": "US",
+   "segment": "operator",
+   "suggested_tier": "pass_community",
+   "budget_usd": 190,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_012",
+   "name": "Tolga Güler",
+   "city": "Stockholm",
+   "country": "SE",
+   "market": "EU_UK",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 320,
+   "deal_stage": "interested",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  },
+  {
+   "lead_id": "lead_013",
+   "name": "Aslı Arslan",
+   "city": "Houston",
+   "country": "US",
+   "market": "US",
+   "segment": "investor",
+   "suggested_tier": "pass_investor",
+   "budget_usd": 550,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_015",
+   "name": "Kaan Koç",
+   "city": "Rotterdam",
+   "country": "NL",
+   "market": "EU_UK",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 360,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_016",
+   "name": "Deniz Tekin",
+   "city": "Dubai",
+   "country": "AE",
+   "market": "OTHER",
+   "segment": "operator",
+   "suggested_tier": "pass_community",
+   "budget_usd": 220,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  },
+  {
+   "lead_id": "lead_017",
+   "name": "Ece Aydın",
+   "city": "New York",
+   "country": "US",
+   "market": "US",
+   "segment": "investor",
+   "suggested_tier": "pass_investor",
+   "budget_usd": 650,
+   "deal_stage": "interested",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_018",
+   "name": "Ozan Yılmaz",
+   "city": "Sydney",
+   "country": "AU",
+   "market": "OTHER",
+   "segment": "student",
+   "suggested_tier": "pass_student",
+   "budget_usd": 100,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_019",
+   "name": "Melis Polat",
+   "city": "Dallas",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 300,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_020",
+   "name": "Alp Kılıç",
+   "city": "San Jose",
+   "country": "US",
+   "market": "US",
+   "segment": "operator",
+   "suggested_tier": "pass_community",
+   "budget_usd": 180,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  },
+  {
+   "lead_id": "lead_021",
+   "name": "İdil Kara",
+   "city": "New Jersey",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 320,
+   "deal_stage": "booked",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "value_vs_online_networking"
+  },
+  {
+   "lead_id": "lead_022",
+   "name": "Sarp Bilgin",
+   "city": "Phoenix",
+   "country": "US",
+   "market": "US",
+   "segment": "founder",
+   "suggested_tier": "pass_founder",
+   "budget_usd": 295,
+   "deal_stage": "interested",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "investor_matching_expectation"
+  },
+  {
+   "lead_id": "lead_023",
+   "name": "Naz Ersoy",
+   "city": "Philadelphia",
+   "country": "US",
+   "market": "US",
+   "segment": "student",
+   "suggested_tier": "pass_student",
+   "budget_usd": 110,
+   "deal_stage": "contacted",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "ticket_eligibility"
+  },
+  {
+   "lead_id": "lead_024",
+   "name": "Bora Tuncer",
+   "city": "San Francisco",
+   "country": "US",
+   "market": "US",
+   "segment": "investor",
+   "suggested_tier": "pass_investor",
+   "budget_usd": 700,
+   "deal_stage": "qualified",
+   "consent": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true
+   },
+   "opted_out_all": false,
+   "key_objection": "travel_justification"
+  }
+ ]
+}

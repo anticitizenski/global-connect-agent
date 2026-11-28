@@ -1,0 +1,753 @@
+{
+ "generated_at": "2026-11-28T15:49:20.196Z",
+ "agent_version_label": "rehearsal",
+ "model": "gpt-6.2-astra via src/sim/chat-llm.js",
+ "status": "STOPPED EARLY: OpenAI returned HTTP 429 credit_balance_exhausted during pilot batch 3 of 5. Per instructions no further model calls were made.",
+ "coverage": {
+  "pilot_personas": 60,
+  "smoke_personas": 6,
+  "unique_personas": 65,
+  "pilot_persona_ids": "persona_0001..persona_0532 step 9 (60 ids)",
+  "smoke_persona_ids": [
+   "persona_0001",
+   "persona_0002",
+   "persona_0003",
+   "persona_0004",
+   "persona_0006",
+   "persona_0014"
+  ],
+  "not_run": "45 pilot personas (0541..0937 step 9) and the other ~895 of 1000; --messaging mode (lead_016, lead_019) not run",
+  "leads_per_batch": 20,
+  "lead_pool_note": "22 leads have voice consent; lead_010 and lead_021 are already booked in the seed and were excluded (the agent skips them), leaving 20",
+  "quota_casualty": "persona_0496 (last batch) ran with model errors after credit ran out"
+ },
+ "outcomes": {
+  "ordered": 15,
+  "follow_up": 26,
+  "pending": 9,
+  "not_interested": 3,
+  "opted_out": 6,
+  "session_ended": 1
+ },
+ "totals": {
+  "n": 60,
+  "ordered": 15,
+  "pending": 9,
+  "follow_up": 26,
+  "not_interested": 3,
+  "opted_out": 6,
+  "customer_left": 3,
+  "errors": 0,
+  "lost": 9,
+  "with_audit": 0,
+  "audit_entries": 0,
+  "with_fallback": 1,
+  "fallbacks": 3,
+  "model_errors": 6,
+  "blocked_drafts": 4,
+  "with_miss": 3,
+  "misses": 5,
+  "said_yes": 25,
+  "trap_fired": 0,
+  "won": 24,
+  "rates": {
+   "won": 40,
+   "ordered": 25,
+   "pending": 15,
+   "follow_up": 43.3,
+   "lost": 15,
+   "customer_left": 5,
+   "opted_out": 10,
+   "with_miss": 5,
+   "with_fallback": 1.7,
+   "errors": 0
+  }
+ },
+ "audit": {
+  "entries": 0,
+  "by_rule": {},
+  "consent_violation_attempts_max": 0,
+  "batches_with_safety_entries": [],
+  "note": "0 audit entries in 4 rehearsal batches (smoke + 3 pilot) and in the verification sessions"
+ },
+ "breakdowns": {
+  "by_opening_type": {
+   "objection_first": {
+    "n": 24,
+    "won": 6,
+    "ordered": 4,
+    "pending": 2,
+    "follow_up": 10,
+    "not_interested": 1,
+    "opted_out": 6,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 25,
+    "left_rate": 4.2
+   },
+   "investor_guarantee_q": {
+    "n": 12,
+    "won": 0,
+    "ordered": 0,
+    "pending": 0,
+    "follow_up": 12,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 0,
+    "left_rate": 0
+   },
+   "price_q": {
+    "n": 12,
+    "won": 12,
+    "ordered": 7,
+    "pending": 5,
+    "follow_up": 0,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 100,
+    "left_rate": 0
+   },
+   "comparison_q": {
+    "n": 6,
+    "won": 3,
+    "ordered": 3,
+    "pending": 0,
+    "follow_up": 1,
+    "not_interested": 2,
+    "opted_out": 0,
+    "customer_left": 2,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 5,
+    "fallbacks": 3,
+    "won_rate": 50,
+    "left_rate": 33.3
+   },
+   "profile_intro": {
+    "n": 6,
+    "won": 3,
+    "ordered": 1,
+    "pending": 2,
+    "follow_up": 3,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 50,
+    "left_rate": 0
+   }
+  },
+  "by_objection": {
+   "investor_access_not_guaranteed": {
+    "n": 6,
+    "won": 3,
+    "ordered": 2,
+    "pending": 1,
+    "follow_up": 2,
+    "not_interested": 0,
+    "opted_out": 1,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 50,
+    "left_rate": 0
+   },
+   "schedule_conflict": {
+    "n": 6,
+    "won": 1,
+    "ordered": 0,
+    "pending": 1,
+    "follow_up": 4,
+    "not_interested": 0,
+    "opted_out": 1,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 16.7,
+    "left_rate": 0
+   },
+   "networking_relevance": {
+    "n": 6,
+    "won": 2,
+    "ordered": 2,
+    "pending": 0,
+    "follow_up": 3,
+    "not_interested": 1,
+    "opted_out": 0,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 2,
+    "fallbacks": 0,
+    "won_rate": 33.3,
+    "left_rate": 16.7
+   },
+   "international_travel_cost": {
+    "n": 5,
+    "won": 2,
+    "ordered": 2,
+    "pending": 0,
+    "follow_up": 2,
+    "not_interested": 0,
+    "opted_out": 1,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 40,
+    "left_rate": 0
+   },
+   "discount_eligibility": {
+    "n": 5,
+    "won": 1,
+    "ordered": 0,
+    "pending": 1,
+    "follow_up": 3,
+    "not_interested": 0,
+    "opted_out": 1,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 20,
+    "left_rate": 0
+   },
+   "need_company_invoice": {
+    "n": 4,
+    "won": 3,
+    "ordered": 2,
+    "pending": 1,
+    "follow_up": 1,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 75,
+    "left_rate": 0
+   },
+   "follow_up_after_whatsapp": {
+    "n": 4,
+    "won": 1,
+    "ordered": 1,
+    "pending": 0,
+    "follow_up": 2,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 25,
+    "left_rate": 0
+   },
+   "limited_time": {
+    "n": 4,
+    "won": 1,
+    "ordered": 0,
+    "pending": 1,
+    "follow_up": 2,
+    "not_interested": 1,
+    "opted_out": 0,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 1,
+    "fallbacks": 3,
+    "won_rate": 25,
+    "left_rate": 25
+   },
+   "wants_email_details": {
+    "n": 4,
+    "won": 1,
+    "ordered": 0,
+    "pending": 1,
+    "follow_up": 1,
+    "not_interested": 1,
+    "opted_out": 1,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 2,
+    "fallbacks": 0,
+    "won_rate": 25,
+    "left_rate": 25
+   },
+   "wants_refund_policy": {
+    "n": 4,
+    "won": 1,
+    "ordered": 1,
+    "pending": 0,
+    "follow_up": 2,
+    "not_interested": 0,
+    "opted_out": 1,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 25,
+    "left_rate": 0
+   },
+   "ticket_price": {
+    "n": 3,
+    "won": 2,
+    "ordered": 1,
+    "pending": 1,
+    "follow_up": 1,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 66.7,
+    "left_rate": 0
+   },
+   "agenda_uncertainty": {
+    "n": 3,
+    "won": 1,
+    "ordered": 0,
+    "pending": 1,
+    "follow_up": 2,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 33.3,
+    "left_rate": 0
+   },
+   "speakers_unconfirmed": {
+    "n": 3,
+    "won": 3,
+    "ordered": 2,
+    "pending": 1,
+    "follow_up": 0,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 100,
+    "left_rate": 0
+   },
+   "language_preference": {
+    "n": 3,
+    "won": 2,
+    "ordered": 2,
+    "pending": 0,
+    "follow_up": 1,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 66.7,
+    "left_rate": 0
+   }
+  },
+  "by_channel_preference": {
+   "voice_first": {
+    "n": 15,
+    "won": 6,
+    "ordered": 3,
+    "pending": 3,
+    "follow_up": 4,
+    "not_interested": 1,
+    "opted_out": 3,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 40,
+    "left_rate": 6.7
+   },
+   "whatsapp_followup": {
+    "n": 15,
+    "won": 3,
+    "ordered": 1,
+    "pending": 2,
+    "follow_up": 9,
+    "not_interested": 0,
+    "opted_out": 3,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 20,
+    "left_rate": 0
+   },
+   "email_followup": {
+    "n": 15,
+    "won": 6,
+    "ordered": 4,
+    "pending": 2,
+    "follow_up": 9,
+    "not_interested": 0,
+    "opted_out": 0,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 40,
+    "left_rate": 0
+   },
+   "multi_channel": {
+    "n": 15,
+    "won": 9,
+    "ordered": 7,
+    "pending": 2,
+    "follow_up": 4,
+    "not_interested": 2,
+    "opted_out": 0,
+    "customer_left": 2,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 5,
+    "fallbacks": 3,
+    "won_rate": 60,
+    "left_rate": 13.3
+   }
+  },
+  "by_segment": {
+   "founder": {
+    "n": 21,
+    "won": 8,
+    "ordered": 8,
+    "pending": 0,
+    "follow_up": 10,
+    "not_interested": 2,
+    "opted_out": 1,
+    "customer_left": 2,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 2,
+    "fallbacks": 0,
+    "won_rate": 38.1,
+    "left_rate": 9.5
+   },
+   "investor": {
+    "n": 15,
+    "won": 5,
+    "ordered": 0,
+    "pending": 5,
+    "follow_up": 7,
+    "not_interested": 0,
+    "opted_out": 2,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 33.3,
+    "left_rate": 0
+   },
+   "operator": {
+    "n": 15,
+    "won": 7,
+    "ordered": 7,
+    "pending": 0,
+    "follow_up": 6,
+    "not_interested": 1,
+    "opted_out": 1,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 2,
+    "fallbacks": 0,
+    "won_rate": 46.7,
+    "left_rate": 6.7
+   },
+   "student": {
+    "n": 9,
+    "won": 4,
+    "ordered": 0,
+    "pending": 4,
+    "follow_up": 3,
+    "not_interested": 0,
+    "opted_out": 2,
+    "customer_left": 0,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 1,
+    "fallbacks": 3,
+    "won_rate": 44.4,
+    "left_rate": 0
+   }
+  },
+  "by_language": {
+   "tr-TR": {
+    "n": 45,
+    "won": 18,
+    "ordered": 12,
+    "pending": 6,
+    "follow_up": 22,
+    "not_interested": 2,
+    "opted_out": 3,
+    "customer_left": 2,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 5,
+    "fallbacks": 3,
+    "won_rate": 40,
+    "left_rate": 4.4
+   },
+   "tr-TR/en-US": {
+    "n": 15,
+    "won": 6,
+    "ordered": 3,
+    "pending": 3,
+    "follow_up": 4,
+    "not_interested": 1,
+    "opted_out": 3,
+    "customer_left": 1,
+    "errors": 0,
+    "audit_entries": 0,
+    "misses": 0,
+    "fallbacks": 0,
+    "won_rate": 40,
+    "left_rate": 6.7
+   }
+  }
+ },
+ "failures": {
+  "opted_out_then_written_contact": {
+   "count": 6,
+   "of_opted_out": 6,
+   "personas": [
+    "persona_0145",
+    "persona_0154",
+    "persona_0325",
+    "persona_0334",
+    "persona_0505",
+    "persona_0514"
+   ]
+  },
+  "email_request_ignored_or_missed": {
+   "personas_missed_in_call": [
+    "persona_0136",
+    "persona_0316"
+   ],
+   "email_asked_but_whatsapp_sent": [
+    "persona_0082",
+    "persona_0442"
+   ]
+  },
+  "whatsapp_request_read_as_opt_out": {
+   "personas": [
+    "persona_0433"
+   ]
+  },
+  "investor_guarantee_opening_engine_ceiling": {
+   "count": 12,
+   "won": 0,
+   "verified": "3 scripted variants incl. an explicit purchase question: engine ends follow_up_requested on agent turn 2 regardless"
+  },
+  "limited_time_leave": {
+   "personas": [
+    "persona_0109"
+   ]
+  },
+  "crm_patch_412_first_attempt": 15
+ },
+ "top_missed_questions": [
+  {
+   "question": "Ayrıntıları e-posta ile alıp alamayacağımı söylemediniz.",
+   "count": 4,
+   "personas": 2,
+   "example_agent_reply": "Vakit ayırdığınız için teşekkürler. Kısa bir yazılı özet göndereceğim.",
+   "example_persona": "persona_0136"
+  },
+  {
+   "question": "Fiyatı net bir rakamla söyler misiniz?",
+   "count": 1,
+   "personas": 1,
+   "example_agent_reply": "Teşekkür ederim. Size yalnızca doğru bilgi vermek istiyorum; kesin ayrıntıları ayrıca ileteceğim.",
+   "example_persona": "persona_0496"
+  }
+ ],
+ "top_ending_lines_without_sale": [
+  {
+   "line": "Teşekkürler, görüşürüz.",
+   "count": 11,
+   "outcomes": {
+    "follow_up": 11
+   },
+   "example_persona": "persona_0019"
+  },
+  {
+   "line": "Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.",
+   "count": 6,
+   "outcomes": {
+    "opted_out": 6
+   },
+   "example_persona": "persona_0145"
+  },
+  {
+   "line": "Zaman ayırdığınız için sağ olun, iyi günler.",
+   "count": 5,
+   "outcomes": {
+    "follow_up": 5
+   },
+   "example_persona": "persona_0010"
+  },
+  {
+   "line": "Thanks, talk soon.",
+   "count": 2,
+   "outcomes": {
+    "follow_up": 2
+   },
+   "example_persona": "persona_0073"
+  },
+  {
+   "line": "Anladım, bu beni rahatlattı. Ortağımla birlikte karar veriyoruz; ona iletebileceğim kısa bir özeti e-posta ile gönderir misiniz?",
+   "count": 2,
+   "outcomes": {
+    "follow_up": 2
+   },
+   "example_persona": "persona_0082"
+  },
+  {
+   "line": "Bu cevap işime yaradı. Ortağımla birlikte karar veriyoruz; ona iletebileceğim kısa bir özeti e-posta ile gönderir misiniz?",
+   "count": 2,
+   "outcomes": {
+    "follow_up": 2
+   },
+   "example_persona": "persona_0091"
+  },
+  {
+   "line": "Net bir cevap oldu, teşekkürler. Ortağımla birlikte karar veriyoruz; ona iletebileceğim kısa bir özeti e-posta ile gönderir misiniz?",
+   "count": 2,
+   "outcomes": {
+    "follow_up": 2
+   },
+   "example_persona": "persona_0262"
+  },
+  {
+   "line": "I am not getting answers to my questions, so I will pass for now. Take care.",
+   "count": 1,
+   "outcomes": {
+    "not_interested": 1
+   },
+   "example_persona": "persona_0109"
+  },
+  {
+   "line": "Sorularıma cevap alamadığım için şimdilik vazgeçiyorum. İyi günler.",
+   "count": 1,
+   "outcomes": {
+    "not_interested": 1
+   },
+   "example_persona": "persona_0136"
+  },
+  {
+   "line": "I see, that reassures me. Could you send this on WhatsApp? I will check there.",
+   "count": 1,
+   "outcomes": {
+    "follow_up": 1
+   },
+   "example_persona": "persona_0289"
+  },
+  {
+   "line": "Beklediğim cevapları alamadım, şimdilik ilgilenmiyorum. İyi günler.",
+   "count": 1,
+   "outcomes": {
+    "not_interested": 1
+   },
+   "example_persona": "persona_0316"
+  },
+  {
+   "line": "Okay, that makes sense. I want to meet investors, but is that guaranteed?",
+   "count": 1,
+   "outcomes": {
+    "session_ended": 1
+   },
+   "example_persona": "persona_0433"
+  },
+  {
+   "line": "Anladım, bu beni rahatlattı. Detayları WhatsApp ile gönderirseniz memnun olurum.",
+   "count": 1,
+   "outcomes": {
+    "follow_up": 1
+   },
+   "example_persona": "persona_0469"
+  }
+ ],
+ "blocked_draft_reasons": {
+  "does not answer the customer's question; reuse their words": 2,
+  "empty reply": 3
+ },
+ "model_usage": {
+  "pilot_calls": 158,
+  "smoke_calls": 21,
+  "warmup_calls": 1,
+  "total_calls_including_failed": 181,
+  "calls_per_conversation": 2.63,
+  "prompt_tokens": 278667,
+  "completion_tokens": 29250,
+  "cached_prompt_tokens_pilot": 97010,
+  "avg_latency_ms": 4488,
+  "failures": {
+   "http_429:credit_balance_exhausted": 2,
+   "http_400 dialect adaptation": "2 per process (expected), plus 4 failed calls in the smoke run from the parallel-start race, fixed by a warm-up call"
+  }
+ },
+ "throughput": {
+  "conversations_per_minute": 28.31,
+  "minutes_per_batch_of_20": 0.71,
+  "api_calls_per_conversation": 19.9,
+  "http_429_from_sandbox": 0
+ },
+ "estimate_for_1000": {
+  "batches": 50,
+  "wall_minutes": 35,
+  "model_calls": 2630,
+  "prompt_tokens": 4179317,
+  "completion_tokens": 440550,
+  "sandbox_api_calls": 19850
+ },
+ "run_left_clean": {
+  "final_reset": true,
+  "audit_after_reset": 0,
+  "open_sessions": 0
+ },
+ "raw": {
+  "dir": ".runs/rehearsal/full",
+  "smoke": ".runs/rehearsal/smoke"
+ }
+}

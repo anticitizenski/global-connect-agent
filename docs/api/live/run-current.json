@@ -1,0 +1,15 @@
+{
+ "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+ "team_id": "bd4d95a2-8d90-40cf-be60-832ae2f67696",
+ "kind": "dev",
+ "status": "active",
+ "scenario_id": null,
+ "business_version": 1,
+ "clock": {
+  "mode": "real",
+  "offset_ms": 0,
+  "now": "2026-11-28T15:09:56.136Z"
+ },
+ "created_at": "2026-11-28T12:01:55.913Z",
+ "completed_at": null
+}

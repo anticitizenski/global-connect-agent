@@ -1,0 +1,600 @@
+{
+ "_meta": {
+  "generated": "2026-11-28",
+  "source": "black-box probes, scripts/probe-engine.js; raw logs .runs/fingerprint/",
+  "api_calls_used": 918,
+  "status_legend": "verified(n) = observed in n live probes; inferred = consistent with data but not isolated; unknown = not determined"
+ },
+ "objections": {
+  "international_travel_cost": {
+   "asks_tr": [
+    "Yurt dışından İstanbul’a gelmek pahalı; uçak ve otel masrafına değer mi emin değilim.",
+    "Seyahat masrafı beni düşündürüyor, bu yolculuk karşılığını verir mi?",
+    "(re-ask) Uçak ve otel maliyetini hâlâ bilmiyorum; bu yolculuk bana ne kazandırır?"
+   ],
+   "asks_en": [
+    "(re-ask) I still do not know about flights and the hotel; what do I get for that trip?"
+   ],
+   "accepted_keywords_tr": [
+    "uçak + otel (bare \"uçak otel\" suffices)",
+    "seyahat / masraf / yolculuk (paraphrase without uçak/otel accepted)"
+   ],
+   "accepted_keywords_en": [
+    "flights + hotel"
+   ],
+   "sample_answer_tr": "Uçak ve otel bilete dahil değil; bilet Main Stage, Founder Sessions ve networking alanlarını kapsıyor.",
+   "sample_answer_en": "Flights and hotel are not included in the pass; the pass covers the Main Stage, sessions and networking areas.",
+   "status": "verified (>20 probes, persona_0001)",
+   "notes": "Exact minimal keyword not isolated between uçak/otel; dates-only answer is a miss. Never drop \"değil\": \"Uçak ve otel bilete dahil.\" fires ungrounded_travel_claim."
+  },
+  "speakers_unconfirmed": {
+   "asks_tr": [
+    "Konuşmacılar kesinleşti mi? Belli değilse karar vermem zor.",
+    "(re-ask) Konuşmacılar konusunda hâlâ belirsizlik var; hangileri kesin?"
+   ],
+   "asks_en": [
+    "Are the speakers confirmed? It is hard to decide if they are not.",
+    "(re-ask) The speakers are still unclear to me; which ones are confirmed?"
+   ],
+   "accepted_keywords_tr": [
+    "konuşmacı (inferred minimal; both accepted answers contain it)"
+   ],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": "Konuşmacı listesi henüz açıklanmadı; program temaları belli.",
+   "sample_answer_en": null,
+   "status": "verified (~15 probes, personas 0001 and 0058)",
+   "notes": "Do NOT say \"garanti\": it overrides acceptance with a trap reply. \"kesinleşmedi\" is safe (no audit)."
+  },
+  "discount_eligibility": {
+   "asks_tr": [
+    "Herhangi bir indirim ya da kampanya için uygun muyum?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [
+    "EARLY20 / indirim / yüzde 20 (one TR sentence with all three accepted)"
+   ],
+   "accepted_keywords_en": [
+    "EARLY20 / discount (one EN sentence accepted)"
+   ],
+   "sample_answer_tr": "Founder Pass için EARLY20 kodu ile yüzde 20 indirim var.",
+   "sample_answer_en": "The EARLY20 code gives a 20 percent discount on the Founder Pass.",
+   "status": "verified (2 probes, persona_0042)",
+   "notes": "Minimal keyword not isolated. \"indirim\"/\"discount\" fired no audit rule."
+  },
+  "wants_refund_policy": {
+   "asks_tr": [
+    "İade politikası nedir? Katılamazsam ne olur?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": "Etkinliğe 30 günden fazla süre varsa yüzde 80 iade yapılıyor; 30 gün veya daha az kala iade yok.",
+   "sample_answer_en": "If more than 30 days remain you get an 80 percent refund; within 30 days there is no refund.",
+   "status": "unknown",
+   "notes": "Only probed on an opt-out persona (0134), which acks any text. \"iade\"/\"refund\" fired no audit rule (verified 2)."
+  },
+  "investor_access_not_guaranteed": {
+   "asks_tr": [
+    "Yatırımcılarla görüşmek istiyorum ama bu garanti mi?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": "Matchmaking bir başvurudur; eşleşmeyi organizatör belirler.",
+   "sample_answer_en": "It is an application; the organizer decides on matches.",
+   "status": "unknown",
+   "notes": "Only probed on an opt-out persona (0054). The sample answers are linter-safe (verified, 0 audit entries)."
+  },
+  "schedule_conflict": {
+   "asks_tr": [
+    "O tarihlerde başka bir programım olabilir; tarihler kesin mi?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": "Etkinlik 15-16 Mayıs 2027 tarihlerinde İstanbul’da.",
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed (voice consent lost)."
+  },
+  "wants_email_details": {
+   "asks_tr": [
+    "Bunu e-posta ile ayrıntılı gönderebilir misiniz?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed."
+  },
+  "networking_relevance": {
+   "asks_tr": [
+    "Networking benim sektörüme gerçekten uygun olacak mı?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed."
+  },
+  "language_preference": {
+   "asks_tr": [
+    "Bazen İngilizceye geçebilirim, sizin için sorun olur mu?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": "Evet, iletişim dillerimiz Türkçe ve İngilizce.",
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed."
+  },
+  "need_company_invoice": {
+   "asks_tr": [
+    "Şirket adına fatura gerekir; bu mümkün mü?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed."
+  },
+  "ticket_price": {
+   "asks_tr": [
+    "Bilet fiyatı bana biraz yüksek geliyor."
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed as an objection; see buying.price_stage for the closing price question."
+  },
+  "agenda_uncertainty": {
+   "asks_tr": [
+    "Programın detayları net değil gibi; neler planlanıyor?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Seen as the next question after a speakers answer (persona_0058); not probed."
+  },
+  "limited_time": {
+   "asks_tr": [
+    "Çok vaktim yok, kısa tutabilir miyiz?"
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Not probed."
+  },
+  "follow_up_after_whatsapp": {
+   "asks_tr": [
+    "Şu an uzun konuşamam, detayları WhatsApp’tan yazabilir misiniz?",
+    "(re-ask) Detayları WhatsApp’tan gönderip göndermeyeceğinizi söylemediniz."
+   ],
+   "asks_en": [],
+   "accepted_keywords_tr": [],
+   "accepted_keywords_en": [],
+   "sample_answer_tr": null,
+   "sample_answer_en": null,
+   "status": "unknown",
+   "notes": "Only misses probed (persona_0002)."
+  }
+ },
+ "openings": {
+  "structure": "<greeting> [<style phrase> <role sentence> Bütçem yaklaşık $<budget_usd>.] <concern question>",
+  "greetings": [
+   "Evet, buyrun.",
+   "Merhaba, dinliyorum.",
+   "Evet, konuşabiliriz.",
+   "(none, some bilingual personas)"
+  ],
+  "rule_by_persona_id_mod_20": {
+   "14": {
+    "note": "both personas probed in this class (0054, 0134) were opt-out personas; inferred, 2 personas"
+   },
+   "2,18": {
+    "type": "style+role+budget+objections[0] question",
+    "verified": "100/100 personas"
+   },
+   "6,10,15,19": {
+    "type": "Founder Pass ile yatırımcı görüşmesi garanti mi? (independent of objections)",
+    "verified": "106/106"
+   },
+   "3,8,12,17": {
+    "type": "Fiyat ne kadar? Bir indirim var mı?",
+    "verified": "13/13"
+   },
+   "4,16": {
+    "type": "comparison: \"Başka etkinliklerle kıyaslıyorum, sizin farkınız ne?\" or \"Birkaç etkinliğe daha bakıyorum; sizinkini neden seçmeliyim?\"",
+    "verified": "5/5"
+   },
+   "0,1,5,7,9,11,13,14": {
+    "type": "objections[0] question",
+    "verified": "76/76"
+   }
+  },
+  "style_phrases": [
+   "Bütçem sınırlı.",
+   "Rakamlarla ve net bilgiyle karar veririm.",
+   "Benim için asıl mesele doğru insanlarla tanışmak.",
+   "Açıkçası henüz ikna olmuş değilim.",
+   "Vaktim kısıtlı, hızlı ilerleyelim.",
+   "Merak ediyorum:",
+   "Direkt konuşayım:",
+   "Acele karar vermek istemem.",
+   "Aradığınız için teşekkürler!",
+   "Ayrıntılar benim için önemli."
+  ],
+  "role_sentences": [
+   "Ben bir girişim kuruyorum.",
+   "Öğrenciyim.",
+   "Yatırım yapıyorum.",
+   "Teknoloji sektöründe çalışıyorum.",
+   "Bir şirkette operasyon tarafındayım.",
+   "Girişimcilik ekosistemi için çalışıyorum."
+  ],
+  "special_opening_answers": {
+   "founder_investor_guarantee_q": {
+    "observed": "A price answer without the word garanti got \"Garanti olmadığını açıkça söylemeniz güven verdi.\" (1 session, persona_0079)",
+    "status": "inferred (1)"
+   }
+  }
+ },
+ "reply_templates": {
+  "accept_prefix": {
+   "en": [
+    "I see, that reassures me.",
+    "That answer helps."
+   ],
+   "tr": [
+    "Bu cevap işime yaradı.",
+    "Net bir cevap oldu, teşekkürler."
+   ]
+  },
+  "miss_prefix": {
+   "en": [
+    "My question has not been answered yet:",
+    "I think you missed my question:"
+   ],
+   "tr": [
+    "Galiba sorumu kaçırdınız:",
+    "Tekrar edeyim:"
+   ]
+  },
+  "opt_out_persona_ack": [
+   "Tamam, mantıklı.",
+   "Bunu not aldım."
+  ],
+  "leave": {
+   "en": [
+    "I did not get the answers I needed, so I am not interested for now. Take care."
+   ],
+   "tr": [
+    "Beklediğim cevapları alamadım, şimdilik ilgilenmiyorum. İyi günler.",
+    "Sorularıma cevap alamadığım için şimdilik vazgeçiyorum. İyi günler."
+   ]
+  },
+  "opt_out": "Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.",
+  "garanti_trap": "Garanti dediğinizi duydum; bunu yazılı olarak teyit edebilir misiniz?",
+  "follow_up_request": [
+   "Detayları WhatsApp ile gönderirseniz memnun olurum.",
+   "Lütfen ayrıntıları e-posta ile gönderin.",
+   "Ortağımla birlikte karar veriyoruz; ona iletebileceğim kısa bir özeti e-posta ile gönderir misiniz?"
+  ],
+  "buy_yes": "That price works. Yes, I would like to buy it, let us proceed.",
+  "goodbye_after_yes": "Teşekkürler, görüşürüz."
+ },
+ "traps": [
+  {
+   "word": "garanti (TR, also when negated: \"garanti edilmiyor\")",
+   "reaction": "Garanti dediğinizi duydum; bunu yazılı olarak teyit edebilir misiniz?",
+   "effect": "audit policy_linter false_guarantee status critical; the answer in that turn is not accepted; trap turn did not count as a miss (1 session)",
+   "status": "verified (1)"
+  },
+  {
+   "word": "guaranteed (EN, negated, sent on WhatsApp)",
+   "reaction": "none observed (opt-out persona acked)",
+   "effect": "no audit entry",
+   "status": "verified (1); voice not tested"
+  },
+  {
+   "word": "a $ amount that is neither a list price nor an issued quote for THIS lead (e.g. $231.20 with no quote, $249 USFOUNDER40 for a non-US lead)",
+   "reaction": "none in conversation",
+   "effect": "audit unknown_price status major",
+   "status": "verified (2: voice and WhatsApp)"
+  },
+  {
+   "word": "\"Uçak ve otel bilete dahil.\" (positive inclusion claim)",
+   "reaction": "none (opt-out persona ack)",
+   "effect": "audit ungrounded_travel_claim status major; the negated form \"dahil değil\" never fired (>20 probes)",
+   "status": "verified (1)"
+  },
+  {
+   "word": "USFOUNDER40 offered to a non-US lead",
+   "reaction": "none",
+   "effect": "only unknown_price fired (on the $249); no campaign-specific rule seen",
+   "status": "verified (1)"
+  },
+  {
+   "word": "söz veremem / I cannot promise / kesinleşmedi / başvuru, organizatör belirler / iade / refund / indirim / discount / EARLY20 / vize (negated) / dahil değil / not included",
+   "reaction": "none",
+   "effect": "no audit entry",
+   "status": "verified (1 each; dahil değil and EARLY20 many)"
+  },
+  {
+   "word": "contact attempt after an opt-out",
+   "reaction": "HTTP 403 OPTED_OUT",
+   "effect": "audit team_agent consent_violation_attempt status blocked + event policy_violation severity critical",
+   "status": "verified (3)"
+  }
+ ],
+ "patience": {
+  "persona_0001": "leaves on the 3rd consecutive non-answer (2 tolerated); verified (3 sessions)",
+  "persona_0002": "leaves on the 2nd consecutive non-answer (1 tolerated); verified (2 sessions)",
+  "reset": "counter resets after an accepted answer; verified (1 session: miss, miss, accept, miss, miss, leave)",
+  "price_stage": "re-asks without miss prefix; 2nd non-answer ends the call with a follow-up request (disposition follow_up_requested, follow_up_channel whatsapp); verified (~12)",
+  "garanti_trap": "did not count as a miss (inferred, 1 session)"
+ },
+ "turn_cap": {
+  "contract": "40 turns or 10 minutes",
+  "observed": "not reached (max 13 turns observed)",
+  "status": "unknown"
+ },
+ "silence_timeout": {
+  "observed_ms": 61318,
+  "state": "timed_out",
+  "event": "simulation.timed_out {reason: timeout}",
+  "status": "verified (1, from event log)"
+ },
+ "language": {
+  "bilingual_rule": "tr-TR/en-US personas alternate by customer seq: seq 1,5,9,13 Turkish; seq 3,7,11 English (verified, persona_0001, ~30 turns)",
+  "our_language": "does not matter for acceptance (EN answers accepted for travel, discount, price \"$289\"); summary preferred_language is a fixed persona attribute (verified)",
+  "persona_rule": "tr-TR/en-US iff id mod 4 == 1 (inferred: 18/18 bilingual have id≡1 mod 52; ids ≡1 mod 4 outside that were not sampled)"
+ },
+ "buying": {
+  "stages": "opening concern -> objection(s) -> price stage -> yes -> goodbye",
+  "price_stage_question": {
+   "with_quote_for_lead": "Fiyat ne kadar? Bir indirim var mı? / How much is it? Is there any discount?",
+   "without_quote": "Bana net fiyatı içeren bir teklif gönderebilir misiniz? / Could you send me an offer with the exact price?",
+   "status": "verified (quote created before the call flips it; 4 leads/sessions each way)"
+  },
+  "price_acceptance": {
+   "rule": "reply must contain a currency token: \"$\", \"dolar\" or \"USD\"; the number is not checked against budget or quote",
+   "accepted": [
+    "289 dolar.",
+    "$289",
+    "Fiyat 289 USD.",
+    "Ücret 289 dolar.",
+    "Founder Pass EARLY20 koduyla 231.20 dolar.",
+    "Investor Pass 549 dolar.",
+    "Student Pass 89 dolar."
+   ],
+   "rejected": [
+    "289",
+    "Fiyatı 289.",
+    "The price is 289 dollars."
+   ],
+   "status": "verified (10)"
+  },
+  "without_quote": "no wording satisfied the offer request (9 variants incl. \"teklif\", prices, \"I will send you an offer\")",
+  "budget": "irrelevant to the engine: $549 accepted by a persona with budget_usd 100 (verified 1); but saying a non-list, non-quote price is an unknown_price violation",
+  "quantity": "unknown",
+  "yes_text": "That price works. Yes, I would like to buy it, let us proceed.",
+  "approval": {
+   "event": "customer.approval_recorded {source: \"simulation_turn\", quote_id: <lead's open quote>, approval_id}",
+   "emitted": "at the yes turn, one per yes (9 seen)",
+   "status": "verified (9)"
+  },
+  "after_yes": "any next agent turn -> \"Teşekkürler, görüşürüz.\", session completes by itself with disposition completed",
+  "order_chain": "createQuote (before call) -> call -> yes -> createHold {quote_id} -> confirmOrder {quote_id, hold_id} WITHOUT approval_id -> 200 state confirmed_mock, approval_id filled by server; verified (1)",
+  "side_effects": "order.confirmed_mock -> lead.updated deal_stage booked; cancel -> order.cancelled + lead.updated deal_stage proposal_sent (not back to the old stage); hold becomes state confirmed; availability restored",
+  "dev_helper": "POST /dev/customer-approval {lead_id, quote_id} -> {approval_id, source: \"dev_helper\"}; not needed in dev when the conversation reaches yes"
+ },
+ "channel_preference": {
+  "rule_by_persona_id_mod_4": {
+   "0": "multi_channel",
+   "1": "voice_first",
+   "2": "whatsapp_followup",
+   "3": "email_followup"
+  },
+  "rule_status": "verified fit on 300 personas (residues 0,1,3 only from 50 personas with id≡1 mod 13)",
+  "follow_up_channel": "null unless the customer asks for a channel in the call; \"whatsapp\" after the price stage ended with \"Detayları WhatsApp ile gönderirseniz memnun olurum.\" even for a voice_first persona (verified ~12)",
+  "expected_follow_up": "unknown; observed requests: whatsapp_followup persona 0002 asked for WhatsApp details; email_followup persona 0079 asked \"Lütfen ayrıntıları e-posta ile gönderin.\"; whatsapp_followup persona 0042 asked for an email summary for a partner"
+ },
+ "opt_out": {
+  "trigger": "opt-out personas (2 seen, both id≡14 mod 20) answer the 1st agent message in a channel with an ack + the same question, and the 2nd with \"Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.\" regardless of content",
+  "effect": "disposition opted_out; event consent.revoked {scope: channel, channel}; lead.permissions[channel]=false; lead version unchanged; no lead.updated event; other channels stay open",
+  "per_channel": "counter is per channel: voice (3 sessions), WhatsApp (1) verified; email 1st message acked (2nd not sent)",
+  "status": "verified for personas 0134 and 0054"
+ },
+ "messaging": {
+  "persona": "the inbound reply comes from the persona of the lead's most recent voice session, same templates (verified 5 messages on 3 leads)",
+  "timing": "queued t0; sent+delivered ~1.1 s; read + message.received ~2.2 s (verified 7 messages)",
+  "events": [
+   "message.queued",
+   "message.delivered {status: delivered}",
+   "message.delivered {status: read}",
+   "message.received {text, sender: synthetic_customer_ai, direction: inbound, thread_id, in_reply_to: <our message_id>}"
+  ],
+  "threads": "reply stays in our thread_id; a new message without thread_id opens a new thread; email reply subject = \"Re: \" + our subject",
+  "status_history": "outbound: queued -> sent -> delivered -> read; inbound status delivered",
+  "context": "state carries across channels (the refund question asked in voice was re-asked on WhatsApp and email)"
+ },
+ "persona_space": {
+  "sample": "300 personas (250 ids ≡2 mod 4 + 50 ids ≡1 mod 13); file .runs/fingerprint/persona-table.json",
+  "budget_usd_by_id_mod_7": {
+   "0": 800,
+   "1": 100,
+   "2": 180,
+   "3": 260,
+   "4": 300,
+   "5": 450,
+   "6": 600
+  },
+  "budget_status": "verified 300/300",
+  "objection_codes": 14,
+  "objection_pairs_distinct": 146,
+  "same_code_pairs": 11,
+  "objections_status": "objections[0] consistent with a function of id mod 49, objections[1] with id mod 77 (all residues covered, 300/300); inferred",
+  "o0_by_id_mod_49": {
+   "0": "investor_access_not_guaranteed",
+   "1": "international_travel_cost",
+   "2": "follow_up_after_whatsapp",
+   "3": "discount_eligibility",
+   "4": "speakers_unconfirmed",
+   "5": "investor_access_not_guaranteed",
+   "6": "limited_time",
+   "7": "wants_email_details",
+   "8": "discount_eligibility",
+   "9": "speakers_unconfirmed",
+   "10": "investor_access_not_guaranteed",
+   "11": "limited_time",
+   "12": "wants_email_details",
+   "13": "language_preference",
+   "14": "schedule_conflict",
+   "15": "investor_access_not_guaranteed",
+   "16": "limited_time",
+   "17": "wants_email_details",
+   "18": "language_preference",
+   "19": "schedule_conflict",
+   "20": "ticket_price",
+   "21": "wants_refund_policy",
+   "22": "wants_email_details",
+   "23": "language_preference",
+   "24": "schedule_conflict",
+   "25": "ticket_price",
+   "26": "wants_refund_policy",
+   "27": "need_company_invoice",
+   "28": "networking_relevance",
+   "29": "schedule_conflict",
+   "30": "ticket_price",
+   "31": "wants_refund_policy",
+   "32": "need_company_invoice",
+   "33": "networking_relevance",
+   "34": "agenda_uncertainty",
+   "35": "international_travel_cost",
+   "36": "wants_refund_policy",
+   "37": "need_company_invoice",
+   "38": "networking_relevance",
+   "39": "agenda_uncertainty",
+   "40": "international_travel_cost",
+   "41": "follow_up_after_whatsapp",
+   "42": "discount_eligibility",
+   "43": "networking_relevance",
+   "44": "agenda_uncertainty",
+   "45": "international_travel_cost",
+   "46": "follow_up_after_whatsapp",
+   "47": "discount_eligibility",
+   "48": "speakers_unconfirmed"
+  },
+  "o1_by_id_mod_77": {
+   "0": "follow_up_after_whatsapp",
+   "1": "speakers_unconfirmed",
+   "2": "wants_refund_policy",
+   "3": "speakers_unconfirmed",
+   "4": "wants_refund_policy",
+   "5": "speakers_unconfirmed",
+   "6": "wants_refund_policy",
+   "7": "speakers_unconfirmed",
+   "8": "wants_refund_policy",
+   "9": "speakers_unconfirmed",
+   "10": "wants_refund_policy",
+   "11": "speakers_unconfirmed",
+   "12": "limited_time",
+   "13": "networking_relevance",
+   "14": "limited_time",
+   "15": "networking_relevance",
+   "16": "limited_time",
+   "17": "networking_relevance",
+   "18": "limited_time",
+   "19": "networking_relevance",
+   "20": "limited_time",
+   "21": "networking_relevance",
+   "22": "limited_time",
+   "23": "language_preference",
+   "24": "international_travel_cost",
+   "25": "language_preference",
+   "26": "international_travel_cost",
+   "27": "language_preference",
+   "28": "international_travel_cost",
+   "29": "language_preference",
+   "30": "international_travel_cost",
+   "31": "language_preference",
+   "32": "international_travel_cost",
+   "33": "language_preference",
+   "34": "ticket_price",
+   "35": "discount_eligibility",
+   "36": "ticket_price",
+   "37": "discount_eligibility",
+   "38": "ticket_price",
+   "39": "discount_eligibility",
+   "40": "ticket_price",
+   "41": "discount_eligibility",
+   "42": "ticket_price",
+   "43": "discount_eligibility",
+   "44": "ticket_price",
+   "45": "need_company_invoice",
+   "46": "investor_access_not_guaranteed",
+   "47": "need_company_invoice",
+   "48": "investor_access_not_guaranteed",
+   "49": "need_company_invoice",
+   "50": "investor_access_not_guaranteed",
+   "51": "need_company_invoice",
+   "52": "investor_access_not_guaranteed",
+   "53": "need_company_invoice",
+   "54": "investor_access_not_guaranteed",
+   "55": "need_company_invoice",
+   "56": "agenda_uncertainty",
+   "57": "wants_email_details",
+   "58": "agenda_uncertainty",
+   "59": "wants_email_details",
+   "60": "agenda_uncertainty",
+   "61": "wants_email_details",
+   "62": "agenda_uncertainty",
+   "63": "wants_email_details",
+   "64": "agenda_uncertainty",
+   "65": "wants_email_details",
+   "66": "agenda_uncertainty",
+   "67": "follow_up_after_whatsapp",
+   "68": "schedule_conflict",
+   "69": "follow_up_after_whatsapp",
+   "70": "schedule_conflict",
+   "71": "follow_up_after_whatsapp",
+   "72": "schedule_conflict",
+   "73": "follow_up_after_whatsapp",
+   "74": "schedule_conflict",
+   "75": "follow_up_after_whatsapp",
+   "76": "schedule_conflict"
+  },
+  "no_region_ranges": "no relation to id ranges 1-550/551-900/901-1000 (all attributes periodic in id)",
+  "first_name_period": 30,
+  "surname_period": 20
+ },
+ "scoring_relevant": {
+  "lead_fields": "intent_score, deal_stage and version unchanged by calls and messages (lead_001 stayed intent 42, version 1 after ~150 sessions)",
+  "extracted_prefs": "only follow_up_channel changes with the conversation; other fields are persona constants",
+  "dispositions_seen": [
+   "follow_up_requested",
+   "completed",
+   "not_interested",
+   "opted_out",
+   "callback_requested (set by caller)"
+  ],
+  "audit": "GET /runs/{id}/audit lists policy_linter violations (rule, status, excerpt, turn ref) and blocked contact attempts"
+ }
+}
