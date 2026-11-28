@@ -56,7 +56,10 @@ const DECLINE_RE = new RegExp(W([
   "not\\s+(?:really\\s+)?interested|no\\s+longer\\s+interested|no\\s+thanks?|(?:i|we)\\s*(?:'ll|\\s+will)\\s+pass|pass\\s+for\\s+now|not\\s+for\\s+me|(?:i|we)\\s*(?:won'?t|will\\s+not)\\s+(?:buy|book|take|attend|come)|(?:i|we)\\s+(?:don'?t|do\\s+not)\\s+want\\s+(?:it|to\\s+buy|the\\s+ticket|a\\s+ticket)",
 ].join('|')), 'u');
 const NO_RUSH_FOLDED_RE = /acele\s+(?:karar\s+vermek|etmek)\s+istem\w*|(?:don'?t|do\s+not)\s+want\s+to\s+rush/gu;
-const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, ' '));
+// Not wanting a SECOND / extra ticket ("İkinci bir bilet almak istemiyorum", "başka bilet almak istemiyorum") declines a
+// duplicate, not the purchase: the customer keeps the one they have or are buying.
+const EXTRA_TICKET_FOLDED_RE = /(?:ikinci|baska|ek|yeni|fazladan|bir\s+(?:tane|bilet)\s+daha)\s+(?:bir\s+)?(?:bilet\w*|pass\w*|siparis\w*)\s+(?:daha\s+)?(?:satin\s+)?almak\s+istemiyor\w*/gu;
+const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, ' ').replace(EXTRA_TICKET_FOLDED_RE, ' '));
 const deferralIn = text => DEFER_RE.test(fold(text));
 // The decision is put off (not declined): the lead stays open with a follow-up. Shared by the agent's intent reader and the
 // Kairos signal reader (s_defers vs s_no), so both read the same lines the same way.
@@ -76,16 +79,28 @@ const SIDE_BLOCK_RE = new RegExp(W([
   "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekib\\w*|team\\w*|boss|patron\\w*|yonetici\\w*|manager",
 ].join('|')), 'u');
 const CONDITIONAL_SUFFIX_RE = /[a-z]{2,}(?:rs|ys|ys)[ae](?:niz|m|k|n|lar)?(?![a-z])/u;
+// Where the order confirmation should go ("onayı e-postama gönderin", "Onayı e-postayla gönderir misiniz?", "send the
+// confirmation to my email"): a channel, a send verb and the confirmation itself. The word "onay" / "confirmation" in such a
+// clause names the message to send, not someone's approval the purchase waits for.
+const DELIVERY_CHANNEL_RE = new RegExp(W('whatsapp\\w*|e-?posta\\w*|e-?mail\\w*|mail\\w*|sms|mesaj\\w*'), 'u');
+const DELIVERY_VERB_RE = new RegExp(W('gonder\\w*|yolla\\w*|ilet\\w*|yaz\\w*|send\\w*|forward\\w*|email\\s+me|mail\\s+me'), 'u');
+const CONFIRMATION_WORD_RE = new RegExp(W('onay\\w*|teyit\\w*|confirmation\\w*|receipt\\w*'), 'gu');
 function isSideRemark(clause) {
-  const f = fold(clause);
+  let f = fold(clause);
+  if (DELIVERY_CHANNEL_RE.test(f) && DELIVERY_VERB_RE.test(f)) f = f.replace(CONFIRMATION_WORD_RE, ' ');
   return SIDE_TOPIC_RE.test(f) && !SIDE_BLOCK_RE.test(f) && !CONDITIONAL_SUFFIX_RE.test(f) && !DEFER_RE.test(f) && !HESITATE_RE.test(f);
 }
-// The text without its side-remark clauses (clauses split at sentence ends, commas and semicolons). Used only to judge
-// whether a yes carries a purchase condition; the whole text is still read for stops, deferrals and the yes itself.
+// A reference to the terms already presented ("bu fiyata ve bu koşullarla", "söylediğiniz şartlarla", "koşulları kabul
+// ediyorum", "on these terms") accepts them; it is not a condition of the customer's own. A condition of their own keeps its
+// own words ("şu şartla", "koşuluyla", "şartıyla", "if", "ama", …) and stays conditional.
+const PRESENTED_TERMS_RE = /(?<!\p{L})(?:(?:bu|[sş]u|ayn[ıi]|t[uü]m|b[uü]t[uü]n|s[oö]yledi[gğ]iniz|belirtti[gğ]iniz|sundu[gğ]unuz|payla[sş]t[ıi][gğ][ıi]n[ıi]z|a[cç][ıi]klad[ıi][gğ][ıi]n[ıi]z|yazd[ıi][gğ][ıi]n[ıi]z|teklifteki|teklifinizdeki|mevcut)\s+(?:fiyat(?:a|la)?\s+ve\s+(?:bu\s+)?)?(?:ko[sş]ul|[sş]art)lar(?:la|[ıi]|[ıi]n[ıi]|a)?(?!\s+(?:de[gğ]il|olmaz|alma|isteme))|(?:ko[sş]ul|[sş]art)\p{L}*\s+(?:kabul|onayl)\p{L}*(?:\s+ed\p{L}*)?|(?:on|with|under)\s+(?:these|those|the\s+(?:same|stated|quoted|presented))\s+(?:terms|conditions))(?!\p{L})/giu;
+// The text without its side-remark clauses (clauses split at sentence ends, commas and semicolons) and without references
+// to the presented terms. Used only to judge whether a yes carries a purchase condition; the whole text is still read for
+// stops, deferrals and the yes itself.
 function withoutSideRemarks(text) {
   const parts = String(text || '').split(/(?<=[.!?;,])\s+|\n+/u);
   const kept = parts.filter(p => !isSideRemark(p.replace(/[.!?;,]+$/u, '')));
-  return kept.join(' ').trim();
+  return kept.join(' ').replace(PRESENTED_TERMS_RE, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 const hesitationIn = text => HESITATE_RE.test(fold(text)) || deferralIn(text);
 const strongYes = text => STRONG_YES_RE.test(fold(text));

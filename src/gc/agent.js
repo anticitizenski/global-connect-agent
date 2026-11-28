@@ -151,7 +151,9 @@ const PURCHASE_Q = [
   /(?:almak ister misiniz|devam etmek ister misiniz|alalım mı|devam edelim mi|alımına geçelim mi|ayırayım mı|rezerve edeyim mi|satın almak ister\p{L}*|onaylıyor musunuz|onaylar mısınız|tutayım mı)/iu,
 ];
 const isPurchaseQuestion = text => PURCHASE_Q.some(re => re.test(String(text || '')));
-const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce you\b|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b)/iu;
+// The Turkish conditional suffix on a verb ("gelirse", "gönderirseniz", "olmazsa", "çıktıysa", "olacaksa") is an "if";
+// "-ınca/-ince" ("onayı gelince", "yer açılınca") is a "when": the purchase waits for it too.
+const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce you\b|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b|\p{L}{2,}(?:[ıiuüae]r|m[ae]z|d[ıiuü]y|t[ıiuü]y|[ae]c[ae]k)s[ae](?:n[ıi]z|m|k|n|lar)?(?!\p{L})|\p{L}{2,}[ıiuü]nc[ae](?!\p{L}))/iu;
 // A condition on the PURCHASE: CONDITIONAL_RE on the text without its side remarks (contact channel, thanks, invoice
 // logistics). "Evet, alıyorum. Aramaya gerek yok, WhatsApp’tan devam edelim." is an unconditional yes; "Evet, ama ortağıma
 // sormam lazım" and "Yes, if the fee is included" stay conditional.
@@ -187,12 +189,25 @@ function quantityIn(text) {
 }
 const TIER_NAMES = [['pass_founder', /founder\s*pass|kurucu\s+bilet/iu], ['pass_community', /community\s*pass/iu], ['pass_student', /student\s*pass|öğrenci\s+bilet/iu], ['pass_investor', /investor\s*pass|yatırımcı\s+bilet/iu]];
 const TIER_WISH_RE = /(?:olsun|istiyorum|istiyoruz|alayım|alalım|alıyorum|tercih\p{L}*|yerine|instead|switch|i'?ll\s+take|i\s+(?:want|prefer|would\s+like|'d\s+like)|let'?s\s+(?:go\s+with|do|take))/iu;
-// The one ticket the customer asks for by name with a wish for it (not a question about it), or null.
-function tierWishIn(text) {
+// The one ticket the customer asks for by name, or null: named with a wish for it in a sentence that is not a question
+// ("Bir Community Pass almak istiyorum. Fiyatı nedir?"), or named in a question about its price ("Bir kişilik Community
+// Pass ne kadar?"). A line naming two or more tickets (a comparison) names none. `opts.reviewed(id)`: a tier the organizer
+// reviews is taken only from a wish in a line without any question (the earlier rule), never from a price question.
+function tierWishIn(text, { reviewed = () => false } = {}) {
   const s = String(text || '');
-  if (!s || s.includes('?') || !TIER_WISH_RE.test(s)) return null;
   const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id);
-  return named.length === 1 ? named[0] : null;
+  if (named.length !== 1) return null;
+  const id = named[0];
+  if (!s.includes('?')) return TIER_WISH_RE.test(s) ? id : null;
+  if (reviewed(id)) return null;
+  // "Student, Investor ve Community Pass ne kadar?": tiers named by their bare words make a comparison too.
+  const bare = new Set((s.match(/(?<!\p{L})(?:founder|community|student|investor)(?!\p{L})/giu) || []).map(w => w.toLowerCase()));
+  if (bare.size >= 2) return null;
+  const re = TIER_NAMES.find(([t]) => t === id)[1];
+  const sentences = s.split(/(?<=[.!?;])\s+|\n+/u).filter(x => re.test(x));
+  const wish = sentences.some(x => !x.includes('?') && TIER_WISH_RE.test(x));
+  const priceAsk = sentences.some(x => x.includes('?') && PRICE_Q_RE.test(x));
+  return wish || priceAsk ? id : null;
 }
 // "Am I eligible?", "Does the Founder Pass need approval?", "Community Pass bana uygun mu?" (never "is the price OK?").
 const FIT_Q_RE = /uygun\s+mu(?:yum|yuz|dur|sun)?(?!\p{L})|bana\s+uygun|uygun\s+olur\s+mu|eligib\p{L}*|qualif\p{L}*|onay\p{L}*\s+(?:mı\s+|mi\s+)?gerek\p{L}*|onay\s+gerektir\p{L}*|needs?\s+(?:an?\s+)?approval|requires?\s+(?:an?\s+)?approval|approval\s+(?:required|needed)|kimler?\s+alabilir|who\s+can\s+(?:buy|get|attend)/iu;
@@ -1524,7 +1539,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.customerStopped = true;
       mem.modelOnlyStop = !hard && !['stop_all', 'stop_channel'].includes(ruleIntent);
       // "Yes, I'll buy it. Don't write on WhatsApp any more, e-mail is fine": the yes to the presented terms still stands.
-      const yesToo = which !== 'all' && channel !== 'voice' ? await bookYesBesideStop(mem, customerText) : null;
+      // On a call, the same holds when the stop names another channel ("WhatsApp'tan yazmayın" said on the phone); a stop of
+      // calls themselves ends the call without more words.
+      const yesToo = which !== 'all' && (channel !== 'voice' || (textWhich !== 'voice' && textWhich !== 'all')) ? await bookYesBesideStop(mem, customerText, channel) : null;
       if (yesToo) return yesToo;
       return { text: channel === 'voice' ? L.goodbyeStop : null, end: true, disposition: 'not_interested', intent };
     }
@@ -1809,14 +1826,22 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // A channel stop and an unconditional yes in one message: the stop clause is taken out and the rest is read on its own.
   // Books only a yes to exactly the presented terms; the confirmation then goes out on a channel that is still open.
-  async function bookYesBesideStop(mem, text) {
+  async function bookYesBesideStop(mem, text, channel) {
     if (!mem.quote || mem.termsPresentedFor !== mem.quote.quote_id || mem.order) return null;
     const rest = String(text || '').split(/(?<=[.!;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
     if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes')) return null;
     step(mem, 'yes_beside_stop', {});
     const r = await book(mem.leadId, mem.quote, { language: mem.language });
     if (r.status === 'opted_out') return { text: null, end: true, disposition: 'not_interested', intent: 'stop_channel', booking: r };
-    return { text: r.say.join(' ') || null, end: true, disposition: 'completed', intent: 'yes', booking: r };
+    const said = r.say.join(' ') || null;
+    // Said on a call that the stop closed with it: the confirmation goes once, in writing, to a channel still open (the one
+    // the customer asked for first); the call ends without another line. A written reply is re-routed by handleEvent.
+    if (channel === 'voice' && said && !channelAllowed(mem, 'voice')) {
+      const to = [mem.requestedChannel, 'email', 'whatsapp'].find(ch => (ch === 'email' || ch === 'whatsapp') && channelAllowed(mem, ch));
+      if (to) await send(mem, to, said);
+      return { text: null, end: true, disposition: 'completed', intent: 'yes', booking: r };
+    }
+    return { text: said, end: true, disposition: 'completed', intent: 'yes', booking: r };
   }
 
   // What the customer says about themselves and wants recorded: a stated role that differs from the CRM segment (the ticket
@@ -1952,7 +1977,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.facts.wants_quantity = qty;
     }
     // A different ticket named with a wish for it ("Community Pass olsun", "I'll take the Founder Pass instead").
-    const tierWish = tierWishIn(customerText);
+    const tierWish = tierWishIn(customerText, { reviewed: id => needsApproval(mem, id) });
     if (tierWish && mem.knowledge?.ticket?.(tierWish) && tierWish !== (mem.quote?.tier_id ?? tierFor(mem)) && !mem.order) {
       if (mem.quote) termsChanged(mem, 'tier', { from: mem.quote.tier_id, to: tierWish });
       mem.facts.wants_tier = tierWish;
@@ -2181,7 +2206,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       }
     }
     // "Am I eligible? Does it need approval?" (not a price question): the tier's criterion and whether it is reviewed.
-    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s)) {
+    // A statement that buys ("549 dolar bana uygun. Evet, alıyorum.") asks nothing: it goes to the yes path, never here.
+    const buys = !K.isQuestion(s) && (YES_WORD_RE.test(s) || BUY_WISH_RE.test(s)) && !conditionalIn(s);
+    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s) && !buys) {
       const tierId = named.length === 1 ? named[0] : tierFor(mem);
       const t = tierId ? tierLines(mem, tierId) : null;
       if (!t || !t.crit) return null;
@@ -2247,6 +2274,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // Also: no outbound line twice in one conversation (`key` separates an e-mail subject from a chat line).
   function outboundSafe(mem, text, key = '', { allowRepeat = false, channel = mem.turnChannel } = {}) {
     const L = tx(mem.language);
+    // "can’t" / "won’t" with a typographic apostrophe go out as "can't" / "won't": a server linter that knows only the plain
+    // spelling must still read the negation ("I can’t promise a meeting" is not a promise).
+    text = String(text).replace(/n[’‘ʼ]t(?!\p{L})/gu, "n't");
     const fixed = K.fixTravelNegation(text);
     if (fixed.text !== text) step(mem, 'travel_negation_rewritten', {});
     text = fixed.text;
