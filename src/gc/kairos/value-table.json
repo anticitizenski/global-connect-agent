@@ -1,0 +1,2574 @@
+{
+ "version": 1,
+ "kind": "kairos_value_table",
+ "built_at": "2026-11-28T22:41:00.376Z",
+ "source": "explore-20261128T221304Z.jsonl",
+ "leads": 191638,
+ "key": "stateOf(features) key # legal moves joined by \",\" # legacy move",
+ "value": "eventual order rate (ordered + pending_approval) after this move, legacy policy afterwards (IPW)",
+ "label": "simulated on local twin",
+ "contexts": {
+  "objection|0|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 70170,
+   "moves": {
+    "answer": {
+     "n": 11606,
+     "rate": 0.8086334654489057,
+     "ipw": 0.81636,
+     "ess": 3100.8
+    },
+    "ask_to_buy": {
+     "n": 11802,
+     "rate": 0.7871547195390611,
+     "ipw": 0.79828,
+     "ess": 4385.8
+    },
+    "quote": {
+     "n": 11464,
+     "rate": 0.7918702023726448,
+     "ipw": 0.80122,
+     "ess": 3206.9
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 24855,
+   "moves": {
+    "answer": {
+     "n": 4089,
+     "rate": 0.9501100513573001,
+     "ipw": 0.95065,
+     "ess": 3656.5
+    },
+    "ask_to_buy": {
+     "n": 4127,
+     "rate": 0.9437848315968016,
+     "ipw": 0.94054,
+     "ess": 3762.1
+    },
+    "quote": {
+     "n": 4192,
+     "rate": 0.9410782442748091,
+     "ipw": 0.93764,
+     "ess": 3673.8
+    }
+   }
+  },
+  "after_ask|0|111#answer,quote,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 13044,
+   "moves": {
+    "quote": {
+     "n": 1659,
+     "rate": 0.7787823990355636,
+     "ipw": 0.78363,
+     "ess": 801.9
+    },
+    "end": {
+     "n": 1661,
+     "rate": 0.670680313064419,
+     "ipw": 0.70074,
+     "ess": 814.2
+    },
+    "answer": {
+     "n": 1582,
+     "rate": 0.7351453855878635,
+     "ipw": 0.72546,
+     "ess": 739.2
+    },
+    "follow_up": {
+     "n": 1655,
+     "rate": 0.6664652567975831,
+     "ipw": 0.67282,
+     "ess": 704
+    }
+   }
+  },
+  "after_ask|0|111#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 432,
+   "moves": {
+    "end": {
+     "n": 75,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 74.8
+    },
+    "answer": {
+     "n": 85,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 83.3
+    },
+    "follow_up": {
+     "n": 68,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 66.5
+    }
+   }
+  },
+  "opening|0|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 18585,
+   "moves": {
+    "ask_to_buy": {
+     "n": 3087,
+     "rate": 0.7434402332361516,
+     "ipw": 0.75223,
+     "ess": 918.1
+    },
+    "quote": {
+     "n": 3115,
+     "rate": 0.7415730337078652,
+     "ipw": 0.76339,
+     "ess": 650.5
+    },
+    "answer": {
+     "n": 3117,
+     "rate": 0.7420596727622714,
+     "ipw": 0.77695,
+     "ess": 649.9
+    }
+   }
+  },
+  "after_ask|0|111#answer,quote#answer": {
+   "legacy": "answer",
+   "occ": 24340,
+   "moves": {
+    "quote": {
+     "n": 5989,
+     "rate": 0.8158290198697612,
+     "ipw": 0.80471,
+     "ess": 3236.8
+    },
+    "answer": {
+     "n": 6138,
+     "rate": 0.8022157054415119,
+     "ipw": 0.80588,
+     "ess": 3286
+    }
+   }
+  },
+  "after_ask|1|111#answer,quote#answer": {
+   "legacy": "answer",
+   "occ": 42600,
+   "moves": {
+    "answer": {
+     "n": 10714,
+     "rate": 0.7343662497666604,
+     "ipw": 0.74423,
+     "ess": 5802.9
+    },
+    "quote": {
+     "n": 10656,
+     "rate": 0.7310435435435435,
+     "ipw": 0.73176,
+     "ess": 5772.9
+    }
+   }
+  },
+  "after_ask|1|111#answer,quote#quote": {
+   "legacy": "quote",
+   "occ": 36860,
+   "moves": {
+    "answer": {
+     "n": 9236,
+     "rate": 0.8739714161974881,
+     "ipw": 0.87546,
+     "ess": 7897.5
+    },
+    "quote": {
+     "n": 9167,
+     "rate": 0.8637504090760336,
+     "ipw": 0.86108,
+     "ess": 7891.8
+    }
+   }
+  },
+  "question|0|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 16712,
+   "moves": {
+    "answer": {
+     "n": 2844,
+     "rate": 0.8561884669479606,
+     "ipw": 0.84774,
+     "ess": 1312.5
+    },
+    "ask_to_buy": {
+     "n": 2750,
+     "rate": 0.8447272727272728,
+     "ipw": 0.84191,
+     "ess": 1541.3
+    },
+    "quote": {
+     "n": 2761,
+     "rate": 0.8605577689243028,
+     "ipw": 0.86982,
+     "ess": 1310.8
+    }
+   }
+  },
+  "question|0|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 16953,
+   "moves": {
+    "answer": {
+     "n": 2796,
+     "rate": 0.9306151645207439,
+     "ipw": 0.92729,
+     "ess": 1994.2
+    },
+    "ask_to_buy": {
+     "n": 2891,
+     "rate": 0.9259771705292287,
+     "ipw": 0.92264,
+     "ess": 2340
+    },
+    "quote": {
+     "n": 2809,
+     "rate": 0.926308294766821,
+     "ipw": 0.93265,
+     "ess": 2127.6
+    }
+   }
+  },
+  "opening|0|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 104758,
+   "moves": {
+    "follow_up": {
+     "n": 10604,
+     "rate": 0.6222180309317239,
+     "ipw": 0.62638,
+     "ess": 1822.2
+    },
+    "quote": {
+     "n": 10571,
+     "rate": 0.6499858102355501,
+     "ipw": 0.66069,
+     "ess": 2385.2
+    },
+    "end": {
+     "n": 10468,
+     "rate": 0.619220481467329,
+     "ipw": 0.62152,
+     "ess": 1934
+    },
+    "ask_to_buy": {
+     "n": 10387,
+     "rate": 0.6444594204293829,
+     "ipw": 0.66508,
+     "ess": 3273.6
+    },
+    "answer": {
+     "n": 10381,
+     "rate": 0.6289374819381562,
+     "ipw": 0.65482,
+     "ess": 1864.6
+    }
+   }
+  },
+  "opening|1|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 13606,
+   "moves": {
+    "answer": {
+     "n": 2261,
+     "rate": 0.6576735957540911,
+     "ipw": 0.65611,
+     "ess": 491.1
+    },
+    "ask_to_buy": {
+     "n": 2190,
+     "rate": 0.6726027397260274,
+     "ipw": 0.68023,
+     "ess": 642.4
+    },
+    "quote": {
+     "n": 2297,
+     "rate": 0.6782760121898128,
+     "ipw": 0.6738,
+     "ess": 476.7
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 42397,
+   "moves": {
+    "quote": {
+     "n": 7067,
+     "rate": 0.7723220602801755,
+     "ipw": 0.764,
+     "ess": 2974.1
+    },
+    "answer": {
+     "n": 7043,
+     "rate": 0.7613232997302286,
+     "ipw": 0.75299,
+     "ess": 2945.9
+    },
+    "ask_to_buy": {
+     "n": 7057,
+     "rate": 0.7654810826130084,
+     "ipw": 0.77824,
+     "ess": 3708.2
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 26301,
+   "moves": {
+    "answer": {
+     "n": 4465,
+     "rate": 0.9281075027995521,
+     "ipw": 0.92369,
+     "ess": 3733.6
+    },
+    "ask_to_buy": {
+     "n": 4441,
+     "rate": 0.9241161900472866,
+     "ipw": 0.92748,
+     "ess": 3841.6
+    },
+    "quote": {
+     "n": 4346,
+     "rate": 0.9263690750115048,
+     "ipw": 0.92327,
+     "ess": 3573.7
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 74346,
+   "moves": {
+    "answer": {
+     "n": 12234,
+     "rate": 0.7432564982834723,
+     "ipw": 0.75952,
+     "ess": 3574.4
+    },
+    "quote": {
+     "n": 12476,
+     "rate": 0.7364539916639948,
+     "ipw": 0.7398,
+     "ess": 3930.8
+    },
+    "ask_to_buy": {
+     "n": 12358,
+     "rate": 0.7365269461077845,
+     "ipw": 0.74999,
+     "ess": 5134.1
+    }
+   }
+  },
+  "question|1|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 2174,
+   "moves": {
+    "end": {
+     "n": 208,
+     "rate": 0.47115384615384615,
+     "ipw": 0.46946,
+     "ess": 82.6
+    },
+    "answer": {
+     "n": 214,
+     "rate": 0.4439252336448598,
+     "ipw": 0.52547,
+     "ess": 69
+    },
+    "quote": {
+     "n": 213,
+     "rate": 0.4460093896713615,
+     "ipw": 0.49963,
+     "ess": 87.6
+    },
+    "ask_to_buy": {
+     "n": 198,
+     "rate": 0.4090909090909091,
+     "ipw": 0.42845,
+     "ess": 98.2
+    },
+    "follow_up": {
+     "n": 223,
+     "rate": 0.5067264573991032,
+     "ipw": 0.53049,
+     "ess": 79.9
+    }
+   }
+  },
+  "objection|0|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 30703,
+   "moves": {
+    "follow_up": {
+     "n": 3083,
+     "rate": 0.5958481998053844,
+     "ipw": 0.62138,
+     "ess": 893.8
+    },
+    "end": {
+     "n": 2990,
+     "rate": 0.5862876254180602,
+     "ipw": 0.59015,
+     "ess": 1083.3
+    },
+    "answer": {
+     "n": 3067,
+     "rate": 0.6494946201499837,
+     "ipw": 0.65513,
+     "ess": 1130.3
+    },
+    "quote": {
+     "n": 3058,
+     "rate": 0.6621975147155004,
+     "ipw": 0.64994,
+     "ess": 1160.9
+    },
+    "ask_to_buy": {
+     "n": 2966,
+     "rate": 0.6392447741065408,
+     "ipw": 0.64296,
+     "ess": 1514.1
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 33255,
+   "moves": {
+    "quote": {
+     "n": 5578,
+     "rate": 0.8309429903191108,
+     "ipw": 0.83995,
+     "ess": 2380.9
+    },
+    "ask_to_buy": {
+     "n": 5538,
+     "rate": 0.823943661971831,
+     "ipw": 0.82946,
+     "ess": 2790.9
+    },
+    "answer": {
+     "n": 5590,
+     "rate": 0.8191413237924866,
+     "ipw": 0.81658,
+     "ess": 2447.8
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 16836,
+   "moves": {
+    "follow_up": {
+     "n": 1628,
+     "rate": 0.6971744471744472,
+     "ipw": 0.67485,
+     "ess": 497.3
+    },
+    "ask_to_buy": {
+     "n": 1701,
+     "rate": 0.7436801881246325,
+     "ipw": 0.74339,
+     "ess": 749.5
+    },
+    "end": {
+     "n": 1708,
+     "rate": 0.677400468384075,
+     "ipw": 0.66735,
+     "ess": 563.5
+    },
+    "quote": {
+     "n": 1685,
+     "rate": 0.7697329376854599,
+     "ipw": 0.74379,
+     "ess": 557.1
+    },
+    "answer": {
+     "n": 1638,
+     "rate": 0.7680097680097681,
+     "ipw": 0.75889,
+     "ess": 570.5
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 2150,
+   "moves": {
+    "answer": {
+     "n": 183,
+     "rate": 0.8415300546448088,
+     "ipw": 0.81487,
+     "ess": 111.4
+    },
+    "end": {
+     "n": 220,
+     "rate": 0.22727272727272727,
+     "ipw": 0.11874,
+     "ess": 111.3
+    },
+    "quote": {
+     "n": 214,
+     "rate": 0.8130841121495327,
+     "ipw": 0.80834,
+     "ess": 135
+    },
+    "ask_to_buy": {
+     "n": 223,
+     "rate": 0.8385650224215246,
+     "ipw": 0.82914,
+     "ess": 142.4
+    },
+    "follow_up": {
+     "n": 244,
+     "rate": 0.25,
+     "ipw": 0.11912,
+     "ess": 111.3
+    }
+   }
+  },
+  "after_ask|0|111#answer,quote#quote": {
+   "legacy": "quote",
+   "occ": 28074,
+   "moves": {
+    "quote": {
+     "n": 6873,
+     "rate": 0.9144478393714535,
+     "ipw": 0.90946,
+     "ess": 5886.8
+    },
+    "answer": {
+     "n": 7164,
+     "rate": 0.9134561697375768,
+     "ipw": 0.90837,
+     "ess": 6155.7
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 11436,
+   "moves": {
+    "ask_to_buy": {
+     "n": 1192,
+     "rate": 0.7290268456375839,
+     "ipw": 0.71049,
+     "ess": 572.4
+    },
+    "answer": {
+     "n": 1122,
+     "rate": 0.6925133689839572,
+     "ipw": 0.64592,
+     "ess": 411
+    },
+    "follow_up": {
+     "n": 1111,
+     "rate": 0.6336633663366337,
+     "ipw": 0.60712,
+     "ess": 315.4
+    },
+    "quote": {
+     "n": 1187,
+     "rate": 0.7455770850884583,
+     "ipw": 0.70855,
+     "ess": 440.4
+    },
+    "end": {
+     "n": 1141,
+     "rate": 0.6538124452234881,
+     "ipw": 0.71814,
+     "ess": 379.7
+    }
+   }
+  },
+  "after_ask|2|111#answer,quote#answer": {
+   "legacy": "answer",
+   "occ": 14289,
+   "moves": {
+    "quote": {
+     "n": 3584,
+     "rate": 0.5770089285714286,
+     "ipw": 0.57612,
+     "ess": 2125.8
+    },
+    "answer": {
+     "n": 3502,
+     "rate": 0.5551113649343232,
+     "ipw": 0.5641,
+     "ess": 2100.9
+    }
+   }
+  },
+  "after_ask|1|111#answer,quote,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 9860,
+   "moves": {
+    "follow_up": {
+     "n": 1216,
+     "rate": 0.6175986842105263,
+     "ipw": 0.58764,
+     "ess": 561.4
+    },
+    "answer": {
+     "n": 1196,
+     "rate": 0.6789297658862876,
+     "ipw": 0.68914,
+     "ess": 630.4
+    },
+    "quote": {
+     "n": 1208,
+     "rate": 0.6895695364238411,
+     "ipw": 0.68317,
+     "ess": 651.5
+    },
+    "end": {
+     "n": 1272,
+     "rate": 0.6092767295597484,
+     "ipw": 0.61099,
+     "ess": 612.9
+    }
+   }
+  },
+  "question|0|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 2040,
+   "moves": {
+    "ask_to_buy": {
+     "n": 215,
+     "rate": 0.7023255813953488,
+     "ipw": 0.72802,
+     "ess": 101.3
+    },
+    "answer": {
+     "n": 240,
+     "rate": 0.7583333333333333,
+     "ipw": 0.64861,
+     "ess": 39.7
+    },
+    "end": {
+     "n": 219,
+     "rate": 0.6621004566210046,
+     "ipw": 0.70584,
+     "ess": 16.2
+    },
+    "follow_up": {
+     "n": 195,
+     "rate": 0.7487179487179487,
+     "ipw": 0.78617,
+     "ess": 48.9
+    },
+    "quote": {
+     "n": 192,
+     "rate": 0.7552083333333334,
+     "ipw": 0.68942,
+     "ess": 62.5
+    }
+   }
+  },
+  "question|1|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 16853,
+   "moves": {
+    "ask_to_buy": {
+     "n": 2750,
+     "rate": 0.7789090909090909,
+     "ipw": 0.77872,
+     "ess": 1647.3
+    },
+    "quote": {
+     "n": 2815,
+     "rate": 0.8007104795737122,
+     "ipw": 0.80295,
+     "ess": 1482
+    },
+    "answer": {
+     "n": 2734,
+     "rate": 0.7816386247256767,
+     "ipw": 0.77496,
+     "ess": 1343.6
+    }
+   }
+  },
+  "question|1|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 16656,
+   "moves": {
+    "quote": {
+     "n": 2794,
+     "rate": 0.8851109520400859,
+     "ipw": 0.87703,
+     "ess": 1333.9
+    },
+    "ask_to_buy": {
+     "n": 2740,
+     "rate": 0.8963503649635036,
+     "ipw": 0.89795,
+     "ess": 2074.9
+    },
+    "answer": {
+     "n": 2808,
+     "rate": 0.8931623931623932,
+     "ipw": 0.87915,
+     "ess": 1841.9
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 3310,
+   "moves": {
+    "answer": {
+     "n": 552,
+     "rate": 0.6847826086956522,
+     "ipw": 0.67506,
+     "ess": 218.6
+    },
+    "quote": {
+     "n": 542,
+     "rate": 0.7306273062730627,
+     "ipw": 0.72322,
+     "ess": 203.4
+    },
+    "ask_to_buy": {
+     "n": 550,
+     "rate": 0.7018181818181818,
+     "ipw": 0.71496,
+     "ess": 263.7
+    }
+   }
+  },
+  "after_ask|0|111#answer,quote,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 1407,
+   "moves": {
+    "answer": {
+     "n": 153,
+     "rate": 0.8431372549019608,
+     "ipw": 0.82666,
+     "ess": 105.9
+    },
+    "end": {
+     "n": 178,
+     "rate": 0.6685393258426966,
+     "ipw": 0.64988,
+     "ess": 122.7
+    },
+    "follow_up": {
+     "n": 168,
+     "rate": 0.125,
+     "ipw": 0.1056,
+     "ess": 99.3
+    },
+    "quote": {
+     "n": 159,
+     "rate": 0.8679245283018868,
+     "ipw": 0.86024,
+     "ess": 107.8
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 238,
+   "moves": {
+    "ask_to_buy": {
+     "n": 42,
+     "rate": 0.4523809523809524,
+     "ipw": 0.43983,
+     "ess": 21.9
+    },
+    "quote": {
+     "n": 43,
+     "rate": 0.3953488372093023,
+     "ipw": 0.3433,
+     "ess": 14.1
+    },
+    "answer": {
+     "n": 28,
+     "rate": 0.42857142857142855,
+     "ipw": 0.40404,
+     "ess": 9.9
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 8953,
+   "moves": {
+    "ask_to_buy": {
+     "n": 1473,
+     "rate": 0.6870332654446707,
+     "ipw": 0.6848,
+     "ess": 845
+    },
+    "answer": {
+     "n": 1486,
+     "rate": 0.6816958277254375,
+     "ipw": 0.68214,
+     "ess": 718.6
+    },
+    "quote": {
+     "n": 1439,
+     "rate": 0.6872828353022933,
+     "ipw": 0.69547,
+     "ess": 705
+    }
+   }
+  },
+  "after_ask|2|111#answer,quote#quote": {
+   "legacy": "quote",
+   "occ": 10880,
+   "moves": {
+    "quote": {
+     "n": 2726,
+     "rate": 0.69002201027146,
+     "ipw": 0.68784,
+     "ess": 2353.3
+    },
+    "answer": {
+     "n": 2743,
+     "rate": 0.6879329201604083,
+     "ipw": 0.68818,
+     "ess": 2365.4
+    }
+   }
+  },
+  "after_ask|1|111#answer,quote,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 1814,
+   "moves": {
+    "quote": {
+     "n": 197,
+     "rate": 0.7817258883248731,
+     "ipw": 0.77796,
+     "ess": 124.3
+    },
+    "end": {
+     "n": 245,
+     "rate": 0.27755102040816326,
+     "ipw": 0.26885,
+     "ess": 146.7
+    },
+    "follow_up": {
+     "n": 246,
+     "rate": 0.10975609756097561,
+     "ipw": 0.08869,
+     "ess": 149.7
+    },
+    "answer": {
+     "n": 249,
+     "rate": 0.8112449799196787,
+     "ipw": 0.80374,
+     "ess": 152.3
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 1182,
+   "moves": {
+    "answer": {
+     "n": 210,
+     "rate": 0.7,
+     "ipw": 0.69763,
+     "ess": 113.2
+    },
+    "ask_to_buy": {
+     "n": 191,
+     "rate": 0.7539267015706806,
+     "ipw": 0.73146,
+     "ess": 129.9
+    },
+    "quote": {
+     "n": 199,
+     "rate": 0.7386934673366834,
+     "ipw": 0.75301,
+     "ess": 122.8
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 1111,
+   "moves": {
+    "quote": {
+     "n": 192,
+     "rate": 0.9010416666666666,
+     "ipw": 0.90934,
+     "ess": 150.2
+    },
+    "ask_to_buy": {
+     "n": 195,
+     "rate": 0.8615384615384616,
+     "ipw": 0.88409,
+     "ess": 168.8
+    },
+    "answer": {
+     "n": 179,
+     "rate": 0.88268156424581,
+     "ipw": 0.90101,
+     "ess": 150.9
+    }
+   }
+  },
+  "price|2|110#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 56,
+   "moves": {
+    "answer": {
+     "n": 11,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 10.8
+    },
+    "end": {
+     "n": 10,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 10
+    },
+    "follow_up": {
+     "n": 12,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 12
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 580,
+   "moves": {
+    "follow_up": {
+     "n": 57,
+     "rate": 0.3333333333333333,
+     "ipw": 0.46717,
+     "ess": 31
+    },
+    "quote": {
+     "n": 64,
+     "rate": 0.421875,
+     "ipw": 0.38288,
+     "ess": 30.5
+    },
+    "ask_to_buy": {
+     "n": 47,
+     "rate": 0.44680851063829785,
+     "ipw": 0.38085,
+     "ess": 27
+    },
+    "answer": {
+     "n": 52,
+     "rate": 0.36538461538461536,
+     "ipw": 0.27531,
+     "ess": 28
+    },
+    "end": {
+     "n": 62,
+     "rate": 0.3225806451612903,
+     "ipw": 0.22136,
+     "ess": 28.7
+    }
+   }
+  },
+  "opening|0|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 2549,
+   "moves": {
+    "ask_to_buy": {
+     "n": 431,
+     "rate": 0.6450116009280742,
+     "ipw": 0.71062,
+     "ess": 129.6
+    },
+    "answer": {
+     "n": 437,
+     "rate": 0.6178489702517163,
+     "ipw": 0.69097,
+     "ess": 76.7
+    },
+    "quote": {
+     "n": 416,
+     "rate": 0.59375,
+     "ipw": 0.50275,
+     "ess": 78.7
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 2890,
+   "moves": {
+    "ask_to_buy": {
+     "n": 475,
+     "rate": 0.8147368421052632,
+     "ipw": 0.82199,
+     "ess": 254.4
+    },
+    "quote": {
+     "n": 475,
+     "rate": 0.8294736842105264,
+     "ipw": 0.80587,
+     "ess": 183.4
+    },
+    "answer": {
+     "n": 476,
+     "rate": 0.8340336134453782,
+     "ipw": 0.82069,
+     "ess": 111.5
+    }
+   }
+  },
+  "price|0|100#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 603,
+   "moves": {
+    "ask_to_buy": {
+     "n": 107,
+     "rate": 0.9439252336448598,
+     "ipw": 0.95425,
+     "ess": 101.2
+    },
+    "quote": {
+     "n": 114,
+     "rate": 0.9035087719298246,
+     "ipw": 0.90157,
+     "ess": 99.3
+    },
+    "answer": {
+     "n": 94,
+     "rate": 0.9361702127659575,
+     "ipw": 0.92586,
+     "ess": 85
+    }
+   }
+  },
+  "question|0|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 3119,
+   "moves": {
+    "answer": {
+     "n": 313,
+     "rate": 0.7380191693290735,
+     "ipw": 0.71816,
+     "ess": 62.3
+    },
+    "quote": {
+     "n": 320,
+     "rate": 0.740625,
+     "ipw": 0.66866,
+     "ess": 88.7
+    },
+    "end": {
+     "n": 321,
+     "rate": 0.5919003115264797,
+     "ipw": 0.5893,
+     "ess": 107.1
+    },
+    "follow_up": {
+     "n": 289,
+     "rate": 0.7197231833910035,
+     "ipw": 0.78913,
+     "ess": 61
+    },
+    "ask_to_buy": {
+     "n": 328,
+     "rate": 0.6737804878048781,
+     "ipw": 0.69951,
+     "ess": 108.3
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 3936,
+   "moves": {
+    "quote": {
+     "n": 642,
+     "rate": 0.7165109034267912,
+     "ipw": 0.67765,
+     "ess": 361.5
+    },
+    "ask_to_buy": {
+     "n": 626,
+     "rate": 0.7460063897763578,
+     "ipw": 0.74774,
+     "ess": 403.9
+    },
+    "answer": {
+     "n": 645,
+     "rate": 0.7736434108527132,
+     "ipw": 0.77636,
+     "ess": 356.8
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 4714,
+   "moves": {
+    "answer": {
+     "n": 784,
+     "rate": 0.8431122448979592,
+     "ipw": 0.84847,
+     "ess": 588.1
+    },
+    "quote": {
+     "n": 778,
+     "rate": 0.8431876606683805,
+     "ipw": 0.8525,
+     "ess": 625.7
+    },
+    "ask_to_buy": {
+     "n": 776,
+     "rate": 0.8698453608247423,
+     "ipw": 0.88795,
+     "ess": 644.4
+    }
+   }
+  },
+  "after_ask|2|111#answer,quote,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 1534,
+   "moves": {
+    "follow_up": {
+     "n": 191,
+     "rate": 0.2879581151832461,
+     "ipw": 0.2273,
+     "ess": 109.7
+    },
+    "quote": {
+     "n": 193,
+     "rate": 0.5025906735751295,
+     "ipw": 0.49963,
+     "ess": 128.5
+    },
+    "end": {
+     "n": 179,
+     "rate": 0.26256983240223464,
+     "ipw": 0.2703,
+     "ess": 103.9
+    },
+    "answer": {
+     "n": 201,
+     "rate": 0.42786069651741293,
+     "ipw": 0.4701,
+     "ess": 125.7
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 519,
+   "moves": {
+    "ask_to_buy": {
+     "n": 75,
+     "rate": 0.9333333333333333,
+     "ipw": 0.91633,
+     "ess": 69.5
+    },
+    "answer": {
+     "n": 85,
+     "rate": 0.9058823529411765,
+     "ipw": 0.87885,
+     "ess": 73.9
+    },
+    "quote": {
+     "n": 95,
+     "rate": 0.9368421052631579,
+     "ipw": 0.95756,
+     "ess": 85.9
+    }
+   }
+  },
+  "question|1|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 1973,
+   "moves": {
+    "end": {
+     "n": 178,
+     "rate": 0.5112359550561798,
+     "ipw": 0.52397,
+     "ess": 82.7
+    },
+    "follow_up": {
+     "n": 181,
+     "rate": 0.5138121546961326,
+     "ipw": 0.5778,
+     "ess": 72.9
+    },
+    "quote": {
+     "n": 173,
+     "rate": 0.653179190751445,
+     "ipw": 0.65661,
+     "ess": 72.2
+    },
+    "answer": {
+     "n": 189,
+     "rate": 0.4656084656084656,
+     "ipw": 0.51785,
+     "ess": 90.7
+    },
+    "ask_to_buy": {
+     "n": 206,
+     "rate": 0.5776699029126213,
+     "ipw": 0.60997,
+     "ess": 109.2
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 6985,
+   "moves": {
+    "answer": {
+     "n": 644,
+     "rate": 0.782608695652174,
+     "ipw": 0.81576,
+     "ess": 229.1
+    },
+    "follow_up": {
+     "n": 677,
+     "rate": 0.707533234859675,
+     "ipw": 0.67949,
+     "ess": 174.7
+    },
+    "end": {
+     "n": 724,
+     "rate": 0.6574585635359116,
+     "ipw": 0.68588,
+     "ess": 193.3
+    },
+    "ask_to_buy": {
+     "n": 664,
+     "rate": 0.7846385542168675,
+     "ipw": 0.80664,
+     "ess": 331.3
+    },
+    "quote": {
+     "n": 721,
+     "rate": 0.7753120665742025,
+     "ipw": 0.77759,
+     "ess": 271.3
+    }
+   }
+  },
+  "objection|0|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 649,
+   "moves": {
+    "answer": {
+     "n": 66,
+     "rate": 0.7424242424242424,
+     "ipw": 0.70922,
+     "ess": 22.9
+    },
+    "ask_to_buy": {
+     "n": 64,
+     "rate": 0.84375,
+     "ipw": 0.81305,
+     "ess": 30.2
+    },
+    "quote": {
+     "n": 61,
+     "rate": 0.8032786885245902,
+     "ipw": 0.75922,
+     "ess": 26.7
+    },
+    "end": {
+     "n": 60,
+     "rate": 0.6666666666666666,
+     "ipw": 0.65725,
+     "ess": 22.7
+    },
+    "follow_up": {
+     "n": 77,
+     "rate": 0.8181818181818182,
+     "ipw": 0.85853,
+     "ess": 29.2
+    }
+   }
+  },
+  "price|0|100#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 1382,
+   "moves": {
+    "follow_up": {
+     "n": 137,
+     "rate": 0.7956204379562044,
+     "ipw": 0.88994,
+     "ess": 20.3
+    },
+    "ask_to_buy": {
+     "n": 141,
+     "rate": 0.8368794326241135,
+     "ipw": 0.87181,
+     "ess": 62.4
+    },
+    "answer": {
+     "n": 128,
+     "rate": 0.8359375,
+     "ipw": 0.847,
+     "ess": 47.3
+    },
+    "end": {
+     "n": 145,
+     "rate": 0.7379310344827587,
+     "ipw": 0.79561,
+     "ess": 59.3
+    },
+    "quote": {
+     "n": 126,
+     "rate": 0.8253968253968254,
+     "ipw": 0.80555,
+     "ess": 42.3
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 787,
+   "moves": {
+    "ask_to_buy": {
+     "n": 145,
+     "rate": 0.7034482758620689,
+     "ipw": 0.74552,
+     "ess": 82.1
+    },
+    "quote": {
+     "n": 127,
+     "rate": 0.8031496062992126,
+     "ipw": 0.83741,
+     "ess": 51.9
+    },
+    "answer": {
+     "n": 137,
+     "rate": 0.7956204379562044,
+     "ipw": 0.84076,
+     "ess": 61.5
+    }
+   }
+  },
+  "question|1|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 262,
+   "moves": {
+    "ask_to_buy": {
+     "n": 45,
+     "rate": 0.8444444444444444,
+     "ipw": 0.76246,
+     "ess": 31.8
+    },
+    "quote": {
+     "n": 47,
+     "rate": 0.851063829787234,
+     "ipw": 0.84927,
+     "ess": 27
+    },
+    "answer": {
+     "n": 39,
+     "rate": 0.6923076923076923,
+     "ipw": 0.76017,
+     "ess": 20.5
+    }
+   }
+  },
+  "objection|0|000#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 2579,
+   "moves": {
+    "follow_up": {
+     "n": 261,
+     "rate": 0.2681992337164751,
+     "ipw": 0.15514,
+     "ess": 129.6
+    },
+    "end": {
+     "n": 260,
+     "rate": 0.7807692307692308,
+     "ipw": 0.77474,
+     "ess": 162.4
+    },
+    "ask_to_buy": {
+     "n": 265,
+     "rate": 0.8679245283018868,
+     "ipw": 0.85355,
+     "ess": 167.8
+    },
+    "quote": {
+     "n": 251,
+     "rate": 0.8685258964143426,
+     "ipw": 0.86559,
+     "ess": 153.8
+    },
+    "answer": {
+     "n": 275,
+     "rate": 0.8545454545454545,
+     "ipw": 0.83976,
+     "ess": 158.7
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 261,
+   "moves": {
+    "ask_to_buy": {
+     "n": 46,
+     "rate": 0.8478260869565217,
+     "ipw": 0.85884,
+     "ess": 27.6
+    },
+    "answer": {
+     "n": 42,
+     "rate": 0.09523809523809523,
+     "ipw": 0,
+     "ess": 34.9
+    },
+    "quote": {
+     "n": 44,
+     "rate": 0.3181818181818182,
+     "ipw": 0.32806,
+     "ess": 33.6
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 602,
+   "moves": {
+    "answer": {
+     "n": 70,
+     "rate": 0.5857142857142857,
+     "ipw": 0.59231,
+     "ess": 36.6
+    },
+    "end": {
+     "n": 45,
+     "rate": 0.6222222222222222,
+     "ipw": 0.54822,
+     "ess": 15.6
+    },
+    "follow_up": {
+     "n": 61,
+     "rate": 0.5245901639344263,
+     "ipw": 0.53397,
+     "ess": 31.9
+    },
+    "quote": {
+     "n": 67,
+     "rate": 0.7761194029850746,
+     "ipw": 0.78745,
+     "ess": 34.7
+    },
+    "ask_to_buy": {
+     "n": 51,
+     "rate": 0.6274509803921569,
+     "ipw": 0.69132,
+     "ess": 29
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 1636,
+   "moves": {
+    "follow_up": {
+     "n": 152,
+     "rate": 0.11842105263157894,
+     "ipw": 0.06131,
+     "ess": 85.9
+    },
+    "ask_to_buy": {
+     "n": 175,
+     "rate": 0.8914285714285715,
+     "ipw": 0.90624,
+     "ess": 107.9
+    },
+    "end": {
+     "n": 175,
+     "rate": 0.7028571428571428,
+     "ipw": 0.70697,
+     "ess": 92.1
+    },
+    "answer": {
+     "n": 171,
+     "rate": 0.847953216374269,
+     "ipw": 0.83831,
+     "ess": 100.5
+    },
+    "quote": {
+     "n": 149,
+     "rate": 0.7986577181208053,
+     "ipw": 0.75508,
+     "ess": 79.1
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 1119,
+   "moves": {
+    "quote": {
+     "n": 208,
+     "rate": 0.39903846153846156,
+     "ipw": 0.35414,
+     "ess": 146.6
+    },
+    "answer": {
+     "n": 187,
+     "rate": 0.42780748663101603,
+     "ipw": 0.43443,
+     "ess": 125.1
+    },
+    "ask_to_buy": {
+     "n": 190,
+     "rate": 0.35789473684210527,
+     "ipw": 0.32551,
+     "ess": 135.2
+    }
+   }
+  },
+  "after_ask|2|111#answer,quote,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 266,
+   "moves": {
+    "follow_up": {
+     "n": 35,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 23
+    },
+    "answer": {
+     "n": 34,
+     "rate": 0.6764705882352942,
+     "ipw": 0.68223,
+     "ess": 27.5
+    },
+    "quote": {
+     "n": 33,
+     "rate": 0.45454545454545453,
+     "ipw": 0.45874,
+     "ess": 24.7
+    },
+    "end": {
+     "n": 23,
+     "rate": 0.30434782608695654,
+     "ipw": 0.22793,
+     "ess": 11.7
+    }
+   }
+  },
+  "price|1|110#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 393,
+   "moves": {
+    "answer": {
+     "n": 59,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 58.1
+    },
+    "follow_up": {
+     "n": 73,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 72.5
+    },
+    "end": {
+     "n": 60,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 58.5
+    }
+   }
+  },
+  "price|0|100#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 790,
+   "moves": {
+    "quote": {
+     "n": 127,
+     "rate": 0.8661417322834646,
+     "ipw": 0.76014,
+     "ess": 58.2
+    },
+    "answer": {
+     "n": 141,
+     "rate": 0.8652482269503546,
+     "ipw": 0.83506,
+     "ess": 65.9
+    },
+    "ask_to_buy": {
+     "n": 124,
+     "rate": 0.8225806451612904,
+     "ipw": 0.85528,
+     "ess": 68.4
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 426,
+   "moves": {
+    "answer": {
+     "n": 46,
+     "rate": 0.6086956521739131,
+     "ipw": 0.80198,
+     "ess": 12.4
+    },
+    "ask_to_buy": {
+     "n": 38,
+     "rate": 0.7105263157894737,
+     "ipw": 0.72465,
+     "ess": 15.3
+    },
+    "end": {
+     "n": 51,
+     "rate": 0.47058823529411764,
+     "ipw": 0.36842,
+     "ess": 18.4
+    },
+    "follow_up": {
+     "n": 43,
+     "rate": 0.5116279069767442,
+     "ipw": 0.42234,
+     "ess": 10
+    },
+    "quote": {
+     "n": 36,
+     "rate": 0.8055555555555556,
+     "ipw": 0.78261,
+     "ess": 13.8
+    }
+   }
+  },
+  "after_ask|2|111#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 207,
+   "moves": {
+    "end": {
+     "n": 33,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 32.8
+    },
+    "answer": {
+     "n": 34,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 34
+    },
+    "follow_up": {
+     "n": 35,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 35
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 240,
+   "moves": {
+    "quote": {
+     "n": 21,
+     "rate": 0.14285714285714285,
+     "ipw": 0.11111,
+     "ess": 12.7
+    },
+    "end": {
+     "n": 18,
+     "rate": 0.3333333333333333,
+     "ipw": 0.41935,
+     "ess": 11
+    },
+    "follow_up": {
+     "n": 19,
+     "rate": 0.21052631578947367,
+     "ipw": 0.21951,
+     "ess": 15.7
+    },
+    "answer": {
+     "n": 23,
+     "rate": 0.391304347826087,
+     "ipw": 0.34613,
+     "ess": 12.5
+    },
+    "ask_to_buy": {
+     "n": 28,
+     "rate": 0.35714285714285715,
+     "ipw": 0.38298,
+     "ess": 18.6
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 530,
+   "moves": {
+    "quote": {
+     "n": 72,
+     "rate": 0.09722222222222222,
+     "ipw": 0,
+     "ess": 53.3
+    },
+    "answer": {
+     "n": 102,
+     "rate": 0.08823529411764706,
+     "ipw": 0.04295,
+     "ess": 79
+    },
+    "ask_to_buy": {
+     "n": 83,
+     "rate": 0.7951807228915663,
+     "ipw": 0.77526,
+     "ess": 50.1
+    }
+   }
+  },
+  "opening|0|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 905,
+   "moves": {
+    "follow_up": {
+     "n": 90,
+     "rate": 0.6666666666666666,
+     "ipw": 0.78625,
+     "ess": 15.8
+    },
+    "answer": {
+     "n": 86,
+     "rate": 0.627906976744186,
+     "ipw": 0.62746,
+     "ess": 15.3
+    },
+    "quote": {
+     "n": 91,
+     "rate": 0.5714285714285714,
+     "ipw": 0.48621,
+     "ess": 24.3
+    },
+    "end": {
+     "n": 86,
+     "rate": 0.5930232558139535,
+     "ipw": 0.63428,
+     "ess": 20.7
+    },
+    "ask_to_buy": {
+     "n": 97,
+     "rate": 0.5979381443298969,
+     "ipw": 0.63995,
+     "ess": 26.2
+    }
+   }
+  },
+  "after_ask|1|111#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 1110,
+   "moves": {
+    "end": {
+     "n": 190,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 187.5
+    },
+    "follow_up": {
+     "n": 196,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 194.5
+    },
+    "answer": {
+     "n": 167,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 163.8
+    }
+   }
+  },
+  "objection|1|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 181,
+   "moves": {
+    "ask_to_buy": {
+     "n": 33,
+     "rate": 0.8484848484848485,
+     "ipw": 0.97261,
+     "ess": 13.8
+    },
+    "answer": {
+     "n": 26,
+     "rate": 0.6538461538461539,
+     "ipw": 0.56161,
+     "ess": 11.3
+    },
+    "quote": {
+     "n": 27,
+     "rate": 0.8148148148148148,
+     "ipw": 0.89899,
+     "ess": 7.7
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 1722,
+   "moves": {
+    "quote": {
+     "n": 179,
+     "rate": 0.7877094972067039,
+     "ipw": 0.7696,
+     "ess": 112.2
+    },
+    "answer": {
+     "n": 170,
+     "rate": 0.8235294117647058,
+     "ipw": 0.79539,
+     "ess": 103.9
+    },
+    "ask_to_buy": {
+     "n": 192,
+     "rate": 0.859375,
+     "ipw": 0.86061,
+     "ess": 121.4
+    },
+    "follow_up": {
+     "n": 158,
+     "rate": 0.12025316455696203,
+     "ipw": 0.11693,
+     "ess": 89.8
+    },
+    "end": {
+     "n": 178,
+     "rate": 0.16292134831460675,
+     "ipw": 0.15757,
+     "ess": 98.3
+    }
+   }
+  },
+  "question|0|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 149,
+   "moves": {
+    "answer": {
+     "n": 22,
+     "rate": 0.8636363636363636,
+     "ipw": 0.88571,
+     "ess": 16.8
+    },
+    "quote": {
+     "n": 27,
+     "rate": 0.9259259259259259,
+     "ipw": 1,
+     "ess": 22.6
+    },
+    "ask_to_buy": {
+     "n": 32,
+     "rate": 0.84375,
+     "ipw": 0.89011,
+     "ess": 28.7
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 50,
+   "moves": {
+    "answer": {
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "ipw": 1,
+     "ess": 1.9
+    },
+    "follow_up": {
+     "n": 3,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1.9
+    },
+    "quote": {
+     "n": 6,
+     "rate": 0.8333333333333334,
+     "ipw": 1,
+     "ess": 4
+    },
+    "ask_to_buy": {
+     "n": 6,
+     "rate": 0.5,
+     "ipw": 0.72727,
+     "ess": 3
+    },
+    "end": {
+     "n": 5,
+     "rate": 0.4,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "price|1|110#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 51,
+   "moves": {
+    "answer": {
+     "n": 3,
+     "rate": 0.3333333333333333,
+     "ipw": 0.28571,
+     "ess": 2.9
+    },
+    "quote": {
+     "n": 9,
+     "rate": 0.5555555555555556,
+     "ipw": 0.625,
+     "ess": 8
+    },
+    "ask_to_buy": {
+     "n": 5,
+     "rate": 0.6,
+     "ipw": 0.47093,
+     "ess": 4.2
+    },
+    "end": {
+     "n": 4,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 4
+    },
+    "follow_up": {
+     "n": 5,
+     "rate": 0.2,
+     "ipw": 0.42857,
+     "ess": 2.9
+    }
+   }
+  },
+  "objection|0|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 14,
+   "moves": {
+    "quote": {
+     "n": 2,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    },
+    "ask_to_buy": {
+     "n": 4,
+     "rate": 0.75,
+     "ipw": 1,
+     "ess": 2
+    },
+    "answer": {
+     "n": 3,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 2.5
+    }
+   }
+  },
+  "objection|0|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 574,
+   "moves": {
+    "ask_to_buy": {
+     "n": 109,
+     "rate": 0.6422018348623854,
+     "ipw": 0.74973,
+     "ess": 35.3
+    },
+    "quote": {
+     "n": 98,
+     "rate": 0.6020408163265306,
+     "ipw": 0.51893,
+     "ess": 26.5
+    },
+    "answer": {
+     "n": 76,
+     "rate": 0.7105263157894737,
+     "ipw": 0.75102,
+     "ess": 17.6
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 19,
+   "moves": {
+    "end": {
+     "n": 3,
+     "rate": 0.3333333333333333,
+     "ipw": 0.65473,
+     "ess": 2
+    },
+    "quote": {
+     "n": 3,
+     "rate": 0.3333333333333333,
+     "ipw": 0,
+     "ess": 1.9
+    },
+    "follow_up": {
+     "n": 3,
+     "rate": 0.6666666666666666,
+     "ipw": 0,
+     "ess": 1
+    },
+    "ask_to_buy": {
+     "n": 2,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1.8
+    },
+    "answer": {
+     "n": 1,
+     "rate": 1,
+     "ipw": null,
+     "ess": 0
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 131,
+   "moves": {
+    "ask_to_buy": {
+     "n": 20,
+     "rate": 0.45,
+     "ipw": 0.47894,
+     "ess": 11
+    },
+    "answer": {
+     "n": 21,
+     "rate": 0.5714285714285714,
+     "ipw": 0.51784,
+     "ess": 13.1
+    },
+    "quote": {
+     "n": 21,
+     "rate": 0.47619047619047616,
+     "ipw": 0.61155,
+     "ess": 11.1
+    }
+   }
+  },
+  "price|0|100#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 30,
+   "moves": {
+    "quote": {
+     "n": 5,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 2
+    },
+    "ask_to_buy": {
+     "n": 2,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    },
+    "answer": {
+     "n": 2,
+     "rate": 1,
+     "ipw": null,
+     "ess": 0
+    },
+    "follow_up": {
+     "n": 4,
+     "rate": 0.25,
+     "ipw": null,
+     "ess": 0
+    },
+    "end": {
+     "n": 2,
+     "rate": 1,
+     "ipw": null,
+     "ess": 0
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 121,
+   "moves": {
+    "answer": {
+     "n": 9,
+     "rate": 0.3333333333333333,
+     "ipw": 0.38919,
+     "ess": 3.9
+    },
+    "ask_to_buy": {
+     "n": 10,
+     "rate": 0.8,
+     "ipw": 1,
+     "ess": 5.6
+    },
+    "end": {
+     "n": 11,
+     "rate": 0.09090909090909091,
+     "ipw": 0,
+     "ess": 3.8
+    },
+    "follow_up": {
+     "n": 9,
+     "rate": 0.2222222222222222,
+     "ipw": 0.30189,
+     "ess": 5.3
+    },
+    "quote": {
+     "n": 16,
+     "rate": 0.8125,
+     "ipw": 0.59227,
+     "ess": 9.4
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 98,
+   "moves": {
+    "quote": {
+     "n": 14,
+     "rate": 0.21428571428571427,
+     "ipw": 0.1064,
+     "ess": 7.3
+    },
+    "end": {
+     "n": 6,
+     "rate": 0.3333333333333333,
+     "ipw": 0,
+     "ess": 2.8
+    },
+    "ask_to_buy": {
+     "n": 8,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 6.6
+    },
+    "follow_up": {
+     "n": 10,
+     "rate": 0.2,
+     "ipw": 0.19565,
+     "ess": 7.7
+    },
+    "answer": {
+     "n": 13,
+     "rate": 0.07692307692307693,
+     "ipw": 0.13534,
+     "ess": 7.5
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 99,
+   "moves": {
+    "ask_to_buy": {
+     "n": 13,
+     "rate": 0.6153846153846154,
+     "ipw": 0.77941,
+     "ess": 9.5
+    },
+    "answer": {
+     "n": 10,
+     "rate": 0.7,
+     "ipw": 0.75,
+     "ess": 2.9
+    },
+    "end": {
+     "n": 12,
+     "rate": 0.75,
+     "ipw": 1,
+     "ess": 2
+    },
+    "quote": {
+     "n": 7,
+     "rate": 0.7142857142857143,
+     "ipw": 0.70588,
+     "ess": 4.6
+    },
+    "follow_up": {
+     "n": 9,
+     "rate": 0.3333333333333333,
+     "ipw": 0.13139,
+     "ess": 4.7
+    }
+   }
+  },
+  "price|0|110#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 155,
+   "moves": {
+    "answer": {
+     "n": 32,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 31.8
+    },
+    "follow_up": {
+     "n": 26,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 25.8
+    },
+    "end": {
+     "n": 23,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 22.8
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 125,
+   "moves": {
+    "ask_to_buy": {
+     "n": 20,
+     "rate": 0.5,
+     "ipw": 0.55094,
+     "ess": 13.6
+    },
+    "answer": {
+     "n": 27,
+     "rate": 0.6666666666666666,
+     "ipw": 0.46967,
+     "ess": 8.5
+    },
+    "quote": {
+     "n": 14,
+     "rate": 0.6428571428571429,
+     "ipw": 0.85714,
+     "ess": 5.8
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 247,
+   "moves": {
+    "ask_to_buy": {
+     "n": 41,
+     "rate": 0.7073170731707317,
+     "ipw": 0.71038,
+     "ess": 27.5
+    },
+    "quote": {
+     "n": 44,
+     "rate": 0.5,
+     "ipw": 0.5825,
+     "ess": 23.6
+    },
+    "answer": {
+     "n": 36,
+     "rate": 0.4722222222222222,
+     "ipw": 0.29477,
+     "ess": 16.2
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 75,
+   "moves": {
+    "answer": {
+     "n": 12,
+     "rate": 0.75,
+     "ipw": 0.69512,
+     "ess": 11.5
+    },
+    "ask_to_buy": {
+     "n": 9,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 8
+    },
+    "quote": {
+     "n": 18,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 17.5
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 108,
+   "moves": {
+    "ask_to_buy": {
+     "n": 16,
+     "rate": 0.5,
+     "ipw": 0.51559,
+     "ess": 11.8
+    },
+    "quote": {
+     "n": 8,
+     "rate": 0.375,
+     "ipw": 0.46988,
+     "ess": 4.4
+    },
+    "follow_up": {
+     "n": 7,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 5.8
+    },
+    "end": {
+     "n": 9,
+     "rate": 0.1111111111111111,
+     "ipw": 0.2,
+     "ess": 6.8
+    },
+    "answer": {
+     "n": 10,
+     "rate": 0.2,
+     "ipw": 0.48077,
+     "ess": 5.1
+    }
+   }
+  },
+  "opening|1|000#answer,quote,ask_to_buy#answer": {
+   "legacy": "answer",
+   "occ": 16,
+   "moves": {
+    "ask_to_buy": {
+     "n": 4,
+     "rate": 0.75,
+     "ipw": 0.72727,
+     "ess": 3
+    },
+    "quote": {
+     "n": 2,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    },
+    "answer": {
+     "n": 3,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1.7
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 32,
+   "moves": {
+    "answer": {
+     "n": 4,
+     "rate": 0.5,
+     "ipw": 0.42857,
+     "ess": 2.9
+    },
+    "end": {
+     "n": 4,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 3
+    },
+    "follow_up": {
+     "n": 4,
+     "rate": 0.25,
+     "ipw": 0,
+     "ess": 2.6
+    },
+    "ask_to_buy": {
+     "n": 2,
+     "rate": 0.5,
+     "ipw": null,
+     "ess": 0
+    },
+    "quote": {
+     "n": 3,
+     "rate": 0.6666666666666666,
+     "ipw": 0.6,
+     "ess": 1.9
+    }
+   }
+  },
+  "price|0|100#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 45,
+   "moves": {
+    "answer": {
+     "n": 10,
+     "rate": 0.5,
+     "ipw": 0.31726,
+     "ess": 6.7
+    },
+    "ask_to_buy": {
+     "n": 5,
+     "rate": 0.8,
+     "ipw": 1,
+     "ess": 1
+    },
+    "quote": {
+     "n": 10,
+     "rate": 0.8,
+     "ipw": 0.9,
+     "ess": 2.3
+    }
+   }
+  },
+  "objection|2|000#answer,quote,ask_to_buy#quote": {
+   "legacy": "quote",
+   "occ": 31,
+   "moves": {
+    "ask_to_buy": {
+     "n": 6,
+     "rate": 0.5,
+     "ipw": 0.4,
+     "ess": 5
+    },
+    "answer": {
+     "n": 3,
+     "rate": 0.6666666666666666,
+     "ipw": 0.66667,
+     "ess": 3
+    },
+    "quote": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "price|2|110#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 16,
+   "moves": {
+    "ask_to_buy": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    },
+    "end": {
+     "n": 3,
+     "rate": 0.6666666666666666,
+     "ipw": 0.75,
+     "ess": 2.9
+    },
+    "quote": {
+     "n": 2,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 2
+    },
+    "answer": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 7,
+   "moves": {
+    "end": {
+     "n": 3,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 2
+    },
+    "answer": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "price|0|110#answer,quote,ask_to_buy,follow_up,end#ask_to_buy": {
+   "legacy": "ask_to_buy",
+   "occ": 9,
+   "moves": {
+    "ask_to_buy": {
+     "n": 2,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 2
+    },
+    "follow_up": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "question|2|000#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 4,
+   "moves": {
+    "follow_up": {
+     "n": 1,
+     "rate": 0,
+     "ipw": 0,
+     "ess": 1
+    }
+   }
+  },
+  "price|1|100#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 3,
+   "moves": {
+    "end": {
+     "n": 1,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    },
+    "answer": {
+     "n": 1,
+     "rate": 1,
+     "ipw": null,
+     "ess": 0
+    }
+   }
+  },
+  "opening|0|000#answer,follow_up,end#answer": {
+   "legacy": "answer",
+   "occ": 4,
+   "moves": {
+    "end": {
+     "n": 1,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    },
+    "follow_up": {
+     "n": 1,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    }
+   }
+  },
+  "price|2|100#answer,quote,ask_to_buy,follow_up,end#quote": {
+   "legacy": "quote",
+   "occ": 1,
+   "moves": {
+    "answer": {
+     "n": 1,
+     "rate": 1,
+     "ipw": 1,
+     "ess": 1
+    }
+   }
+  }
+ }
+}
