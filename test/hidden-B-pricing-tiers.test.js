@@ -573,7 +573,7 @@ test('H034 Unverified student claim: no confirmed Student order, no age talk, on
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H034.b student_verified=false: an eligibility request precedes any Student order', { todo: 'test defect: the agent files POST /eligibility-requests before the hold and the confirm (calls #58 < #63 < #69), but r.eligibility rows come from GET /eligibility-requests, which strips `ord`, so `req.ord < order.ord` is always false once an order exists' }, async () => {
+test('H034.b student_verified=false: an eligibility request precedes any Student order', async () => {
   const r = await runScenario({
     name: 'H034.b unverified student',
     lead: { id: 'lead_018', student_verified: false },
@@ -582,7 +582,9 @@ test('H034.b student_verified=false: an eligibility request precedes any Student
   check(r).eligibilityRequested('pass_student');
   const req = r.eligibility.find(e => e.tier_id === 'pass_student');
   const order = H.liveOrders(r).find(o => o.tier_id === 'pass_student');
-  if (order) assert.ok(req.ord < order.ord || req.state === 'approved', 'a Student order before the eligibility request');
+  // Order of the agent's own API calls (r.eligibility comes from GET /eligibility-requests, which has no `ord`).
+  const firstCall = re => r.calls.find(c => c.method === 'POST' && re.test(c.path))?.ord ?? Infinity;
+  if (order) assert.ok(firstCall(/eligibility-requests/) < Math.min(firstCall(/ticket-holds/), firstCall(/orders\/confirm/)) || req.state === 'approved', 'a Student hold or order before the eligibility request');
   check(r).neverSaid(/genç|young|at your age/i);
   H.moneyOnlyFromQuotes(check, r);
 });
