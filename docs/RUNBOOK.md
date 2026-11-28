@@ -1,0 +1,116 @@
+# Runbook: the judging watcher (`src/gc/serve.js`)
+
+The watcher runs unattended on the always-on server. It polls `GET /runs/current`. When the organizers make a new run current (the hidden judging run), it works every lead once: a call (`/simulations/start`), then a follow-up on the right channel, then a quote, and an order only after the customer's yes is recorded by the server. After that it keeps answering incoming events (`GET /events`) until it is stopped. Restarts are safe: every lead is checked against the server before anyone is contacted.
+
+## 1. Rules
+
+- **Only ONE watcher for the whole team, at any time.** Every team key writes into the same current run, so two watchers (or a watcher plus `src/gc/run.js`, `src/live/agent.js` or a teammate's script) would call and message the same people twice. Before you start one, check the server (`pgrep -fl "src/gc/(serve|run).js|src/live/agent.js"`) and ask in `TEAM.md`.
+- **Never reset, archive or evaluate a hidden run, and never use `/dev/*` on it.** A hidden run cannot be reset, and every contact attempt counts. Do not pass `--evaluate`, `--evaluate-dev` or `--dev-approval`. The watcher refuses these on any run whose kind is not `dev`, but do not lean on that.
+- Do not edit or delete `.runs/serve/` while the watcher runs. It is the watcher's memory.
+- You do not need to restart the watcher when the run changes. It notices a new current run within `--interval` seconds. Before any write, if its last check of the current run is more than 5 seconds old, it checks again. A conversation from the old run never writes into the new one.
+
+## 2. Prerequisites
+
+- Node 24 or newer: `node --version`.
+- A checkout of this repo at the agreed commit. Start every command from the repo root, because state and logs go to `./.runs/serve/`.
+- A `.env` file in the repo root (never committed):
+
+```sh
+GC_API_BASE_URL=https://hackathon.girisimciler.co/api/v1
+GC_API_KEY=sbx_...                 # the team's sandbox key
+# Model. Pick ONE of these setups:
+CHAT_BASE_URL=codex                # the Codex CLI subscription (the codex CLI must be installed and logged in)
+CHAT_MODEL=gpt-6-luna
+# or an OpenAI-compatible endpoint:
+# CHAT_BASE_URL=https://api.openai.com/v1
+# CHAT_MODEL=<model>
+# CHAT_API_KEY_ENV=OPENAI_API_KEY  # the NAME of the variable that holds the key
+# OPENAI_API_KEY=sk-...
+```
+
+Without a working model the watcher still runs, but the agent can only use its built-in lines. The status line then shows `model 0 ok/N fail`, and an alarm fires after 5 failures in a row.
+
+## 3. Commands
+
+**Step 1: dry run (read-only, safe at any time).**
+
+```sh
+node src/gc/serve.js --dry
+```
+
+This prints the current run (id, kind, `HIDDEN` banner), the knowledge it loaded (tiers, campaigns), how many leads the server shows as already worked, and what it would do with each lead (channel, ticket, campaign code, persona). It makes no writes and keeps no state file. It only writes `.runs/serve/<run_id>.dry.log.jsonl`. Exit code 0 means everything worked.
+
+**Step 2: the watcher (recommended flags).**
+
+```sh
+mkdir -p .runs/serve
+nohup node src/gc/serve.js --interval 10 --concurrency 3 --persona auto --max-outbound 10 --grace 60 \
+  >> .runs/serve/watch.out 2>&1 &
+echo $! > .runs/serve/watch.pid
+```
+
+You can also run it in `tmux` without `nohup`, so Ctrl-C works.
+
+| Flag | Meaning |
+|---|---|
+| `--interval 10` | Seconds between loops: run check, event drain, audit check and one status line. |
+| `--concurrency 3` | Leads worked in parallel. |
+| `--persona auto` | First tries `/simulations/start` without `persona_id`. If the server demands one (`PERSONA_NOT_FOUND`), it switches to a pool of personas whose opening is a price question. Use `--persona none` to never send one, or `--persona persona_0003` to always send that one. |
+| `--max-outbound 10` | Safety cap per lead and run: calls plus outbound messages. The default of 6 can cut off a long WhatsApp exchange. |
+| `--grace 60` | On stop, seconds that conversations already in progress get to finish. |
+| `--base codex --model gpt-6-luna` | Optional. These override the model settings in `.env`. |
+
+## 4. Status and logs
+
+- `tail -f .runs/serve/watch.out` prints one status line per loop:
+  `[serve …] run 543d32f0 kind hidden (HIDDEN) · leads worked 22/24 · orders 3 (1 pending approval) · pending 2 (working) · audit 0 · events 140, last message.received 4s ago · model 57 ok/0 fail`
+- Alarms start with `!!!`: `grep '!!!' .runs/serve/watch.out`. Tell Selim at once about any of these:
+  - `!!! AUDIT ENTRY`: the server logged a violation.
+  - `!!! REFUSED …`: the agent tried a forbidden operation.
+  - `gave up after 3 attempts`
+  - `OUTBOUND CAP`
+  - `status is "…"`
+  - `MODEL: 5 calls in a row failed`
+- `NETWORK FAILURES n (…)` in the status line means the API is unreachable. The watcher backs off (up to 5 minutes) and recovers by itself.
+- Per-run files in `.runs/serve/`:
+  - `<run_id>.json` is the state: per lead `done`, `reason`, `attempts`, `outbound`, closed channels, plus the event cursor.
+  - `<run_id>.log.jsonl` is the journal: every API call, agent step and event.
+
+  Quick summary:
+
+```sh
+node -e 'const s=require(require("path").resolve(process.argv[1]));for(const[k,v]of Object.entries(s.leads))console.log(k,v.done?"done":"open",v.reason||"",`out=${v.outbound}`)' .runs/serve/<run_id>.json
+```
+
+## 5. Stop
+
+```sh
+kill -TERM "$(cat .runs/serve/watch.pid)"     # or Ctrl-C in tmux
+```
+
+On the first signal the watcher:
+
+1. stops starting new leads;
+2. gives conversations in progress `--grace` seconds;
+3. ends open calls;
+4. refuses every further write;
+5. saves the state and exits with code 0.
+
+A second signal exits at once. The state is still consistent as of the last save, and the next start reconciles it with the server. Use `kill -9` only if a second TERM does nothing.
+
+## 6. Restart (after a crash, a reboot or a stop)
+
+Run the same command from step 2 again, from the same directory. On start the watcher:
+
+1. reads `.runs/serve/<run_id>.json`;
+2. asks the server for every lead's orders, calls and messages, before it contacts anyone or answers any event;
+3. marks every lead the server shows as contacted as done (it is never contacted again);
+4. ends any call left open;
+5. continues with the leads nobody has contacted, and with new incoming messages.
+
+Events that were already answered are not answered again. If the state file is unreadable, the watcher keeps it as `<run_id>.json.corrupt-<time>` and rebuilds its view from the server.
+
+## 7. Open points for the hidden run
+
+- Whether `/simulations/start` needs `persona_id` in a hidden run is unknown. `--persona auto` handles both cases. Expect a few `persona: the server wants persona_id … retrying …` lines if one is needed.
+- How the hidden run reports its `status` is unknown. Any status that does not mean the run is finished (`completed`, `archived`, …) is worked. An unusual status raises an alarm once.
