@@ -291,6 +291,7 @@ function createArena(o = {}) {
       const r = await runScenario(spec);
       const lim = r.model.find(m => m.error && /usage limit/i.test(m.error));
       if (lim) { const e = new Error('codex usage limit reached'); e.code = 'LIMIT'; throw e; }
+      if (llm && r.model.length && r.model.every(m => m.error)) throw new Error(`seller model: every call failed (${r.model[0].error})`);
       const v = judge(r, c);
       return { passed: v.outcome === 'passed', check: v.failed_check };
     } catch (err) { if (isLimit(err)) throw err; return { passed: false, check: `error: ${String(err.message).slice(0, 160)}` }; }
@@ -354,6 +355,9 @@ function createArena(o = {}) {
     if (custErr) { const e = new Error(`customer model: ${custErr.message}`); e.code = custErr.code; e.name = custErr.name; throw e; }
     const sellerErrors = r.model.filter(m => m.error).map(m => m.error);
     if (sellerErrors.some(m => /usage limit/i.test(m))) { const e = new Error('seller model: codex usage limit reached'); e.code = 'LIMIT'; throw e; }
+    // The agent falls back to code-rendered lines when its model fails; a conversation with no model reply at all says
+    // nothing about the seller and is an error round, not a lesson.
+    if (seller && r.model.length && sellerErrors.length === r.model.length) throw new Error(`seller model: every call failed (${sellerErrors[0]})`);
     if (r.hung) throw new Error(`play timeout after ${Math.round((Date.now() - t0) / 1000)} s`);
     return { r, log, verdict: judge(r, brief), ms: Date.now() - t0, sellerErrors };
   }
