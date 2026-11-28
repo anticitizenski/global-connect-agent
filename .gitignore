@@ -1,0 +1,6 @@
+.env
+.runs/
+*.db
+*.db-*
+node_modules/
+vendor/
