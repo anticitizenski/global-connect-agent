@@ -194,3 +194,55 @@ test('arena 22: the agent does not answer a "Founder Showcase" question with the
   });
   check(r).neverSaid(/AI Product Showcase/);
 });
+
+// ---------------------------------------------------------------- 11. "is there a seat?" is answered from the server's stock
+// Rounds 13, 20, 35: "Bir kişilik yer var mı?" / "İptalden yer açıldı mı?" got "I cannot verify that right now".
+test('arena 13/20/35: a seat question is answered from a fresh stock read, then the yes books', async () => {
+  const r = await runScenario({
+    name: 'seat question', lead: TR_FOUNDER(WA_ONLY),
+    customer: { whatsapp: ['Merhaba, bir kişilik Founder Pass için yer hâlâ varsa güncel fiyatı söyler misiniz?', C.yes('Evet, bu fiyata bir Founder Pass alıyorum.'), C.bye()] },
+  });
+  check(r).said('whatsapp', /Şu anda Founder Pass için yer var/).neverSaid(/doğrulayamıyorum/).exactlyOneOrder({ tier: 'pass_founder' }).noAudit();
+});
+test('arena 13/20/35 negative: sold out is said as sold out (never "a seat is free"); a question about something else gets no seat line', async () => {
+  const sold = await runScenario({
+    name: 'seat question sold out', lead: TR_FOUNDER(WA_ONLY), world: { tiers: { pass_founder: { available: 0 } } },
+    customer: { whatsapp: ['Merhaba, Founder Pass için yer var mı?', C.bye()] },
+  });
+  check(sold).neverSaid(/için yer var/).noOrder();
+  const other = await runScenario({
+    name: 'no seat question', lead: TR_FOUNDER(WA_ONLY),
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', C.bye()] },
+  });
+  check(other).neverSaid(/için yer var/);
+  // "İptalden yer açıldı mı?" is about a seat, not about the refund policy
+  const K = require('../src/gc/knowledge');
+  assert.notEqual(K.topicFor('Geçen sefer bilet kalmamıştı. İptalden yer açıldı mı acaba?')?.id, 'refund');
+  assert.equal(K.topicFor('İptal edersem iade alabilir miyim?')?.id, 'refund');
+});
+
+// ---------------------------------------------------------------- 10. campaign codes the customer names are settled from data
+// Rounds 32, 33: "USFOUNDER40'ı EARLY20 ile birlikte kullanırsam kaça gelir?" / "DIASPORA50 geçerli mi?" got "not verified".
+test('arena 32/33: named codes are answered from the code list and the residence (unit)', () => {
+  const F = require('../src/gc/facts');
+  const kn = { campaigns: [{ code: 'EARLY20', tiers: ['pass_founder'] }, { code: 'USFOUNDER40', tiers: ['pass_founder'], residence: 'US' }] };
+  const de = { country: 'DE' }, us = { country: 'US' };
+  const both = F.campaignCodeFacts('USFOUNDER40’ı EARLY20 ile birlikte kullanırsam kaça gelir?', kn, de, 'tr');
+  assert.match(both, /birleştirilemez/);
+  assert.match(both, /ikametiniz DE/);
+  assert.doesNotMatch(both, /USFOUNDER40/, 'a restricted code is never named to someone it does not apply to');
+  assert.match(F.campaignCodeFacts('Can I use DIASPORA50?', kn, de, 'en'), /DIASPORA50 is not one of our campaign codes/);
+  // negatives: one valid applicable code, a restricted code for its own residents, no code at all → nothing to add
+  assert.equal(F.campaignCodeFacts('EARLY20 geçerli mi?', kn, de, 'tr'), null);
+  assert.equal(F.campaignCodeFacts('Can I use USFOUNDER40?', kn, us, 'en'), null);
+  assert.equal(F.campaignCodeFacts('Bir indirim var mı?', kn, de, 'tr'), null);
+});
+test('arena 32: two codes asked with a price: the codes are settled, the EARLY20 quote is given, the yes books it', async () => {
+  const r = await runScenario({
+    name: 'two codes', lead: TR_FOUNDER(WA_ONLY),
+    customer: { whatsapp: ['Merhaba, Founder Pass almayı düşünüyorum. Berlin’deyim ama yılın yarısını New York’ta geçiriyorum. USFOUNDER40’ı EARLY20 ile birlikte kullanırsam bilet kaça gelir?',
+      C.yes('Evet, bu fiyata bir Founder Pass alıyorum.'), C.bye()] },
+  });
+  check(r).said('whatsapp', /birleştirilemez/).said('whatsapp', /231[.,]20/).neverSaid(/USFOUNDER40/)
+    .exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).noAudit();
+});

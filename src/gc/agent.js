@@ -176,7 +176,9 @@ const FACT_QUESTIONS = {
 // The live customer is a keyword engine: it repeats its question when our reply lacks its concept words.
 const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn't answer|did not answer|missed my question|repeat my question|let me repeat|still waiting for an answer|kaçırdınız|tekrar edeyim|cevaplamadınız|yanıtlamadınız|cevap vermediniz|yanıt vermediniz|sorumu (?:cevap|yanıt)/iu;
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
-const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
+// A question about seats being left ("yer var mı", "yer hâlâ varsa", "iptalden yer açıldı mı", "is there a seat left").
+const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]kendi\s*mi|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out\?/iu;
+const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L})|kaç\s+(?:dolar|usd)(?!\p{L})|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
 // A wish to buy said in words (the model's intent alone is not needed to see it).
 const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin))/iu;
 const QTY_NUM = { bir: 1, tek: 1, one: 1, single: 1, iki: 2, two: 2, 'üç': 3, three: 3, 'dört': 4, four: 4, 'beş': 5, five: 5, 'altı': 6, six: 6, yedi: 7, seven: 7, sekiz: 8, eight: 8, dokuz: 9, nine: 9, on: 10, ten: 10 };
@@ -1693,6 +1695,36 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         }
         step(mem, 'reply_fallback', {});
       }
+    }
+    // "Yer var mı?", "İptalden yer açıldı mı?", "is there a seat left?": answered from a fresh read of the tier's stock,
+    // never "I cannot verify" while the server says it. Said first; no count, no held-seat claim.
+    if (customerText && !mem.order && AVAIL_Q_RE.test(customerText) && tierFor(mem) && !mem.shortage) {
+      try {
+        await mem.knowledge.refreshTickets();
+        const t = mem.knowledge.ticket(tierFor(mem)), avail = K.tierAvailableOf(t), qty = Math.max(1, mem.facts.wants_quantity || 1);
+        const name = renderTierName(mem, tierFor(mem));
+        const line = avail === null || !t ? null : avail >= qty
+          ? (mem.language === 'tr' ? `Şu anda ${name} için ${qty > 1 ? `${qty} kişilik ` : ''}yer var; yer, satın alma onayınızla birlikte ayrılır.` : `Right now there ${qty > 1 ? `are seats for ${qty}` : 'is a seat'} on the ${name}; a seat is reserved only with your purchase yes.`)
+          : avail <= 0 ? (mem.language === 'tr' ? `${name} şu anda tükendi.` : `The ${name} is sold out right now.`) : null;
+        if (line && !text.includes(line)) {
+          // A drafted "I cannot verify whether a seat is free" contradicts the server: that sentence goes.
+          const doubt = /(?:yer|koltuk|kontenjan|seat|availab|spot)[^.?!]*(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify)|unable\s+to\s+(?:confirm|verify))|(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify))[^.?!]*(?:yer|koltuk|kontenjan|seat|availab|spot)/iu;
+          const rest = text.split(/(?<=[.!?])\s+/u).filter(s => !doubt.test(s)).join(' ').trim();
+          text = rest ? `${line} ${rest}` : line;
+          step(mem, 'availability_answer', { tier_id: tierFor(mem), available: avail > 0 });
+        }
+      } catch (err) { step(mem, 'availability_read_error', { code: err.code ?? null }); }
+    }
+    // Campaign codes the customer named: what the server's code list and the lead's residence say about them comes first
+    // (never "not verified" about a code the list settles); a fallback line gives way to it and to the offer.
+    const codeFacts = customerText && !mem.order ? F.campaignCodeFacts(customerText, mem.knowledge, mem.lead, mem.language) : null;
+    if (codeFacts && !text.includes(codeFacts)) {
+      const filler = [L.fallback, ...L.fallbacks, ...F.text(mem.language).unknown].some(x => String(x).trim() === text.trim());
+      // "…birlikte kullanırsam kaça gelir?": the price asked for is the server quote with the one code that applies.
+      if (filler && !mem.quote && PRICE_Q_RE.test(customerText) && tierFor(mem)) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
+      const terms = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
+      text = filler ? (terms ? `${codeFacts} ${L.offer(terms)}` : codeFacts) : `${codeFacts} ${text}`;
+      step(mem, 'campaign_code_facts', { filler });
     }
     if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = `${ackLine(L)} ${text}`;
     text = noClosedChannelPromise(mem, text, reqCh, ackCh);

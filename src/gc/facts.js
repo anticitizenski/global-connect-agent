@@ -178,6 +178,35 @@ function catalogAnswer(knowledge = {}, lang, tierName) {
     : `The event runs on ${dates} in ${city}. There is no one-day, VIP or package ticket; the passes on sale are ${names.join(', ')}.${tierName ? ` The one that fits your profile is the ${tierName}.` : ''}`;
 }
 
+// ---------------------------------------------------------------- campaign codes the customer names
+// Codes named in the customer's line ("USFOUNDER40 ile EARLY20'yi birlikte kullanırsam", "DIASPORA50 geçerli mi?"), read
+// against the server's /campaigns list and the lead's residence: two codes are never combined; a code the list does not
+// have is not valid; a residence-restricted code the lead's registered residence does not meet does not apply. Never a
+// price (the quote carries it); null when there is nothing to say (one valid, applicable code).
+const CODE_TOKEN_RE = /(?<![\p{L}\p{N}])[A-Z]{3,}\d{1,3}(?![\p{L}\p{N}])/gu;
+function campaignCodeFacts(text, knowledge = {}, lead = null, lang = 'en') {
+  const K = require('./knowledge');
+  const codes = [...new Set(String(text || '').match(CODE_TOKEN_RE) || [])];
+  if (!codes.length) return null;
+  const known = new Map(listOf(knowledge.campaigns).map(c => [String(K.campaignCodeOf(c) || '').toUpperCase(), c]).filter(([k]) => k));
+  if (!known.size) return null;
+  const residence = K.residenceOf(lead);
+  const tr = lang === 'tr';
+  const parts = [];
+  if (codes.length >= 2) parts.push(tr ? 'Kampanya kodları birleştirilemez; bir siparişte yalnızca bir kod geçerli.' : 'Campaign codes cannot be combined; one order takes one code.');
+  for (const code of codes) {
+    const c = known.get(code);
+    if (!c) { parts.push(tr ? `${code} bizim kampanya kodlarımız arasında yok, bu yüzden geçerli değil.` : `${code} is not one of our campaign codes, so it is not valid.`); continue; }
+    const res = K.campaignResidence(c);
+    // A restricted code is never named to someone it does not apply to (nor next to another code).
+    if (res && !(residence && res.includes(residence))) {
+      parts.push(tr ? `Sorduğunuz bölgesel kod yalnızca kayıtlı ikameti ${res.join(', ')} olan kişiler için${residence ? `; kayıtlarımızdaki ikametiniz ${residence} olduğu için size uygulanmıyor` : ''}.`
+        : `The regional code you asked about is only for people whose registered residence is ${res.join(', ')}${residence ? `; your registered residence is ${residence}, so it does not apply to you` : ''}.`);
+    }
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
 // ---------------------------------------------------------------- order status, invoice, promises, unknowns
 function orderStatusAnswer(order, tierName, lang) {
   if (!order) return null;
@@ -235,4 +264,4 @@ function purchaseCondition(text) { const m = CONDITION_RE.exec(String(text || ''
 const INVOICE_RE = /(?<!\p{L})(?:fatura\p{L}*|invoice\p{L}*|KDV\p{L}*|VAT)(?!\p{L})/iu;
 
 module.exports = { eventInfo, datesLine, refundRule, refundAnswer, refundPercents, daysUntilEvent, agendaItemFor, agendaAnswer, venueAnswer,
-  catalogAnswer, INVENTED_OFFER, orderStatusAnswer, text, statedRole, CHEAPER_RE, REVIEW_REQ_RE, purchaseCondition, INVOICE_RE, fmtDay };
+  catalogAnswer, INVENTED_OFFER, orderStatusAnswer, text, statedRole, CHEAPER_RE, REVIEW_REQ_RE, purchaseCondition, INVOICE_RE, fmtDay, campaignCodeFacts };
