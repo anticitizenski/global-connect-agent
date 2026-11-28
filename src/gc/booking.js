@@ -21,6 +21,10 @@ const DEFER_RE = new RegExp([
   W('emin\\s+degilim|henuz\\s+(?:degil|karar\\w*|emin\\s+degil\\w*)|belki|gozden\\s+gecir\\w*|bakacagim|bir\\s+bakayim'),
   W("think\\s+(?:about\\s+it|it\\s+over|about\\s+this|about\\s+that)|let\\s+me\\s+think|i'?ll\\s+think|i\\s+will\\s+think|need\\s+to\\s+think"),
   W("decide\\s+(?:later|tomorrow|next)|(?:i|we)\\s*(?:'ll|\\s+will)\\s+decide|will\\s+decide|get\\s+back\\s+to\\s+you|later|tomorrow|next\\s+week"),
+  // Not deciding now, said as a negation: "şu an için karar vermeyeceğim", "henüz karar vermedim", "I won't decide for now",
+  // "not ready to decide", "I'll hold off", "I need some time". A deferral, never a refusal (DECLINE_RE decides that).
+  W('karar\\s+ver(?:meyecegim|meyecegiz|miyorum|miyoruz|medim|medik|emiyorum|emem)|karar\\w*\\s+(?:simdi|su\\s+an)\\s+(?:degil|veremem)|(?:simdilik|su\\s+an(?:\\s+icin)?)\\s+(?:karar\\w*\\s+)?(?:beklemek|bekleyecegim|bekleyelim|bekliyorum)|zaman(?:a)?\\s+(?:ihtiyacim\\s+var|taniyin|verin)|acele\\s+etmeyeyim'),
+  W("(?:i|we)\\s*(?:won'?t|will\\s+not|am\\s+not\\s+going\\s+to|'m\\s+not\\s+going\\s+to|are\\s+not\\s+going\\s+to)\\s+decide|not\\s+(?:ready\\s+to|deciding|going\\s+to\\s+decide)|(?:hold|holding)\\s+off|need\\s+(?:some\\s+|more\\s+)?time|give\\s+me\\s+(?:some\\s+)?time|no\\s+decision\\s+(?:yet|for\\s+now|now)"),
   W('not\\s+sure|not\\s+yet|maybe|perhaps|(?:my|our)\\s+(?:co-?founder|partner|team|boss|manager|cfo|ceo)|co-?founder\\s+and\\s+i|check\\s+with|talk\\s+(?:to|with)\\s+my|discuss\\s+(?:it\\s+|this\\s+)?with|ask\\s+my'),
 ].join('|'), 'u');
 // Hesitation or retraction said while a booking is under way.
@@ -45,7 +49,44 @@ const ORDER_TOPIC = {
   change: new RegExp(W("yukselt\\w*|upgrade\\w*|degistir\\w*|switch\\w*|change\\w*|another|one\\s+more|bir\\s+(?:bilet|tane)\\s+daha|daha\\s+fazla\\s+bilet|kisi\\s+olalim|(?:\\d+|iki|uc|dort|bes|two|three|four|five)\\s+(?:bilet|kisi|tickets?|people|seats?)"), 'u'),
 };
 
+// An actual refusal: the customer declines the purchase (not merely the timing). A line with one of these is a "no" even
+// when it also defers ("şimdilik ilgilenmiyorum", "no thanks, maybe later"). "Acele etmek istemiyorum" (no rush) is not one.
+const DECLINE_RE = new RegExp(W([
+  "ilgilenmiyorum|ilgilenmiyoruz|ilgimi\\s+cekmiyor|(?:satin\\s+)?(?:almak|katilmak|gelmek)\\s+istemiyor(?:um|uz)|almayacagim|almayacagiz|almayi\\s+dusunmuyorum|vazgec(?:tim|iyorum|tik|iyoruz)|bana\\s+gore\\s+degil",
+  "not\\s+(?:really\\s+)?interested|no\\s+longer\\s+interested|no\\s+thanks?|(?:i|we)\\s*(?:'ll|\\s+will)\\s+pass|pass\\s+for\\s+now|not\\s+for\\s+me|(?:i|we)\\s*(?:won'?t|will\\s+not)\\s+(?:buy|book|take|attend|come)|(?:i|we)\\s+(?:don'?t|do\\s+not)\\s+want\\s+(?:it|to\\s+buy|the\\s+ticket|a\\s+ticket)",
+].join('|')), 'u');
+const NO_RUSH_FOLDED_RE = /acele\s+(?:karar\s+vermek|etmek)\s+istem\w*|(?:don'?t|do\s+not)\s+want\s+to\s+rush/gu;
+const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, ' '));
 const deferralIn = text => DEFER_RE.test(fold(text));
+// The decision is put off (not declined): the lead stays open with a follow-up. Shared by the agent's intent reader and the
+// Kairos signal reader (s_defers vs s_no), so both read the same lines the same way.
+const deferralNotDecline = text => deferralIn(text) && !declineIn(text);
+
+// Side remarks next to a purchase answer: a clause only about the contact channel ("Aramaya gerek yok", "WhatsApp’tan devam
+// edelim", "no need to call, e-mail is fine"), thanks / goodbye, or invoice logistics. Such a clause does not make a clear
+// yes conditional: a condition is about the PURCHASE (price, terms, someone else's approval, when to decide). A clause that
+// carries a condition word, a purchase term, a deferral or a hesitation is never a side remark.
+const SIDE_TOPIC_RE = new RegExp(W([
+  "whatsapp\\w*|e-?posta\\w*|e-?mail\\w*|mail\\w*|arama\\w*|aramak|arayin\\w*|ara(?:mayin|masaniz)\\w*|telefon\\w*|mesaj\\w*|sms|call\\w*|phone\\w*|text(?:ing)?|message\\w*|buradan|bu\\s+kanaldan|here|this\\s+(?:chat|thread|channel)",
+  "tesekkur\\w*|sag\\s*ol\\w*|thanks?|thank\\s+you|iyi\\s+gunler\\w*|gorusuruz|have\\s+a\\s+(?:nice|good)\\s+day|bye",
+  "fatura\\w*|invoice\\w*|receipt\\w*|makbuz\\w*",
+].join('|')), 'u');
+const SIDE_BLOCK_RE = new RegExp(W([
+  "if|unless|but|only|provided|as\\s+long\\s+as|once|eger|sayet|ama|ancak|fakat|yeter\\s+ki|sartiyla|kosuluyla|varsa|olursa|ise",
+  "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekib\\w*|team\\w*|boss|patron\\w*|yonetici\\w*|manager",
+].join('|')), 'u');
+const CONDITIONAL_SUFFIX_RE = /[a-z]{2,}(?:rs|ys|ys)[ae](?:niz|m|k|n|lar)?(?![a-z])/u;
+function isSideRemark(clause) {
+  const f = fold(clause);
+  return SIDE_TOPIC_RE.test(f) && !SIDE_BLOCK_RE.test(f) && !CONDITIONAL_SUFFIX_RE.test(f) && !DEFER_RE.test(f) && !HESITATE_RE.test(f);
+}
+// The text without its side-remark clauses (clauses split at sentence ends, commas and semicolons). Used only to judge
+// whether a yes carries a purchase condition; the whole text is still read for stops, deferrals and the yes itself.
+function withoutSideRemarks(text) {
+  const parts = String(text || '').split(/(?<=[.!?;,])\s+|\n+/u);
+  const kept = parts.filter(p => !isSideRemark(p.replace(/[.!?;,]+$/u, '')));
+  return kept.join(' ').trim();
+}
 const hesitationIn = text => HESITATE_RE.test(fold(text)) || deferralIn(text);
 const strongYes = text => STRONG_YES_RE.test(fold(text));
 function cancelRequestIn(text) {
@@ -235,5 +276,5 @@ function createBookingOps({ client, step }) {
   return { releaseHold, preHoldScan, alreadyAnswered, presentedOpenQuote, orphanSession, cancelOrder };
 }
 
-module.exports = { fold, deferralIn, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
+module.exports = { fold, deferralIn, declineIn, deferralNotDecline, withoutSideRemarks, isSideRemark, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
   isTransient, refundRule, text, orderTerms, createBookingOps };
