@@ -27,3 +27,4 @@ Project: Global Connect — an autonomous AI sales agent that sells tickets for 
 - Never commit `.env`, keys or tokens, `vendor/`, or data about real people. Personas are synthetic; contacting a real person or using real data disqualifies the team.
 - Any price or discount shown to a customer comes from a `/quotes` response; the agent never computes money.
 - Respect opt-out per channel (even an attempt counts), order only after an explicit "yes", one order per customer, no guarantees of investors or results.
+- Never touch VST: do not open, read, edit or run anything in `~/Developer/vst`, the VST server, or VST jobs on shared machines. What we needed from VST is already in `vendor/` (gitignored, never pushed). If something more seems needed, ask Max first.
