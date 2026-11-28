@@ -67,6 +67,8 @@ The baseline every report compares against: a model that knows only the stage (`
 
 ## 4. The decision rule (foresight.js)
 
+Default rule of `createDecider`: `foresight` (below). Alternative, selectable with `opts.rule` / `GC_KAIROS_RULE`: `value_table` (the off-policy table of the exploration corpus, `value-table.json`). Chosen on held-out seeds, see docs/evidence/kairos-policy-comparison.md. Every move that is an ask in the current state (with no open quote, `quote` and `ask_to_buy` are the same action, H5) forms ONE ask candidate; the rule compares asking now with the best genuinely waiting move.
+
 `value(ask now) = p·R − (1−p)·B`, where `p` = readiness, `R` = quote total, `B` = what burning the single ask costs
 (the value the conversation would still have had: estimated from the twin).
 `value(wait with move m)` = Monte-Carlo estimate on the twin over `n` futures of depth ≤ `depth`: the customer's reply to

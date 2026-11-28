@@ -31,12 +31,14 @@ function tryRequire(name) { try { return require(name); } catch { return null; }
 //               context (state × legal moves × legacy move), legacy continuation (matters.js valueTable). A move other
 //               than the legacy one is chosen only when its lower bound beats the legacy move: gap − z·SE > 0, where
 //               SE comes from the effective sample sizes. Little data → wide interval → the legacy move (shrinkage).
-// Default: see DEFAULT_RULE (chosen on held-out seeds, docs/evidence/kairos-policy-comparison.md); GC_KAIROS_RULE
-// overrides it.
+// Default: 'foresight', chosen on held-out seeds 2,000,001–2,020,000 (docs/evidence/kairos-policy-comparison.md):
+// foresight +0.56 orders / 100 vs legacy (CI +0.40 … +0.72); value_table at z = 3 returns the legacy move everywhere
+// (no context has evidence beyond noise), at z = 2 it lost 0.15 / 100 on development seeds. opts.rule or GC_KAIROS_RULE
+// selects the other.
 const RULES = Object.freeze(['foresight', 'value_table']);
 const DEFAULT_RULE = 'foresight';
 const VALUE_TABLE_PATH = require('node:path').join(__dirname, 'value-table.json');
-const TABLE_Z = 3;          // many contexts × moves are compared: 2 SE lets noise through (measured: z = 2 lost 0.15 orders / 100 on held-out seeds)
+const TABLE_Z = 3;          // many contexts × moves are compared: 2 SE lets noise through (measured: z = 2 lost 0.15 orders / 100 on development seeds 1,000,001–1,020,000)
 const TABLE_MIN_ESS = 100;  // below this effective sample size the normal interval is not trusted: legacy move
 function loadValueTable(p = VALUE_TABLE_PATH) {
   try { const t = JSON.parse(require('node:fs').readFileSync(p, 'utf8')); return t && t.kind === 'kairos_value_table' ? t : null; } catch { return null; }
