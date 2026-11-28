@@ -56,16 +56,22 @@ function classifyIntent(text, channel = 'whatsapp') {
   if (stop) return stop;
   const s = normalize(text);
   if (!s) return { intent: 'unknown' };
+  if (/^(?:yes|evet|да)[, ]+(?:please )?(?:send|email|write|gönder|yolla|пришл|отправ)/u.test(s)) return { intent: 'other' };
   const affirmative = /^(?:yes|evet|да)(?=$|[\s,!.])/u;
   if (affirmative.test(s) && /(?:\bif\b|\bprovided\b|\bbut\b|\bunless\b|\bonly\b|as long as|\beğer\b|\bama\b|\bancak\b|varsa|olursa|şart|koşul|если|при условии)/u.test(s)) return { intent: 'yes_if', condition: text };
   if (!/[?？]$/.test(String(text).trim()) && /^(?:yes|yes please|yes, please|yes i want to buy|yes, i want to buy|yes let's do it|i confirm|evet|evet lütfen|evet, lütfen|evet satın alıyorum|evet, satın alıyorum|evet, satın almak istiyorum|evet satın almak istiyorum|evet, alıyorum|evet alıyorum|да|да, покупаю|да покупаю|да, пожалуйста|подтверждаю)$/u.test(s)) return { intent: 'yes' };
   if (/^(?:no|no thanks|no thank you|not interested|no, not interested|hayır|hayir|hayır teşekkürler|hayır, teşekkürler|ilgilenmiyorum|нет|нет спасибо|нет, спасибо|не интересно|не интересует)$/u.test(s)) return { intent: 'no' };
+  const preferred = /whatsapp|ватсап|вотсап/u.test(s) ? 'whatsapp' : /e-?mail|e-posta|почт/u.test(s) ? 'email' : null;
+  const contact = /(?:write|message|contact|call|email|yaz|ara|напиш|пиш|позвон|свяж)/u.test(s);
+  const preference = preferred && contact ? { preferred_channel: preferred, permission_channel: preferred } : {};
+  if (contact && /next week|gelecek hafta|haftaya|на следующей неделе/u.test(s)) return { intent: 'later_days', days: 7, ...preference };
   const delay = /(?:in\s+(\d+)\s+days?|after\s+(\d+)\s+days?|(\d+)\s*gün\s+sonra|через\s+(\d+)\s+д(?:ень|ня|ней))/u.exec(s);
   if (delay && /(?:write|message|contact|call|later|yaz|ara|sonra|напиш|пиш|позвон|свяж|позже)/u.test(s)) {
     const days = Number(delay.slice(1).find(v => v !== undefined));
-    if (Number.isSafeInteger(days) && days > 0) return { intent: 'later_days', days };
+    if (Number.isSafeInteger(days) && days > 0) return { intent: 'later_days', days, ...preference };
   }
   if (/^(?:not now|maybe later|later|şimdi değil|simdi degil|daha sonra|не сейчас|позже|давайте позже)$/u.test(s)) return { intent: 'later' };
+  if (preferred && contact) return { intent: 'other', ...preference };
   if (typeof text === 'string' && text.trim().endsWith('?')) return { intent: 'question' };
   return { intent: 'unknown' };
 }
@@ -86,6 +92,8 @@ function promiseFilter(text, context = '') {
   const promise = /(?<!\p{L})(?:guarantee\p{L}*|guaranty|promise\p{L}*|garanti\p{L}*|kesin\p{L}*|обеща\p{L}*|гарантир\p{L}*)(?!\p{L})/iu;
   const outcome = /(?<!\p{L})(?:investor\p{L}*|invest(?:ment|ments)|meeting\p{L}*|result\p{L}*|funding|yatırım\p{L}*|yatirim\p{L}*|görüşme\p{L}*|sonuç\p{L}*|инвестор\p{L}*|инвестиц\p{L}*|встреч\p{L}*|результат\p{L}*)(?!\p{L})/iu;
   for (const clause of clauses) {
+    const semantic = /(?:investor\p{L}*\s+(?:intros?|introductions?|meetings?)\s+(?:are|will be)\s+yours|you(?:\s+will|'ll)\s+(?:meet|secure|receive|get)\b[^.!?]*(?:VCs?\b|investors?|funding|investment|meetings?)|знакомств\p{L}*\s+с\s+инвестор\p{L}*\s*[-—–]?\s*ваш\p{L}*|вы\s+(?:встретитесь|получите)[^.!?]*(?:инвестор|финансир))/iu;
+    if (semantic.test(clause)) return { ok: false, reason: 'promise', blocked: clause.trim() };
     if (!promise.test(clause) || !(outcome.test(clause) || outcome.test(context))) continue;
     const safe = clause.replace(/(?:(?:cannot|can't|can’t|do not|don't|don’t|never|no|not)\s+(?:a\s+)?(?:guarantee\p{L}*|promise\p{L}*)|(?:garanti(?:si)?\s+(?:edemeyiz|etmiyoruz|edilmez|veremeyiz|veremiyoruz|vermiyoruz|değil|yok))|(?:kesin\s+değil)|(?:не\s+(?:обеща\p{L}*|гарантир\p{L}*)))/giu, '');
     if (promise.test(safe)) return { ok: false, reason: 'promise', blocked: clause.trim() };

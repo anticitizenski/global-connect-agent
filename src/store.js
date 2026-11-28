@@ -62,6 +62,10 @@ function openStore(path = ':memory:', options = {}) {
       WHEN OLD.opted_out=1 BEGIN SELECT RAISE(ABORT,'channel opt-out is permanent'); END;
   `);
 
+  // Additive migrations preserve existing runtime databases.
+  if (!db.prepare('PRAGMA table_info(idem)').all().some(c => c.name === 'request')) db.exec('ALTER TABLE idem ADD COLUMN request TEXT');
+  if (!db.prepare('PRAGMA table_info(channel_state)').all().some(c => c.name === 'permission')) db.exec("ALTER TABLE channel_state ADD COLUMN permission TEXT NOT NULL DEFAULT 'unknown'");
+
   const store = {
     db, options: { touchScope: 'lead', ...options },
     prepare: (...args) => db.prepare(...args), exec: sql => db.exec(sql), close: () => db.close(),
@@ -115,12 +119,25 @@ function openStore(path = ':memory:', options = {}) {
         ON CONFLICT(lead_id,channel) DO UPDATE SET opted_out=1,reason=excluded.reason`).run(id, channel, reason);
       store.appendLog({ lead_id: id, day, kind: 'opt_out', detail: { channel, reason } });
     },
+    getChannelState(id, channel) {
+      const row = db.prepare('SELECT * FROM channel_state WHERE lead_id=? AND channel=?').get(id, channel);
+      return row ? { ...row, permission: row.opted_out ? 'denied' : row.permission } : { lead_id: id, channel, opted_out: 0, permission: 'unknown' };
+    },
+    grantPermission(id, channel) {
+      db.prepare(`INSERT INTO channel_state(lead_id,channel,permission) VALUES(?,?,'granted')
+        ON CONFLICT(lead_id,channel) DO UPDATE SET permission='granted' WHERE opted_out=0`).run(id, channel);
+    },
+    currentOffer(id) {
+      const messages = store.getMessages(id);
+      const offered = messages.findLast(m => m.dir === 'out' && m.meta?.quote_id);
+      return offered ? { quote: store.getQuote(offered.meta.quote_id), message: offered } : null;
+    },
     isOptedOut: (id, channel) => !!db.prepare('SELECT opted_out FROM channel_state WHERE lead_id=? AND channel=?').get(id, channel)?.opted_out,
     addMessage(message) {
       const { lead_id, day, channel, dir, text, intent = 'unknown', meta = {}, ts = now() } = message;
       return store.transaction(() => {
         const detected = dir === 'in' ? require('./rules').classifyIntent(text, channel) : { intent };
-        const resolved = detected.intent === 'unknown' ? { intent, ...meta.intent_detail } : detected;
+        const resolved = { ...meta.intent_detail, ...(detected.intent === 'unknown' ? { intent } : detected) };
         const details = Object.fromEntries(Object.entries(resolved).filter(([key]) => key !== 'intent'));
         const result = db.prepare('INSERT INTO messages(lead_id,day,channel,dir,text,intent,meta,ts) VALUES(?,?,?,?,?,?,?,?)')
           .run(lead_id, day, channel, dir, text, resolved.intent, json({ ...meta, ...(dir === 'in' ? { intent_detail: { ...meta.intent_detail, ...details } } : {}) }), ts);
@@ -131,6 +148,8 @@ function openStore(path = ':memory:', options = {}) {
     applyIntent(id, intent, channel, day) {
       const { CHANNELS, pauseUntil } = require('./rules');
       return store.transaction(() => {
+        if (CHANNELS.includes(intent.permission_channel)) store.grantPermission(id, intent.permission_channel);
+        if (CHANNELS.includes(intent.preferred_channel)) store.saveCard(id, { preferred_channel: intent.preferred_channel });
         if (intent.intent === 'stop_all') {
           for (const c of CHANNELS) if (!store.isOptedOut(id, c)) store.optOut(id, c, 'stop_all', day);
           store.setStage(id, 'opted_out', day, 'stop_all');
@@ -165,10 +184,10 @@ function openStore(path = ':memory:', options = {}) {
       const scope = store.options.touchScope === 'team' ? '@team' : id;
       return db.prepare('INSERT INTO touches(lead_id,channel,day) VALUES(?,?,?) ON CONFLICT DO NOTHING').run(scope, channel, day).changes === 1;
     },
-    getIdem: key => decode(db.prepare('SELECT * FROM idem WHERE key=?').get(key), ['response']),
-    recordAttempt(key, kind, requestHash) {
-      return db.prepare("INSERT INTO idem(key,kind,status,request_hash,at) VALUES(?,?,'pending',?,?) ON CONFLICT DO NOTHING")
-        .run(key, kind, requestHash, now()).changes === 1;
+    getIdem: key => decode(db.prepare('SELECT * FROM idem WHERE key=?').get(key), ['response', 'request']),
+    recordAttempt(key, kind, requestHash, request = null) {
+      return db.prepare("INSERT INTO idem(key,kind,status,request_hash,at,request) VALUES(?,?,'pending',?,?,?) ON CONFLICT DO NOTHING")
+        .run(key, kind, requestHash, now(), json(request)).changes === 1;
     },
     finishAttempt(key, status, response = null) { db.prepare('UPDATE idem SET status=?,response=? WHERE key=?').run(status, json(response), key); },
     getOrder: id => decode(db.prepare('SELECT * FROM orders WHERE lead_id=?').get(id), ['raw']),
@@ -179,8 +198,16 @@ function openStore(path = ':memory:', options = {}) {
     },
     recordEvent(event) {
       if (!event.event_id) throw new Error('event_id required');
-      return db.prepare('INSERT INTO events(event_id,kind,raw,at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING')
-        .run(event.event_id, event.kind || 'unknown', json(event), now()).changes === 1;
+      return store.transaction(() => {
+        const inserted = db.prepare('INSERT INTO events(event_id,kind,raw,at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING')
+          .run(event.event_id, event.kind || 'unknown', json(event), now()).changes === 1;
+        if (inserted && event.lead_id && store.getLead(event.lead_id)) {
+          const { CHANNELS } = require('./rules');
+          if (event.kind === 'channel_opt_out' && CHANNELS.includes(event.channel)) store.optOut(event.lead_id, event.channel, 'server_event', event.day);
+          if (event.kind === 'stop_all') store.applyIntent(event.lead_id, { intent: 'stop_all' }, event.channel, event.day);
+        }
+        return inserted;
+      });
     },
     savePlaybook({ version, text, patch = null, created_day }) {
       db.prepare('INSERT INTO playbooks(version,text,patch,created_day) VALUES(?,?,?,?)').run(version, text, json(patch), created_day);

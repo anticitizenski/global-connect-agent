@@ -10,6 +10,9 @@ const TURN_SCHEMA = {
   properties: {
     reply_text: { type: 'string' }, client_intent: { type: 'string', enum: INTENTS },
     intent_detail: { type: 'object', properties: { channel: { type: ['string', 'null'], enum: [...CHANNELS, null] },
+      quote_id: { type: ['string', 'null'] },
+      preferred_channel: { type: ['string', 'null'], enum: [...CHANNELS, null] },
+      permission_channel: { type: ['string', 'null'], enum: [...CHANNELS, null] },
       condition: { type: ['string', 'null'] }, days: { type: ['integer', 'null'], minimum: 1 } }, additionalProperties: false },
     readiness_0_100: { type: 'number', minimum: 0, maximum: 100 }, card_patch: CARD_PATCH_SCHEMA, ask_to_buy: { type: 'boolean' },
     request_quote: { anyOf: [{ type: 'null' }, { type: 'object', properties: {
@@ -70,7 +73,8 @@ async function sellerTurn(ctx, llm) {
   out.card_patch.readiness_0_100 = out.readiness_0_100;
   if (knownIntent.intent !== 'unknown') {
     out.client_intent = knownIntent.intent;
-    out.intent_detail = Object.fromEntries(Object.entries(knownIntent).filter(([k]) => k !== 'intent'));
+    out.intent_detail = { ...out.intent_detail, ...Object.fromEntries(Object.entries(knownIntent).filter(([k]) => k !== 'intent')) };
+    if (knownIntent.intent === 'yes' && lastInbound?.meta?.intent_detail?.quote_id) out.intent_detail.quote_id = lastInbound.meta.intent_detail.quote_id;
   }
   const valve = stopValve({ ...ctx, client_intent: out.client_intent, intent_detail: out.intent_detail });
   if (valve) return { ...stoppedTurn(ctx, { reason: valve, intent: { intent: out.client_intent, ...out.intent_detail },

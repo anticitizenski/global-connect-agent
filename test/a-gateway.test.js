@@ -9,6 +9,7 @@ function setup(t, options) {
   s.upsertLead({ id: 'L1', card: { readiness_0_100: 80, preferred_channel: 'email' } });
   s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'Hello' });
   s.recordQuote({ id: 'Q1', lead_id: 'L1', day: 1, ticket: 'standard', price: 149, currency: 'USD', group_size: 1 });
+  s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'out', text: 'Offer', meta: { quote_id: 'Q1' } });
   return s;
 }
 const request = patch => ({ lead_id: 'L1', channel: 'email', day: 1, text: 'Hello', ...patch });
@@ -40,14 +41,14 @@ test('pause/touch/promise/price and first-call checks stop traffic', async t => 
 test('quote renders, attempt is pending before network, replay makes no second send', async t => {
   const s = setup(t); let calls = 0;
   const transport = { sendMessage: async (body, opts) => {
-    calls++; assert.equal(body.text, 'Price 149 USD'); assert.equal(s.getIdem(opts.idempotencyKey).status, 'pending');
+    calls++; assert.equal(body.text, 'Price 149 USD group total (1 person)'); assert.equal(s.getIdem(opts.idempotencyKey).status, 'pending');
     return { reply: { text: 'evet' } };
   } };
   const req = request({ text: 'Price [[PRICE:Q1]]' });
   const first = await send(s, req, transport); const second = await send(s, req, transport);
   assert.equal(first.ok, true); assert.equal(second.replayed, true); assert.equal(calls, 1);
   assert.equal(s.lastInbound('L1').intent, 'yes');
-  assert.equal(s.getMessages('L1').filter(m => m.dir === 'out').length, 1);
+  assert.equal(s.getMessages('L1').filter(m => m.dir === 'out').length, 2);
 });
 
 test('403 permanently closes the channel, including future attempts', async t => {
@@ -86,19 +87,19 @@ test('order requires latest explicit yes, second cheap check and owned quote; re
   assert.equal((await confirmOrder(s, order, transport, llm)).reason, 'last_inbound_not_yes');
   s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'yes if I get a discount', intent: 'yes' });
   assert.equal((await confirmOrder(s, order, transport, llm)).reason, 'last_inbound_not_yes');
-  s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'evet' });
+  s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'evet', meta: { intent_detail: { quote_id: 'Q1' } } });
   assert.equal((await confirmOrder(s, { ...order, quote_id: 'other' }, transport, llm)).reason, 'quote_not_owned');
   assert.equal((await confirmOrder(s, order, transport, verifier(false))).reason, 'consent_not_verified');
   assert.equal((await confirmOrder(s, order, transport, llm)).ok, true);
   assert.equal(llm.requests[0].cheap, true);
-  s.addMessage({ lead_id: 'L1', day: 2, channel: 'email', dir: 'in', text: 'evet' });
+  s.addMessage({ lead_id: 'L1', day: 2, channel: 'email', dir: 'in', text: 'evet', meta: { intent_detail: { quote_id: 'Q1' } } });
   assert.equal((await confirmOrder(s, { ...order, day: 2 }, transport, llm)).replayed, true);
   assert.equal(calls, 1); assert.equal(s.prepare('SELECT COUNT(*) n FROM orders').get().n, 1);
   assert.equal((await send(s, request({ day: 3 }), async () => { throw new Error('must not call'); })).reason, 'ordered');
 });
 
 test('consent/stop is rechecked after asynchronous order verifier', async t => {
-  const s = setup(t); s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'evet' });
+  const s = setup(t); s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'evet', meta: { intent_detail: { quote_id: 'Q1' } } });
   const llm = createLLM({ provider: 'fake', responses: () => {
     s.addMessage({ lead_id: 'L1', day: 1, channel: 'email', dir: 'in', text: 'yazmayın' }); return { yes: true };
   } });
@@ -136,7 +137,7 @@ test('server opt-out events persist even when natural-language text is not a kno
 });
 
 test('uncertain order blocks other keys; same-key recovery creates one local order', async t => {
-  const s = setup(t); s.addMessage({ lead_id: 'L1', channel: 'email', day: 1, dir: 'in', text: 'evet' });
+  const s = setup(t); s.addMessage({ lead_id: 'L1', channel: 'email', day: 1, dir: 'in', text: 'evet', meta: { intent_detail: { quote_id: 'Q1' } } });
   let calls = 0; const keys = []; const llm = verifier(true);
   const transport = { confirmOrder: async (_, opts) => {
     calls++; keys.push(opts.idempotencyKey);
@@ -147,7 +148,7 @@ test('uncertain order blocks other keys; same-key recovery creates one local ord
   const first = await confirmOrder(s, order, transport, llm); assert.equal(first.uncertain, true);
   assert.equal((await confirmOrder(s, { ...order, day: 2 }, transport, llm)).reason, 'order_inflight');
   assert.equal((await confirmOrder(s, { ...order, retry: true, idempotencyKey: first.key }, transport, llm)).ok, true);
-  assert.deepEqual(keys, [first.key, first.key]); assert.equal(s.conversation('L1').order.message_index, 2);
+  assert.deepEqual(keys, [first.key, first.key]); assert.equal(s.conversation('L1').order.message_index, 3);
 });
 
 test('quotes from another lead or a future simulated day cannot be rendered', async t => {

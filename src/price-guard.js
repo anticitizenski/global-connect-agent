@@ -11,7 +11,7 @@ const VAGUE = new RegExp(`(?<![\\p{L}\\p{N}])(${NUM.source})\\s*(k|к|bin|thousa
 const PRICE_WORD = /(?<!\p{L})(?:price[sd]?|pricing|cost\p{L}*|fees?|total|budget|pay|payment|discount\p{L}*|off|ticket\p{L}*|package\p{L}*|fiyat\p{L}*|ücret\p{L}*|tutar\p{L}*|toplam\p{L}*|indirim\p{L}*|bilet\p{L}*|paket\p{L}*|цена|цене|цену|стоимост\p{L}*|стоит|скидк\p{L}*|бюджет\p{L}*|оплат\p{L}*|билет\p{L}*)(?!\p{L})/iu;
 const UNIT_AFTER = /^\s*(?:people|persons?|founders?|partners?|tickets?|days?|weeks?|hours?|minutes?|kişi|kişilik|gün|hafta|saat|человек|людей|день|дня|дней|недел\p{L}*|билет\p{L}*)(?!\p{L})/iu;
 const UNIT_BEFORE = /(?<!\p{L})(?:day|week|gün|день|неделя)\s*$/iu;
-const MARKER = /\[\[PRICE:([A-Za-z0-9_-]+)\]\]/g;
+const MARKER = /\[\[PRICE:([A-Za-z0-9_-]+)(?::(per_person|group_total))?\]\]/g;
 
 function toNumber(raw) {
   let s = String(raw).replace(/[\s']/g, '').replace('−', '-');
@@ -86,12 +86,36 @@ function quoteList(quotes) {
   return quotes.id || quotes.quote_id ? [quotes] : Object.values(quotes);
 }
 
+// Money is never derived here. Both fields must come from the quote service.
+function priceField(q, unit) {
+  const raw = q.raw || q;
+  const basis = raw.price_basis || q.price_basis || 'group_total';
+  unit ||= basis;
+  const value = unit === 'per_person' ? (raw.unit_price ?? q.unit_price ?? (basis === 'per_person' ? q.price : undefined))
+    : (raw.total_price ?? q.total_price ?? (basis === 'group_total' ? q.price : undefined));
+  if (!['per_person', 'group_total'].includes(unit) || !Number.isFinite(value) || value < 0 || !/^[A-Z]{3}$/.test(q.currency)) throw new Error('Invalid typed quote price');
+  const size = q.group_size ?? raw.group_size ?? 1;
+  if (!Number.isSafeInteger(size) || size < 1) throw new Error('Invalid quote group size');
+  return { value, unit, text: `${value} ${q.currency} ${unit === 'per_person' ? 'per person' : `group total (${size} ${size === 1 ? 'person' : 'people'})`}` };
+}
+const PER_PERSON = /per[ -]person|each|kişi başı|kişi başına|с человека|за человека/iu;
+const GROUP_TOTAL = /group[ _-]total|for (?:the|your) (?:whole )?group|grup toplam|за группу/iu;
+function unitContext(text, start, end) {
+  const boundary = /[!?;\n]|\.(?=\s|$)|,\s+|\band\b/iu;
+  return `${text.slice(Math.max(0, start - 48), start).split(boundary).at(-1)} ${text.slice(end, end + 48).split(boundary)[0]}`;
+}
+function units(text) {
+  return { person: PER_PERSON.test(text), group: GROUP_TOTAL.test(text) };
+}
 function renderPrices(text, quotes) {
   const byId = new Map(quoteList(quotes).map(q => [String(q.id || q.quote_id), q]));
-  const rendered = String(text || '').replace(MARKER, (_, id) => {
+  const rendered = String(text || '').replace(MARKER, (_, id, unit, offset, source) => {
     const q = byId.get(id);
-    if (!q || !Number.isFinite(q.price) || q.price < 0 || !/^[A-Z]{3}$/.test(q.currency)) throw new Error(`Unknown or invalid price quote: ${id}`);
-    return `${q.price} ${q.currency}`;
+    if (!q) throw new Error(`Unknown price quote: ${id}`);
+    const field = priceField(q, unit);
+    const nearby = units(unitContext(source, offset, offset + _.length).replace(MARKER, ''));
+    if (field.unit === 'group_total' && nearby.person || field.unit === 'per_person' && nearby.group) throw new Error('Price unit mismatch');
+    return field.text;
   });
   if (/\[\[|\]\]|PRICE:/.test(rendered)) throw new Error('Invalid price marker');
   return rendered;
@@ -106,12 +130,17 @@ function guard(text, allowedQuotes = []) {
     const allowed = hit.value !== null && quotes.some(q => {
       const raw = q.raw || q;
       if (hit.kind === 'percent') return [q.discount_percent, raw.discount_percent].some(v => typeof v === 'number' && v === hit.value);
-      return [q.price, q.unit_price, q.total_price, raw.unit_price, raw.total_price].some(v => typeof v === 'number' && v === hit.value)
-        && (!hit.currency || currency(q.currency) === hit.currency);
+      const nearby = units(unitContext(rendered, hit.start, hit.end));
+      // A bare quoted amount is still ambiguous; require its quote-supplied unit.
+      if (nearby.person === nearby.group) return false;
+      try {
+        const field = priceField(q, nearby.person ? 'per_person' : 'group_total');
+        return field.value === hit.value && (!hit.currency || currency(q.currency) === hit.currency);
+      } catch { return false; }
     });
     if (!allowed) return { ok: false, reason: 'unquoted_price', blocked: hit.raw, text: '' };
   }
   return { ok: true, text: rendered };
 }
 
-module.exports = { findMoney, guard, priceGuard: guard, renderPrices, toNumber, quoteList, MARKER };
+module.exports = { findMoney, guard, priceGuard: guard, renderPrices, toNumber, quoteList, priceField, MARKER };
