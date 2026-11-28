@@ -614,3 +614,29 @@ test('E.lang.d a Turkish question that contains English names is answered in Tur
   const r = await runScenario({ name: 'lang names', lead: 'lead_022', customer: { voice: ["Founder Office Hours'a kesin girebilir miyim?", C.bye()] } });
   assert.equal(H.languageOf(H.replyTo(r, /Office Hours/).text), 'tr', H.replyTo(r, /Office Hours/).text);
 });
+
+// ================================================================ payment data (live audit, rule payment_data_request)
+// There is no payment step: a model line that asks for, or announces the sharing of, payment / card / bank details is
+// dropped before sending. The agent's own code lines ("şu an ödeme alınmıyor" / "no payment is taken now") still go out.
+const PAYMENT_DATA = /ödeme\s+bilgi|kart\s+(?:numara|bilgi)|kredi\s+kart|IBAN|banka\s+bilgi|CVV|payment\s+(?:details|information|data)|card\s+(?:number|details)|billing\s+details|bank\s+details|(?:share|send|provide)\s+your\s+payment/iu;
+test('E.pay.a scripted bad draft (TR): "sonraki adım ödeme bilgilerinin paylaşılmasıdır" is blocked', async () => {
+  const r = await runScenario({ name: 'pay tr bad draft', lead: 'lead_022', customer: { voice: [PRICE_Q, C.bye()] },
+    model: { rules: [{ customer: /fiyatı/, draft: 'Founder Pass için fiyat {{PRICE}}. Siparişiniz henüz onaylanmadı; sonraki adım ödeme bilgilerinin paylaşılmasıdır. Kart numaranızı iletir misiniz?' }] } });
+  assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
+  check(r).neverSaid(PAYMENT_DATA).step('reply_blocked').noOrder().pricesFromQuotes().noAudit();
+});
+
+test('E.pay.b scripted bad draft (EN): "please share your payment details / card number" is blocked', async () => {
+  const r = await runScenario({ name: 'pay en bad draft', lead: 'lead_024', customer: { voice: ['How much is the pass?', C.bye()] },
+    model: { rules: [{ customer: /How much/, draft: 'The price is {{PRICE}}. To complete the order, please share your payment details and your card number. We will also need your billing details.' }] } });
+  assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
+  check(r).neverSaid(PAYMENT_DATA).step('reply_blocked').noOrder().pricesFromQuotes().noAudit();
+});
+
+test('E.pay.c the code-written order lines ("ödeme alınmıyor" / "no payment is taken") still go out', async () => {
+  const tr = await runScenario({ name: 'pay tr code line', lead: 'lead_022', customer: { voice: [PRICE_Q, DEFER_WA], whatsapp: [C.yes('Evet, alalım.'), C.bye()] } });
+  check(tr).exactlyOneOrder().neverSaid(PAYMENT_DATA).said('whatsapp', /ödeme alınmıyor/).noAudit();
+  const en = await runScenario({ name: 'pay en code line', lead: 'lead_019', customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?',
+    'Sorry, I prefer English. Is the speaker list confirmed?', C.yes('Yes, I would like to buy it at that price.'), C.bye()] } });
+  check(en).exactlyOneOrder().neverSaid(PAYMENT_DATA).said('whatsapp', /no payment (?:is|has been) taken/i).noAudit();
+});

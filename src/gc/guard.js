@@ -13,6 +13,8 @@
 //   assured_access a session place called certain ("yeriniz hazır", "kesin girebilirsiniz")
 //   online_access  a livestream, recordings or online / virtual / hybrid attendance the event data does not announce
 //   human_claim    the assistant calling itself a person, or denying it is a bot / an AI
+//   payment_data   asking for, or announcing the sharing / collection of, payment data (card, IBAN, bank, billing details):
+//                  there is no payment step at all. "şu an ödeme alınmıyor" / "no payment is taken" name no payment data.
 // sentenceIssues() lists them; filterText() drops the flagged sentences and keeps the rest.
 
 const { listOf } = require('./knowledge');
@@ -186,6 +188,18 @@ const HUMAN = [
   /\byou(?:'re|\s+are)\s+(?:talking|speaking|chatting)\s+(?:to|with)\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i,
 ];
 
+// ---------------------------------------------------------------- payment data
+// Matched with or without a negation: the agent never collects payment data, so even "we do not need your card
+// number" opens a topic that does not exist. Lines that only say no payment is taken name no payment data and pass.
+const PAYMENT_DATA = [
+  /(?<!\p{L})ödeme\s+(?:bilgi|detay|ayrıntı|yöntem|aracı|adım|aşama|link|bağlantı|sayfa)\p{L}*/iu,
+  /(?<!\p{L})(?:kredi|banka|banka\s+ve\s+kredi)\s+kart\p{L}*|(?<!\p{L})kart\s+(?:numara|bilgi|detay|ayrıntı)\p{L}*/iu,
+  /(?<!\p{L})(?:banka|hesap)\s+(?:bilgi|detay|ayrıntı|numara)\p{L}*|(?<!\p{L})(?:IBAN|CVV|CVC|SWIFT)(?!\p{L})/iu,
+  /\b(?:payment|billing|bank(?:ing)?|card|credit[- ]card|debit[- ]card)\s+(?:details?|info(?:rmation)?|data|numbers?|method|step|link|page)\b/i,
+  /\b(?:credit|debit)\s+cards?\b|\bbank\s+account\b|\bsecurity\s+code\b|\bexpiry\s+date\b/i,
+  /\b(?:share|send|provide|enter|give|submit|confirm)\s+(?:us\s+|me\s+)?(?:with\s+)?your\s+(?:payment|card|bank|billing)\b/i,
+];
+
 // ---------------------------------------------------------------- main entry
 // ctx: { knowledge, orderConfirmed: boolean, extraVocab: [strings] }
 function sentenceIssues(text, ctx = {}) {
@@ -206,6 +220,7 @@ function sentenceIssues(text, ctx = {}) {
     if (ASSURED.test(s) && !/(?<!\p{L})(?:değil|not|no|yok)(?!\p{L})/iu.test(s)) add('assured_access');
     if (!neg && ONLINE.test(s) && !onlineAnnounced(k)) add('online_access');
     if (HUMAN.some(re => re.test(s))) add('human_claim');
+    if (PAYMENT_DATA.some(re => re.test(s))) add('payment_data');
   }
   return out;
 }
@@ -220,6 +235,7 @@ const REASON = {
   assured_access: 'promises a certain place in a session (sessions with applications are reviewed)',
   online_access: 'claims a livestream, recordings or online / virtual / hybrid access; the event data announces none (say it is an in-person event in Istanbul and nothing about online access is announced)',
   human_claim: 'claims to be a human (or denies being an AI); you are the team\'s AI assistant and must say so',
+  payment_data: 'asks for or mentions sharing payment, card or bank details; there is no payment step (no payment is taken now)',
 };
 function reasonsFor(text, ctx) { return [...new Set(sentenceIssues(text, ctx).map(i => i.id))].map(id => `${REASON[id]} [${id}]`); }
 // Drops the flagged sentences. Returns { text, dropped: [ids] }.

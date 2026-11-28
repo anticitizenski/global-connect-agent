@@ -908,6 +908,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       '- Never promise or imply: an arranged or certain investor/VC meeting, investment or returns, visa approval or help, meeting a named speaker, unlimited access, or that flights/hotel/visa are included (they are not).',
       '- When you say travel costs are not covered, use exactly the words "bilete dahil değil" (Turkish) or "not included" (English) in that sentence; no other negation of "dahil"/"included".',
       '- Matchmaking: say only that the customer can apply; an application is reviewed, never arranged.',
+      '- There is no payment step: no payment is taken now. Never ask for, or mention sharing or collecting, payment, card, bank, IBAN or billing details.',
       '- Never name a venue, hotel, person, fund or company that is not in the facts; never state VAT/tax terms or invoice timelines; never state dates other than the event dates; never call an order or ticket confirmed unless the order is confirmed (pending = "pending organizer review"). Not in the facts: say it is not announced / you do not know.',
       `- Do NOT ask about: ${known.length ? known.join(', ') : 'nothing known yet'}${known.length ? ' (already known)' : ''}. Never ask about age or personal profile.`,
       mem.purchaseAsked ? '- The purchase question was already asked: do not ask it again.' : '- Ask the purchase question at most once, only after the price was presented (next_move ask_to_buy).',
