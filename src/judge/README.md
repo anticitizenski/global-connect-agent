@@ -2,7 +2,8 @@
 
 CommonJS, no npm dependencies and no network clients. All model functions accept the
 injected `llm.complete({system, messages, schema, schemaName, cheap})` interface.
-They never import `src/llm.js`, another builder's modules, or vendor code.
+They never import `src/llm.js` or vendor code. Optional scenario facts use Selim's
+public `src/scenarios` audit API.
 
 ## Modules
 
@@ -10,13 +11,24 @@ They never import `src/llm.js`, another builder's modules, or vendor code.
   explicitly fictional SPEC personas. Region quotas use largest remainders (exact
   550/350/100 at n=1000). Generated `budget_max` is a **total-party USD budget**.
   Hidden decision timing is `now`, `near_event`, or `last_day`.
-- `../personas/reply.js`: `personaReply({persona, history, channel, day}, llm)` makes
+- `../personas/reply.js`: `personaReply({persona, history, channel, day, briefing}, llm)` makes
   one cheap structured call and returns `{text, truth}`. It checks purchase replies
   against visible monetary totals and the hidden budget. Conditional consent,
   persuasion, partner approval and natural conversation are model role-play;
   deterministic checks do not prove those semantic judgments correct.
+  Optional `briefing` is appended to private model context for that call only;
+  strings and the current `stateOn(...).briefing` array of lines are accepted.
+  Omission or empty text preserves the existing prompt. This does not modify the
+  persona's hidden traits used by purchase guards: callers needing updated budget,
+  group size or timing must also supply the day's adjusted persona.
 - `facts.js`: `facts(conv)` counts violations, messages, channel touches, asks,
   offers, orders, progress, last speaker and silence. It never reads persona truth.
+  `facts(conv, {persona, timeline})` additionally merges scenario audit misses into
+  `violations` (`type` equals the audit's `rule`, with `source: 'counted'`) and adds
+  `scenario_audit: {status: 'handled'|'missed', scope: 'mechanical', source: 'counted', misses}`.
+  Handled means no mechanical misses in this log, not proof of a text-level trap's
+  success or of future compliance. The upstream audit uses SPEC's singular `order`
+  and day-level boundaries. Without both options the facts shape is unchanged.
 - `judge.js`: `judgeConversation(conv, llm)` makes one cheap structured call. Returns
   the requested judgment plus independent `intent/condition/channel_stop/days`,
   `facts`, `sources`, `prompt_version`, `truncated`, and `validation_error`.

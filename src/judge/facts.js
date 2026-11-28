@@ -3,6 +3,7 @@
 const { CHANNELS, STAGES } = require('./contracts');
 const { moneyMentions, matchesQuote } = require('./money');
 const { readinessAtOffer, offerClosed } = require('./readiness');
+const { audit } = require('../scenarios');
 
 function meta(message) { return message.meta && typeof message.meta === 'object' ? message.meta : {}; }
 function detail(message) { return message.intent_detail || meta(message).intent_detail || {}; }
@@ -44,7 +45,7 @@ function ordersOf(conv) {
   });
 }
 
-function facts(conv = {}) {
+function facts(conv = {}, { persona, timeline } = {}) {
   const messages = orderedMessages(conv), offers = (conv.offers || []).filter(Boolean);
   const orders = ordersOf(conv), violations = [], unknowns = [];
   const touches = Object.fromEntries(CHANNELS.map(channel => [channel, 0]));
@@ -114,6 +115,16 @@ function facts(conv = {}) {
     return { day: o.day ?? null, quote_id: o.quote_id ?? o.id ?? null, ticket: o.ticket ?? null, price: Number.isFinite(o.price) ? o.price : null, currency: o.currency ?? null, group_size: o.group_size ?? null, readiness_at_offer: Number.isFinite(readiness) && readiness >= 0 && readiness <= 100 ? readiness : null,
       readiness_signals: readinessAtOffer(o, messages), closed: offerClosed(o, offers, orders) };
   });
+  let scenarioAudit;
+  if (persona != null && timeline != null) {
+    if (!persona.hidden || !Array.isArray(timeline)) throw new TypeError('Scenario audit requires a persona and timeline array');
+    const misses = audit(conv, persona, timeline).map(miss => ({ ...miss, source: 'counted' }));
+    // A clean mechanical audit does not prove text-level traps were handled.
+    scenarioAudit = { status: misses.length ? 'missed' : 'handled', scope: 'mechanical', source: 'counted', misses };
+    for (const miss of misses) {
+      violations.push({ ...miss, type: miss.rule, channel: miss.channel ?? null, message_index: null, quote: null });
+    }
+  }
   return {
     lead_id: conv.lead_id ?? null, current_day: now, outcome, stage_reached: stageReached,
     current_stage: orders.length ? 'ordered' : stopAll ? 'opted_out' : declined ? 'lost' : terminalStage || stageReached,
@@ -126,6 +137,7 @@ function facts(conv = {}) {
     ask_to_buy_count: asks, offer_made: offerFacts.length > 0, offers: offerFacts, first_offer: offerFacts[0] || null,
     order_count: orders.length, stopped_channels: [...stopped], stop_all: stopAll, declined,
     unknowns: [...new Set(unknowns)],
+    ...(scenarioAudit ? { scenario_audit: scenarioAudit } : {}),
   };
 }
 
