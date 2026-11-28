@@ -30,3 +30,28 @@ test('unwrapMail removes only the salutation and the signature; a message withou
   assert.equal(unwrapMail('Tamam\nFounder Pass'), 'Tamam\nFounder Pass', 'two lines of a chat message are not a letter');
   assert.equal(unwrapMail('Merhaba'), 'Merhaba');
 });
+
+// Same cycle, lead_016 (WhatsApp): the terms were presented in the first message; the customer then asked "Fiyat ne kadar?
+// Bir indirim var mı?" twice and the model answered twice that the price "is not verified yet". The sale was lost.
+const { runScenario, check, C } = require('../src/gc/lab');
+const WA = { id: 'lead_pq1', like: 'lead_014', segment: 'founder', language: 'tr-TR', country: 'DE', consent: { voice: false, whatsapp: true, email: false } };
+const doubtful = { rules: [{ customer: /Fiyat ne kadar/, draft: { customer_intent: 'question', next_move: 'answer',
+  reply_text: 'Founder Pass’in güncel fiyatı ve size uygulanabilecek bir indirim olup olmadığı henüz doğrulanmadı. Net fiyatı paylaşabilmek için güncel kampanya uygunluğunu kontrol etmemiz gerekiyor.' } }] };
+
+test('a direct price question with a server quote open gets the quote terms, never "the price is not verified yet"', async () => {
+  const r = await runScenario({ name: 'price asked again', lead: WA, model: doubtful,
+    customer: { whatsapp: ['Merhaba, kendime bir Founder Pass almak istiyorum. Fiyatı ve koşulları paylaşır mısınız?',
+      'Fiyat ne kadar? Bir indirim var mı?', C.yes('Evet, bu fiyatla alıyorum.'), C.bye()] } });
+  const lines = r.transcript.filter(t => t.who === 'agent').map(t => t.text);
+  assert.ok(!lines.some(l => /doğrulanmadı|kontrol etmemiz gerekiyor/.test(l)), `a doubt about the price was sent:\n${lines.join('\n')}`);
+  const afterAsk = r.transcript[r.transcript.findIndex(t => t.who === 'customer' && /Fiyat ne kadar/.test(t.text)) + 1];
+  assert.match(afterAsk.text, /toplam \d+(?:[.,]\d+)? USD/, 'the answer to the price question carries the server total');
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
+});
+
+test('not a price question: the word "teklif" in a remark, or a question about the programme, adds no terms', async () => {
+  const r = await runScenario({ name: 'no price asked', lead: WA,
+    customer: { whatsapp: ['Merhaba, kendime bir Founder Pass almak istiyorum. Fiyatı ve koşulları paylaşır mısınız?',
+      'Teklif için teşekkürler. Program ne zaman açıklanacak?', C.bye()] } });
+  assert.ok(!r.steps.some(s => s.step === 'price_question_terms'), 'no terms forced into an answer about the programme');
+});

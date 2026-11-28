@@ -192,6 +192,11 @@ const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
 // A question about seats being left ("yer var mı", "yer hâlâ varsa", "iptalden yer açıldı mı", "is there a seat left").
 const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]kendi\s*mi|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out\?/iu;
+// "Fiyat ne kadar? Bir indirim var mı?": the customer asks what it costs (narrower than PRICE_Q_RE, which also matches
+// the words offer / quote / teklif in any sentence).
+const PRICE_ASK_RE = /fiyat\p{L}*\s+(?:ne\s+kadar|ned[iı]r|kaç)|ne\s+kadar(?!\s+s[üu]r)|kaç\s+(?:para|dolar|usd|lira)|kaça(?!\p{L})|[üu]creti?\s+ne|how\s+much|what(?:'s|\s+is|\s+does)[^.?!]{0,40}(?:price|cost)|\bprice\s*\?|indirim\p{L}*\s+var\s+m[ıi]|(?:any|is\s+there\s+an?y?)\s+discount/iu;
+// A sentence saying the price or the discount cannot be given yet.
+const PRICE_DOUBT_RE = /(?:fiyat|[üu]cret|indirim|kampanya|price|discount|cost)[^.?!]*(?:do[ğg]rulanmad[ıi]|do[ğg]rulayam|netle[şs]med[ıi]|teyit\s+ed[ie]me|kontrol\s+etme\p{L}*\s+gerek|hen[üu]z\s+(?:net|belli)\s+de[ğg]il|not\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)|(?:cannot|can't|can’t|unable\s+to)\s+(?:confirm|verify)|need\s+to\s+(?:check|verify|confirm))/iu;
 const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L})|kaç\s+(?:dolar|usd)(?!\p{L})|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
 // A wish to buy said in words (the model's intent alone is not needed to see it).
 const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin))/iu;
@@ -1765,6 +1770,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const terms = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
       text = filler ? (terms ? `${codeFacts} ${L.offer(terms)}` : codeFacts) : `${codeFacts} ${text}`;
       step(mem, 'campaign_code_facts', { filler });
+    }
+    // A direct price question while the server quote is open is answered with that quote's terms, also when they were
+    // presented earlier (the customer asks again: restate). A drafted "the price is not verified yet" contradicts the
+    // quote in hand, so the draft gives way to the terms (live, 29.11: asked twice, told twice "not verified", sale lost).
+    if (customerText && mem.quote && !mem.order && !mem.shortage && PRICE_ASK_RE.test(customerText) && customerText.includes('?')) {
+      const terms = renderTerms(mem.quote, mem.knowledge, mem.language);
+      if (!text.includes(terms)) {
+        const doubt = PRICE_DOUBT_RE.test(text);
+        text = doubt ? L.offer(terms) : `${text} ${L.offer(terms)}`;
+        step(mem, 'price_question_terms', { quote_id: mem.quote.quote_id, replaced_doubt: doubt });
+      }
     }
     if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = `${ackLine(L)} ${text}`;
     text = noClosedChannelPromise(mem, text, reqCh, ackCh);
