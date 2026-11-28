@@ -11,6 +11,8 @@
 //   ... --persona auto|none|persona_0003 --persona-pool persona_0003,persona_0008
 //   ... --model gpt-x --effort low --base codex --key-env OPENAI_API_KEY --max-tokens 700 --reply-timeout 20
 //   ... --max-outbound 6 --max-turns 8 --evaluate-dev (dev runs only) --dev-approval (dev runs only)
+//   ... --kinds hidden,demo                         work only runs of these kinds (dev, hidden, demo; default all);
+//                                                   any other run is left alone: no lead read, no write, idle status
 //
 // Each loop: GET /runs/current → (new run: reload knowledge, reconcile with the server, work every lead once)
 // → drain /events into agent.handleEvent exactly once → read the run's audit log → one status line.
@@ -41,6 +43,9 @@ const ACTING_EVENT = /^message\.|^eligibility(?:_request)?\.(?:approved|rejected
 const TERMINAL_STATUS = /^(completed?|archived|closed|finished|ended|cancell?ed|expired|failed|deleted)$/;
 // The kind as the server says it; a missing kind is treated like a hidden run (no /dev/*, no reset, no evaluate).
 const kindOf = run => String(run?.kind ?? '').trim().toLowerCase() || 'unknown';
+// The kind --kinds filters on: a run without a kind counts as hidden (same rule as above).
+const KINDS = ['dev', 'hidden', 'demo'];
+const filterKindOf = run => { const k = kindOf(run); return k === 'unknown' ? 'hidden' : k; };
 
 // ---------------------------------------------------------------- personas
 // Default pool: personas whose measured opening is a price question (persona id mod 20 ∈ {3, 8, 12, 17},
@@ -73,7 +78,7 @@ function parseArgs(argv) {
   const a = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, once: false, dry: false,
     maxMinutes: 0, evaluateDev: false, devApproval: false, model: null, effort: null, base: null, keyEnv: null,
     maxTokens: null, replyTimeout: null, maxOutbound: 6, maxTurns: 8, stateDir: null, scenarioFromRun: false, grace: 60,
-    agentVersion: null, evaluateRequested: false };
+    agentVersion: null, evaluateRequested: false, kinds: null };
   const num = (k, v, min) => { const n = Number(v); if (!Number.isFinite(n) || n < min) throw new Error(`${k} needs a number >= ${min}`); return n; };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -101,6 +106,12 @@ function parseArgs(argv) {
     else if (k === '--scenario-from-run') a.scenarioFromRun = true;
     else if (k === '--grace') a.grace = num(k, v(), 0);
     else if (k === '--agent-version') a.agentVersion = v();
+    else if (k === '--kinds') {
+      const list = v().split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+      const bad = list.filter(x => !KINDS.includes(x));
+      if (!list.length || bad.length) throw new Error(`--kinds takes a comma list of ${KINDS.join(', ')}${bad.length ? ` (unknown: ${bad.join(', ')})` : ''}`);
+      a.kinds = [...new Set(list)];
+    }
     else throw new Error(`unknown argument: ${k}`);
   }
   if (!/^(auto|none|persona_\w+)$/.test(a.persona)) throw new Error('--persona must be auto, none or a persona id (persona_0001…)');
@@ -145,6 +156,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     evaluateRequested: false, maxBackoffMs: 300000, rescanLoops: 30, runCheckMs: 5000, ...options };
   const personaPool = opt.personaPool?.length ? opt.personaPool : defaultPersonaPool();
   const leadFilter = opt.leads?.length ? new Set(opt.leads) : null;
+  // --kinds: runs of any other kind are not worked at all (the server watcher takes hidden/demo, a laptop only dev).
+  const kindsAllowed = opt.kinds?.length ? new Set(opt.kinds) : null;
+  let idleReason = null;
   const processNonce = now().toString(36);
   let ctx = null;
   let stopping = false;
@@ -724,6 +738,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   }
 
   function statusLine() {
+    if (idleReason) return `[serve ${stamp()}] IDLE: ${idleReason}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
     if (!ctx) return `[serve ${stamp()}] no run yet${lastError ? ` · last error ${lastError}` : ''}`;
     const c = ctx;
     const ids = c.leadIds || [];
@@ -803,7 +818,20 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     let ok = true;
     try {
       if (stopping) return { ok: true, stopped: true };
-      if (!ctx || ctx.runId !== run.run_id) await enterRun(run);
+      // --kinds: a run of another kind is left alone. A run we were working that is no longer ours is retired, so its
+      // in-flight conversation cannot write either; it is entered again (from its state file) when it becomes ours.
+      const fk = filterKindOf(run);
+      if (kindsAllowed && !kindsAllowed.has(fk)) {
+        const why = `run ${run.run_id} is kind ${fk}${kindOf(run) === 'unknown' ? ' (no kind: treated as hidden)' : ''}, not in --kinds ${[...kindsAllowed].join(',')}; not worked (no lead read, no write)`;
+        if (ctx && !ctx.retired) { ctx.retired = true; record(ctx, { action: 'run_left_kinds', next_run: run.run_id, kind: fk }); }
+        if (idleReason !== why) alarm(`!!! ${why}`);
+        idleReason = why;
+        failures = 0; lastError = null;
+        say(statusLine());
+        return { ok: true, idle: true };
+      }
+      idleReason = null;
+      if (!ctx || ctx.runId !== run.run_id || ctx.retired) await enterRun(run);
       if (!opt.dry) {
         const reason = await resetEvidence(ctx);
         if (reason && !(await enterAfterReset(ctx, run, reason))) return { ok: false, error: refusal('STATE_NOT_ARCHIVED', 'state file of a reset run could not be archived') };
@@ -958,7 +986,7 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
   const llm = args.dry ? null : makeLLM ? makeLLM(e, args) : buildLLM(e, args, err);
   watcher = createWatcher({ client, llm, stateDir, log, err, engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json'),
     options: { ...args } });
-  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}`);
+  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · kinds ${args.kinds ? args.kinds.join(',') : 'all'} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}`);
   if (args.once) {
     const r = await watcher.runOnce();
     if (!args.dry) await watcher.stop({ graceMs: 0 });

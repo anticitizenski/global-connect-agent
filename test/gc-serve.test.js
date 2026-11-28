@@ -499,3 +499,65 @@ test('main --dry: read-only against the current run, zero writes, exit 0; an emp
   assert.equal(await main(['--dry'], { env: { GC_API_KEY: ' ' }, cwd: ROOT, log: () => {}, err: l => errs.push(l), installSignals: false }), 2);
   assert.match(errs[0], /GC_API_KEY is empty/);
 });
+
+// ---------------------------------------------------------------- --kinds (the server watcher takes hidden/demo, a laptop only dev)
+const organizerReset = (w, runId) => w.twin.fetch(`${BASE}/runs/${runId}/reset`, { method: 'POST', headers: { authorization: 'Bearer sbx_team_test', 'content-type': 'application/json' }, body: '{}' });
+
+test('--kinds: parseArgs takes a comma list of dev, hidden, demo; default is every kind', () => {
+  assert.equal(parseArgs([]).kinds, null);
+  assert.deepEqual(parseArgs(['--kinds', 'hidden, demo']).kinds, ['hidden', 'demo']);
+  assert.throws(() => parseArgs(['--kinds', 'hidden,prod']), /--kinds .*unknown: prod/);
+  assert.throws(() => parseArgs(['--kinds', '']), /--kinds/);
+});
+
+test('--kinds hidden,demo: a dev run gets zero writes, even after an organizer reset; it idles and says why', async () => {
+  const w = world({ kind: 'dev', runId: 'run_dev_k' });
+  const dir = tmpDir();
+  const wt = watcher(w, dir, { kinds: ['hidden', 'demo'], evaluateDev: true, devApproval: true });
+  for (let i = 0; i < 2; i++) assert.ok((await wt.tick({ waitPass: true })).ok);
+  assert.equal((await organizerReset(w, 'run_dev_k')).status, 200);
+  for (let i = 0; i < 2; i++) assert.ok((await wt.tick({ waitPass: true })).ok);
+  assert.deepEqual(w.writes(), [], 'a dev run outside --kinds got a write');
+  assert.deepEqual(w.log.map(e => e.path).filter(p => p !== '/runs/current'), [], 'nothing but /runs/current was read');
+  assert.ok(wt.lines.some(l => /IDLE: run run_dev_k is kind dev, not in --kinds hidden,demo/.test(l)), wt.lines.join('\n'));
+  assert.equal(fs.readdirSync(dir).length, 0, 'no state file for a run that is not ours');
+  // The organizers make a hidden run current: it is worked.
+  w.twin.switchRun({ runId: 'run_hidden_k', kind: 'hidden' });
+  assert.ok((await wt.runOnce()).ok);
+  assert.equal(wt.context.runId, 'run_hidden_k');
+  assertWorkedOnce(w);
+  await wt.stop();
+});
+
+test('--kinds dev: a hidden run (and a run without a kind) gets zero writes; a dev run is worked', async () => {
+  const w = world({ kind: 'hidden', runId: 'run_hidden_k2' });
+  const wt = watcher(w, tmpDir(), { kinds: ['dev'] });
+  assert.ok((await wt.tick({ waitPass: true })).ok);
+  assert.deepEqual(w.writes(), [], 'a hidden run outside --kinds got a write');
+  assert.ok(wt.lines.some(l => /IDLE: run run_hidden_k2 is kind hidden, not in --kinds dev/.test(l)));
+  const w2 = world({ kind: 'dev', runId: 'run_nokind' });
+  w2.mangleRun = r => { const x = { ...r }; delete x.kind; return x; };
+  const wt2 = watcher(w2, tmpDir(), { kinds: ['dev'] });
+  assert.ok((await wt2.tick({ waitPass: true })).ok);
+  assert.deepEqual(w2.writes(), [], 'a run without a kind counts as hidden');
+  assert.ok(wt2.lines.some(l => /no kind: treated as hidden/.test(l)));
+  const w3 = world({ kind: 'dev', runId: 'run_dev_k3' });
+  const wt3 = watcher(w3, tmpDir(), { kinds: ['dev'], leads: ['lead_001'] });
+  assert.ok((await wt3.runOnce()).ok);
+  assert.equal(w3.sims('lead_001').length, 1, 'the dev run is worked');
+  await wt.stop(); await wt2.stop(); await wt3.stop();
+});
+
+test('--kinds: a run that turns into a kind outside the list mid-work is retired; its conversation cannot write', async () => {
+  const w = world({ kind: 'dev', runId: 'run_flip' });
+  const wt = watcher(w, tmpDir(), { kinds: ['dev'], leads: ['lead_001'] });
+  assert.ok((await wt.runOnce()).ok);
+  const c = wt.context;
+  w.mangleRun = r => ({ ...r, kind: 'hidden' });
+  const n = w.log.length;
+  assert.ok((await wt.tick({ waitPass: true })).ok);
+  assert.equal(c.retired, true);
+  await assert.rejects(c.client.sendMessage({ lead_id: 'lead_001', channel: 'whatsapp', text: 'x' }), e => e.refusedByWatcher === true);
+  assert.deepEqual(w.writes(n), []);
+  await wt.stop();
+});

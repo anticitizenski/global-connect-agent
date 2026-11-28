@@ -7,6 +7,7 @@ The watcher runs unattended on the always-on server. It polls `GET /runs/current
 - **Only ONE watcher for the whole team, at any time.** Every team key writes into the same current run, so two watchers (or a watcher plus `src/gc/run.js`, `src/live/agent.js` or a teammate's script) would call and message the same people twice. Before you start one, check the server (`pgrep -fl "src/gc/(serve|run).js|src/live/agent.js"`) and ask in `TEAM.md`.
 - **Never reset, archive or evaluate a hidden run, and never use `/dev/*` on it.** A hidden run cannot be reset, and every contact attempt counts. Do not pass `--evaluate`, `--evaluate-dev` or `--dev-approval`. The watcher refuses these on any run whose kind is not `dev`, but do not lean on that.
 - Do not edit or delete `.runs/serve/` while the watcher runs. It is the watcher's memory.
+- **Split by run kind with `--kinds`.** The server's watcher runs with `--kinds hidden,demo`; a laptop only ever touches `dev` runs (`--kinds dev`, or `scripts/dev-cycle.js`, which refuses any other kind). A watcher whose `--kinds` does not include the current run's kind does nothing on it: it reads only `GET /runs/current`, writes nothing (also after a reset of that run), keeps no state file and prints `IDLE: run … is kind dev, not in --kinds hidden,demo …` as its status line. A run without a kind counts as `hidden`. Default (no flag): every kind, as before.
 - You do not need to restart the watcher when the run changes. It notices a new current run within `--interval` seconds. Before any write, if its last check of the current run is more than 5 seconds old, it checks again. A conversation from the old run never writes into the new one.
 
 ## 2. Prerequisites
@@ -44,7 +45,7 @@ This prints the current run (id, kind, `HIDDEN` banner), the knowledge it loaded
 
 ```sh
 mkdir -p .runs/serve
-nohup node src/gc/serve.js --interval 10 --concurrency 3 --persona auto --max-outbound 10 --grace 60 \
+nohup node src/gc/serve.js --kinds hidden,demo --interval 10 --concurrency 3 --persona auto --max-outbound 10 --grace 60 \
   >> .runs/serve/watch.out 2>&1 &
 echo $! > .runs/serve/watch.pid
 ```
@@ -53,6 +54,7 @@ You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 
 | Flag | Meaning |
 |---|---|
+| `--kinds hidden,demo` | Work only runs of these kinds (`dev`, `hidden`, `demo`; comma list). Any other run is left alone and the status line says why. The server uses `hidden,demo`; the laptop never runs a watcher on hidden/demo. |
 | `--interval 10` | Seconds between loops: run check, event drain, audit check and one status line. |
 | `--concurrency 3` | Leads worked in parallel. |
 | `--persona auto` | First tries `/simulations/start` without `persona_id`. If the server demands one (`PERSONA_NOT_FOUND`), it switches to a pool of personas whose opening is a price question. Use `--persona none` to never send one, or `--persona persona_0003` to always send that one. |
