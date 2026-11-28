@@ -101,6 +101,17 @@ state the rules read (`test/kairos-hook.test.js`) and to hold under 2,000 fuzz c
   server gives none, the move becomes `answer` after the decision (no purchase question without terms).
 - H6. At most one `ask_to_buy` per set of terms.
 - H7. A pending customer question blocks `end` and `follow_up` (unless the customer deferred).
+- H8. The customer has just decided to buy or asked for terms that are not the presented ones: the only moves are the ones
+  that put the CURRENT server terms in front of them, `quote` and `ask_to_buy` (`ask_to_buy` only while H6 allows it). It
+  applies, unless H1 applies or the order is locked (H4), when the current terms are not yet presented (`termsShown` false) and
+  (a) the line is a wish to buy (`wantsToBuy`: `BUY_WISH_RE`, or a yes about a ticket or after the purchase question; never
+  `yes_if`, `later`, `no`, stop) or the terms changed (`needTerms`: quantity, tier, cheaper option, an expired or replaced
+  quote), with no order in memory and a tier known; or (b) the intent is an unconditional `yes` (conditional ones are
+  `yes_if` through `conditionalIn`) to an open quote not yet asked about (a late yes, a yes to a quote that changed under
+  it). H5 still holds: when the server gives no quote, the move becomes `answer` after the decision. H8 is exactly the
+  states where the legacy chain overrides every preference with a presenting move (its "yes before the terms" and "wish to
+  buy / changed terms" lines), so the legacy move stays legal; it closes the control-mode class "the customer says yes or
+  asks for new terms, Kairos waits" (H025, H042, H042.c, lab-core quantity changes, arena regression set).
 Stop, no, an unconditional yes to presented terms (booking) and the after-sale turn exit before the decision point.
 A decider that throws or takes over 1500 ms logs `kairos_error`; the legacy move is used.
 

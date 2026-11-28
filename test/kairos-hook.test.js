@@ -20,7 +20,7 @@ function* allContexts() {
 }
 
 test('legacyChoose always picks a legal move (exhaustive over every state the move rules read)', () => {
-  let n = 0, multi = 0;
+  let n = 0, multi = 0, h8 = 0;
   for (const c of allContexts()) {
     const legal = A.legalMoves(c);
     const move = A.legacyChoose(c);
@@ -29,9 +29,19 @@ test('legacyChoose always picks a legal move (exhaustive over every state the mo
     if (!legal.includes(move)) assert.fail(`legacy ${move} not in [${legal}] for ${JSON.stringify(c)}`);
     assert.ok(legal.every(m => A.MOVES.includes(m)));
     assert.equal(new Set(legal).size, legal.length);
+    // H8: a decision to buy / other terms asked for (and no order lock, not the last turn) → only presenting moves.
+    const decided = !(c.turnsLeft !== null && c.turnsLeft <= 1) && !c.orderLocked && !c.termsShown
+      && (((c.needTerms || c.wantsToBuy) && !c.hasOrder && c.tier) || (c.intent === 'yes' && c.quoteOpen && !c.purchaseAsked));
+    if (decided) {
+      h8++;
+      if (!legal.every(m => m === 'quote' || m === 'ask_to_buy')) assert.fail(`H8: [${legal}] for ${JSON.stringify(c)}`);
+      assert.ok(legal.includes('quote'));
+      assert.equal(legal.includes('ask_to_buy'), !c.purchaseAsked, 'H6 inside H8');
+    }
   }
   assert.ok(n > 300000, `checked ${n}`);
   assert.ok(multi > 0);
+  assert.ok(h8 > 10000, `H8 states checked: ${h8}`);
 });
 
 test('legalMoves: the hard rules', () => {
@@ -51,6 +61,16 @@ test('legalMoves: the hard rules', () => {
   assert.ok(!L({ purchaseAsked: true }).includes('ask_to_buy'));                   // H6 one ask per terms
   assert.ok(L({ purchaseAsked: true }).includes('quote'));
   assert.deepEqual(L({ pendingQuestion: true }), ['answer', 'quote', 'ask_to_buy']); // H7 question before closing
+  // H8 decision to buy / other terms → only the moves that present the current server terms
+  assert.deepEqual(L({ needTerms: true, termsShown: false }), ['quote', 'ask_to_buy']);                 // 3 → 4 seats
+  assert.deepEqual(L({ needTerms: true, termsShown: false, purchaseAsked: true }), ['quote']);          // …asked once already
+  assert.deepEqual(L({ wantsToBuy: true, termsShown: false, quoteOpen: false }), ['quote', 'ask_to_buy']); // a wish before terms
+  assert.deepEqual(L({ intent: 'yes', termsShown: false }), ['quote', 'ask_to_buy']);                    // a late yes, terms not shown
+  assert.deepEqual(L({ intent: 'later', needTerms: true, termsShown: false }), ['quote', 'ask_to_buy']); // H2's exception
+  assert.deepEqual(L({ needTerms: true, termsShown: false, turnsLeft: 1 }), ['end']);                   // H1 first
+  assert.deepEqual(L({ needTerms: true, termsShown: false, orderLocked: true, hasOrder: true }), ['answer', 'follow_up', 'end']); // H4
+  assert.ok(L({ intent: 'yes_if', termsShown: false }).includes('answer'));                            // a conditional yes is no decision
+  assert.ok(L({ wantsToBuy: true }).includes('answer'));                                                // terms already shown: booking path
 });
 
 test('legacyChoose: today\'s preferences', () => {
