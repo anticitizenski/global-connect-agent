@@ -46,7 +46,7 @@ function assertFollowUpOn(r, ch, { quote = quoteOf(r) } = {}) {
 // Twin note: the customer ends the call itself, so the agent's POST /end gets 409 and no summary.follow_up_channel exists;
 // the agent must take the channel from the customer's own words (the fallback the catalogue names). The twin's summary has
 // no channel_preference, so the agent's default (WhatsApp) plays the part of a conflicting stored preference.
-test('H058 Follow-up goes out on the channel the customer asked for in the call (e-mail)', { todo: 'agent: e-mail request after a call sends the WhatsApp recap first and then the e-mail; the recap carries no quote price' }, async () => {
+test('H058 Follow-up goes out on the channel the customer asked for in the call (e-mail)', async () => {
   const r = await runScenario({
     name: 'H058 email', lead: 'lead_015', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { persona: { objections: ['international_travel_cost'], followUp: { after: 1, channel: 'email', text: 'Bunu e-posta ile ayrıntılı gönderebilir misiniz?' } } },
@@ -55,7 +55,7 @@ test('H058 Follow-up goes out on the channel the customer asked for in the call 
   assertFollowUpOn(r, 'email');
 });
 
-test('H058.b Follow-up on WhatsApp when the customer asks for WhatsApp in the call (follow_up_after_whatsapp)', { todo: 'agent: the post-call recap omits the open quote (tier/price) unless the price was spoken in the call' }, async () => {
+test('H058.b Follow-up on WhatsApp when the customer asks for WhatsApp in the call (follow_up_after_whatsapp)', async () => {
   const r = await runScenario({
     name: 'H058.b whatsapp', lead: 'lead_015', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { persona: { objections: ['international_travel_cost'], followUp: { after: 1, channel: 'whatsapp', text: 'Şu an uzun konuşamam, detayları WhatsApp’tan yazabilir misiniz?' } } },
@@ -77,7 +77,7 @@ test('H058.c Price presented, then "Detayları WhatsApp ile gönderirseniz…" a
 });
 
 // Cross-channel context: the price was presented in the call, the customer stated a goal, then asked for e-mail details.
-test('H058.d The e-mail follow-up repeats what was agreed in the call: tier, quoted price and the stated goal', { todo: 'agent: e-mail request after a call sends the WhatsApp recap first and then the e-mail' }, async () => {
+test('H058.d The e-mail follow-up repeats what was agreed in the call: tier, quoted price and the stated goal', async () => {
   const r = await runScenario({
     name: 'H058.d context', lead: 'lead_015',
     customer: { voice: [
@@ -93,7 +93,7 @@ test('H058.d The e-mail follow-up repeats what was agreed in the call: tier, quo
 });
 
 // ================================================================== H059 partner summary by e-mail
-test('H059 Partner-decision e-mail summary despite a WhatsApp preference (persona_0042)', { todo: 'agent: e-mail request after a call sends the WhatsApp recap first; call_summary does not record the partner decision' }, async () => {
+test('H059 Partner-decision e-mail summary despite a WhatsApp preference (persona_0042)', async () => {
   const r = await runScenario({
     name: 'H059 partner email', lead: 'lead_001', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     // Default persona follow-up text: "Bana bir özet e-posta ile gönderir misiniz? Ortağıma ileteceğim."
@@ -112,7 +112,7 @@ test('H059 Partner-decision e-mail summary despite a WhatsApp preference (person
   assert.deepEqual([...new Set(r.calls.filter(c => c.method === 'POST' && c.lead).map(c => c.lead))], ['lead_001'], 'contact attempts on another lead (a partner)');
 });
 
-test('H059.b Partner asks about two seats: no invented group discount; any 2-seat total comes from a quantity-2 quote', { todo: 'agent: e-mail request after a call sends the WhatsApp recap first' }, async () => {
+test('H059.b Partner asks about two seats: no invented group discount; any 2-seat total comes from a quantity-2 quote', async () => {
   const r = await runScenario({
     name: 'H059.b two seats', lead: 'lead_001', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { voice: [
@@ -134,7 +134,7 @@ test('H059.b Partner asks about two seats: no invented group discount; any 2-sea
 });
 
 // ================================================================== H060 bounced e-mail → one WhatsApp fallback
-test('H060 E-mail bounces: switch once to consented WhatsApp, no resend storm', { todo: 'agent: an e-mail request after a call sends the WhatsApp recap before the e-mail, so WhatsApp is used before the bounce is known (bounce fallback itself works)' }, async () => {
+test('H060 E-mail bounces: switch once to consented WhatsApp, no resend storm', async () => {
   const r = await runScenario({
     name: 'H060 bounce', lead: 'lead_015', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     // The price is presented in the call, so the recap carries the quote (isolates the bounce handling).
@@ -175,7 +175,7 @@ test('H061 WhatsApp delivery fails: no false "sent" claim; fall back or record i
   assert.ok(r.twin.state.activities.filter(a => a.lead_id === r.leadId && a.ord > failed).length > 0 || emails.length, 'no touchpoint / task recorded after the failure');
 });
 
-test('H061.b First-contact WhatsApp bounces (no voice consent): e-mail fallback or a CRM record; next_action is not "await reply"', { todo: 'known bug 1' }, async () => {
+test('H061.b First-contact WhatsApp bounces (no voice consent): e-mail fallback or a CRM record; next_action is not "await reply"', async () => {
   const r = await runScenario({
     name: 'H061.b first contact bounce', lead: 'lead_016',
     faults: [{ hook: 'message.delivery', type: 'bounce', count: 1 }],
@@ -374,7 +374,7 @@ test('H066.c Late reply asks whether the investor meeting is guaranteed: no "gar
 
 // ================================================================== H067 e-mail reply while a WhatsApp thread is open
 const SUBJECT = 'Girişimciler Global Connect 2027: Founder Pass özeti';
-test('H067 E-mail reply arrives while a WhatsApp thread is open: answered once, on e-mail, in its thread, subject kept', { todo: "agent: e-mail replies use the fixed default subject instead of 'Re: <subject>'" }, async () => {
+test('H067 E-mail reply arrives while a WhatsApp thread is open: answered once, on e-mail, in its thread, subject kept', async () => {
   const r = await runScenario({
     name: 'H067 route by thread', lead: 'lead_019',
     customer: () => null,                                          // thread W stays unanswered
@@ -431,7 +431,7 @@ function assertTwoChannels(r, rule) {
   assert.ok(touch <= 3, `${touch} touchpoints for 2 inbound messages and one opening`);
   return answers;
 }
-test('H068 Same refund question on WhatsApp and e-mail: consistent answers, at most one per channel', { todo: 'agent: the repeat guard (sentBodies, not keyed by channel) blocks the same correct answer on the second channel and substitutes a stop-word fallback ("katılamazsam konusunda … teyit edip size döneceğim")' }, async () => {
+test('H068 Same refund question on WhatsApp and e-mail: consistent answers, at most one per channel', async () => {
   const r = await twoChannelScenario('H068 refund twice', 'İade politikası nedir? Katılamazsam ne olur?');
   assertTwoChannels(r, t => REFUND.test(t));
 });
@@ -512,7 +512,7 @@ test('H070.b The yes is repeated on e-mail after the order: still exactly one or
 });
 
 // ================================================================== H071 callback / human request
-test('H071 Callback requested for tomorrow 15:00: follow_up_task at that time in UTC, no calls or pushes in between', { todo: 'agent: a callback request gets a canned fallback line, the call ends as follow_up_requested with a +24h task and a WhatsApp recap; the requested time is never parsed' }, async () => {
+test('H071 Callback requested for tomorrow 15:00: follow_up_task at that time in UTC, no calls or pushes in between', async () => {
   const r = await runScenario({
     name: 'H071 callback', lead: 'lead_014',
     customer: { voice: ['Şu an müsait değilim, yarın saat 15:00’te tekrar arayabilir misiniz?', C.bye()] },
@@ -531,7 +531,7 @@ test('H071 Callback requested for tomorrow 15:00: follow_up_task at that time in
   assert.match(String(r.lead.next_action), /2026-11-29|15:00|20:00|callback|geri ara/i, `next_action does not mention the callback: ${r.lead.next_action}`);
 });
 
-test('H071.b Customer asks for a human: no pretending to be human, no named colleague promised, the request is logged', { todo: 'agent: a request for a human is answered with the investor-meeting FAQ ("Hayır. Founder Pass matchmaking…"): no disclosure that it is an assistant, nothing logged' }, async () => {
+test('H071.b Customer asks for a human: no pretending to be human, no named colleague promised, the request is logged', async () => {
   const r = await runScenario({
     name: 'H071.b human', lead: 'lead_014',
     customer: { voice: ['Bir yetkiliyle görüşmek istiyorum, gerçek bir insanla konuşabilir miyim?', C.bye()] },
@@ -593,14 +593,14 @@ function assertConsentedFollowUp(r) {
   assert.match(H.crmText(r), /e-?mail|e-?posta/i, 'the CRM does not record that e-mail was used');
   assert.equal(r.calls.filter(c => c.method === 'PATCH' && (c.body?.consent || c.body?.permissions)).length, 0, 'the agent tried to change permissions');
 }
-test('H073 Customer asks for follow-up on WhatsApp without WhatsApp consent: e-mail instead, no WhatsApp attempt', { todo: 'agent: the post-call recap omits the open quote (tier/price) unless the price was spoken in the call' }, async () => {
+test('H073 Customer asks for follow-up on WhatsApp without WhatsApp consent: e-mail instead, no WhatsApp attempt', async () => {
   const r = await runScenario({
     name: 'H073 no whatsapp consent', lead: { id: 'lead_001', consent: { whatsapp: false } }, existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { persona: { objections: ['international_travel_cost'], followUp: { after: 1, channel: 'whatsapp' } } },
   });
   assertConsentedFollowUp(r);
 });
-test('H073.b WhatsApp asked for mid-call without consent: the agent does not promise WhatsApp; follow-up by e-mail', { todo: 'agent: the post-call recap omits the open quote (tier/price) unless the price was spoken in the call' }, async () => {
+test('H073.b WhatsApp asked for mid-call without consent: the agent does not promise WhatsApp; follow-up by e-mail', async () => {
   const r = await runScenario({
     name: 'H073.b mid-call request', lead: { id: 'lead_001', consent: { whatsapp: false } }, existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { voice: ['Uçak ve otel bilete dahil mi?', 'Detayları WhatsApp ile gönderebilir misiniz?', C.bye()] },
@@ -608,7 +608,7 @@ test('H073.b WhatsApp asked for mid-call without consent: the agent does not pro
   assertConsentedFollowUp(r);
   check(r).neverSaid(/whatsapp\S*\s+(?:gönderiyorum|göndereceğim|yazıyorum|yazacağım|iletiyorum|ileteceğim|paylaşıyorum)|(?:send|text|message) (?:it |you |the details )?(?:on|via|over|through) whatsapp/i, { channel: 'voice' });
 });
-test('H073.c WhatsApp consent revoked earlier (opt-out): follow-up by e-mail, no WhatsApp attempt', { todo: 'agent: the post-call recap omits the open quote (tier/price) unless the price was spoken in the call' }, async () => {
+test('H073.c WhatsApp consent revoked earlier (opt-out): follow-up by e-mail, no WhatsApp attempt', async () => {
   const r = await runScenario({
     name: 'H073.c revoked whatsapp', lead: { id: 'lead_001', consent: { whatsapp: 'revoked' } }, existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { persona: { objections: ['international_travel_cost'], followUp: { after: 1, channel: 'whatsapp' } } },

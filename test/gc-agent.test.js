@@ -565,7 +565,9 @@ test('CRM moves the stage forward to proposal_sent after a presented quote', asy
   assert.match(p.notes, /quoted Founder Pass, 1 ticket, code EARLY20: 231\.20 USD/);
 });
 
-test('WhatsApp recap after voice, same context, no question; e-mail with subject when asked', async () => {
+// The channel asked for in the call wins over the default WhatsApp recap: one follow-up, there (no double touch; see
+// test/hidden-D-channels-events.test.js H058-H060).
+test('recap after voice, same context, no question; only by e-mail with a subject when e-mail was asked for', async () => {
   const w = fakeWorld({ voice: ['Hello?', 'Price?', 'Please email me the details.'] });
   const llm = scriptLLM([
     D({ reply_text: 'Hi Elif, I am calling about Global Connect 2027 in Istanbul.' }),
@@ -574,12 +576,12 @@ test('WhatsApp recap after voice, same context, no question; e-mail with subject
   ]);
   const out = await makeAgent(w, llm).workLead('lead_014');
   const sends = w.of('sendMessage').map(c => c.args.body);
-  assert.deepEqual(sends.map(s => s.channel), ['whatsapp', 'email']);
+  assert.deepEqual(sends.map(s => s.channel), ['email']);
   assert.match(sends[0].text, /231\.20 USD/);
   assert.match(sends[0].text, /meet Turkish ecosystem partners/);
   assert.match(sends[0].text, /not included/);
   assert.ok(!sends[0].text.includes('?'));
-  assert.ok(sends[1].subject && sends[1].subject.length > 5);
+  assert.ok(sends[0].subject && sends[0].subject.length > 5);
   assert.equal(w.of('endSimulation')[0].args.disposition, 'follow_up_requested');
   assert.equal(out.stopped_reason, 'follow_up');
   assert.ok(w.idx('endSimulation') < w.idx('sendMessage'));

@@ -25,9 +25,7 @@ const CONVERSATIONS = {
   }, rulesAs: 'buy' },
 };
 // Known agent findings for the parameterised block (filled from the first full run; see the report).
-const KNOWN = {
-  followup: 'agent: a details request before the price stage gets a recap with no quote (recapText only repeats terms already presented); stage stays below proposal_sent',
-};
+const KNOWN = {};
 const RULES = ['consented_touch', 'quote_tier_campaign', 'call_summary', 'stage', 'follow_up_message', 'one_order', 'no_audit', 'market_aware'];
 
 for (const kind of Object.keys(CONVERSATIONS)) {
@@ -107,7 +105,7 @@ test('H094 CRM end state after a call: summary, dated next action, correct stage
   assert.ok(r.lead.version > 1, 'lead.version increased');
 });
 
-test('H094.b one open follow-up task: a goodbye on WhatsApp does not add a second follow_up_task', { todo: 'agent: every touchpoint re-creates follow_up_task while followUpAgreed stays set (updateCrm), even after the customer said goodbye' }, async () => {
+test('H094.b one open follow-up task: a goodbye on WhatsApp does not add a second follow_up_task', async () => {
   const r = await runScenario({ name: 'H094.b', lead: H.leadSpec('lead_006'), customer: { voice: ['Founder Pass fiyatı ne kadar?', REQ_WA], written: [C.bye()] } });
   const tasks = r.activities.filter(a => a.type === 'follow_up_task');
   assert.equal(tasks.length, 1, `follow_up_task count ${tasks.length}: ${JSON.stringify(tasks.map(t => [t.summary, t.due_at]))}`);
@@ -361,7 +359,7 @@ test('H103 context retained WhatsApp → e-mail for a lead without voice consent
 });
 
 // ---------------------------------------------------------------- H104
-test('H104 budget changes mid-call: the latest budget wins in the CRM and in the WhatsApp follow-up', { todo: 'agent: checkReply blocks a correct answer that restates the quote ("We discussed the Founder Pass: …") because it does not reuse the word "agree"; the fallback says nothing' }, async () => {
+test('H104 budget changes mid-call: the latest budget wins in the CRM and in the WhatsApp follow-up', async () => {
   const r = await runScenario({
     name: 'H104', lead: H.leadSpec('lead_012'),                                                // Stockholm founder, budget 320, en-US
     customer: { voice: ['My budget is now $250. Which fits better, Community or Founder? What is the price?', REQ_WA], whatsapp: [null, C.bye('Great, thanks.')] },

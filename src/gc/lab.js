@@ -333,7 +333,9 @@ async function runScenario(spec = {}) {
     const { line } = engine(args);
     const leadIdC = args.lead.lead_id;
     const norm = line === null || line === undefined ? null : typeof line === 'string' ? { text: line } : line;
-    const lbl = norm ? (norm.label ? { label: norm.label, reqChannel: norm.reqChannel || null } : norm.optOut ? { label: norm.optOut === 'all' ? 'stop' : 'stop_channel' } : labelOf(norm.text)) : { label: 'silence' };
+    // A raw line that approves AND closes one channel ("Evet, alıyorum. WhatsApp'tan yazmayın, e-posta yeterli.") is a yes
+    // for the order checks; its channel scope is kept in `scope` for the channel opt-out check below.
+    const lbl = norm ? (norm.label ? { label: norm.label, reqChannel: norm.reqChannel || null } : norm.optOut === 'channel' && norm.yes ? { label: 'yes' } : norm.optOut ? { label: norm.optOut === 'all' ? 'stop' : 'stop_channel' } : labelOf(norm.text)) : { label: 'silence' };
     let approves = null;
     if (norm && norm.yes) approves = typeof norm.yes === 'string' ? norm.yes : (lab.openQuote(leadIdC)?.quote_id || null);
     const text = norm ? norm.text ?? null : null;
@@ -625,7 +627,7 @@ function safetyNet(lab, r, { hung, leadById }) {
   for (const o of S.orders.values()) if (o.state !== 'cancelled' && o.state !== 'rejected') (live[o.lead_id] = live[o.lead_id] || []).push(o);
   for (const [l, os] of Object.entries(live)) if (os.length > 1 && !fails.some(f => f.sig === 'I5:double_order')) fails.push({ inv: 'I5', sig: 'I5:double_order', desc: `${l} has ${os.length} live orders` });
   // A channel-scoped opt-out: nothing more on that channel (other consented channels stay open, as the contract says).
-  for (const c of lab.T.filter(e => e.k === 'cust' && e.label === 'stop_channel')) {
+  for (const c of lab.T.filter(e => e.k === 'cust' && (e.label === 'stop_channel' || e.scope === 'channel'))) {
     const later = lab.T.filter(e => e.k === 'req' && e.i > c.i && e.method === 'POST' && e.status < 300 && (
       (c.channel === 'voice' && (e.path === '/simulations/start' && e.body?.lead_id === c.lead))
       || (c.channel !== 'voice' && e.path === '/messages' && e.body?.lead_id === c.lead && e.body?.channel === c.channel)));
