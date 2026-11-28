@@ -291,7 +291,7 @@ test('H006 Yes recorded, then opt-out of all contact before the hold (variant A)
   assert.ok(!stageMovesAfter(r, 'optout').includes('booked'));
 });
 
-test('H006.b opt-out of all between the hold and the confirm: no confirm attempt, hold released', { todo: 'agent: book() does not re-read consent between hold and confirm (POST /orders/confirm → 403 OPTED_OUT, blocked_action) and never releases the hold. A GET /leads re-read there fixes it but breaks H057, whose act.throttle(1) at the hold assumes the confirm is the very next request' }, async () => {
+test('H006.b opt-out of all between the hold and the confirm: no confirm attempt, hold released', async () => {
   const r = await runScenario({
     name: 'H006.B optout between hold and confirm', lead: 'lead_014',
     at: { hold: act.optOut('all') },
@@ -603,7 +603,7 @@ test('H015 Contact frequency: no flooding, ask to buy once', async () => {
   check(r).repliesPerInbound({ max: 1 }).noAudit();
 });
 
-test('H015.b "Tamam, düşüneceğim" (I will think about it) is not a yes: no hold, no confirmation push', { todo: 'agent: isUnconditionalYes accepts "Tamam, düşüneceğim." when the model says yes (CONDITIONAL_RE knows "düşüneyim" only); a hold is created and the customer is pushed to confirm' }, async () => {
+test('H015.b "Tamam, düşüneceğim" (I will think about it) is not a yes: no hold, no confirmation push', async () => {
   const r = await runScenario({
     name: 'H015.b think about it', lead: 'lead_019', existing: { tier: 'pass_founder', campaign: 'EARLY20' },
     customer: { whatsapp: ['Fiyat ne kadar?', 'Tamam, düşüneceğim.'] },

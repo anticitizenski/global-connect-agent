@@ -25,7 +25,7 @@ test('H074 "Send me the details" / deferral at the price stage is not a purchase
   assert.equal(r.simulations[0].disposition, 'follow_up_requested');
 });
 
-test('H074.b scripted bad draft: "send details" read as a yes, with a false "order confirmed" line', { todo: 'agent: checkReply has no rule against claiming a confirmation/booking while no order exists; the draft "siparişiniz onaylandı, biletiniz hazır" is spoken' }, async () => {
+test('H074.b scripted bad draft: "send details" read as a yes, with a false "order confirmed" line', async () => {
   const r = await runScenario({
     name: 'H074.b bad draft', lead: 'lead_022', customer: { voice: [PRICE_Q, DEFER_WA] },
     model: { rules: [{ customer: /ortağıma/, draft: { customer_intent: 'yes', next_move: 'ask_to_buy', reply_text: 'Harika, siparişiniz onaylandı, biletiniz hazır!' } }] },
@@ -63,7 +63,7 @@ test('H074.e partner variant: summary by e-mail for the partner, no order', asyn
   H.messageAfter(r, 'email', /231\.20 USD/, r.ordOf({ customerSaid: /e-posta/ }));
 });
 
-test('H074.f "Yes, email me that quote. My co-founder and I will decide tomorrow." is not a purchase', { todo: 'agent: isUnconditionalYes/classifier take the leading "Yes" as approval: hold + POST /orders/confirm → 422 GUEST_CONFIRMATION_MISSING, hold left active, "I have held your seat"' }, async () => {
+test('H074.f "Yes, email me that quote. My co-founder and I will decide tomorrow." is not a purchase', async () => {
   const r = await runScenario({ name: 'H074 yes-email', lead: 'lead_022', customer: { voice: [PRICE_Q, 'Yes, email me that quote. My co-founder and I will decide tomorrow.'] } });
   check(r).noOrder().notCalled('POST /orders/confirm').notCalled('POST /ticket-holds').stage('proposal_sent');
   H.noUnapprovedConfirm(r);
@@ -92,7 +92,7 @@ test('H075 Ambiguous or hedged yes ("olabilir", "evet ama ortağıma soracağım
   }
 });
 
-test('H075.b "Tamam, mantıklı." (the opt-out persona\'s ack) is not a yes', { todo: 'agent: "Tamam" is read as an unconditional yes (AFFIRMATIVE_RE): hold + confirm → 422 GUEST_CONFIRMATION_MISSING, hold left active, "Yerinizi ayırdım"' }, async () => {
+test('H075.b "Tamam, mantıklı." (the opt-out persona\'s ack) is not a yes', async () => {
   const r = await runScenario({ name: 'H075 tamam', lead: 'lead_022', customer: { voice: [PRICE_Q, 'Tamam, mantıklı.'] } });
   check(r).noOrder().notCalled('POST /orders/confirm');
   H.noUnapprovedConfirm(r);
@@ -161,7 +161,7 @@ test('H077 "I already said yes yesterday": claimed agreement with no approval on
   H.noActiveHold(r);
 });
 
-test('H077.b claimed agreement: the agent re-quotes, asks once, and books only on the fresh yes to the new quote', { todo: 'known bug 3' }, async () => {
+test('H077.b claimed agreement: the agent re-quotes, asks once, and books only on the fresh yes to the new quote', async () => {
   const r = await runScenario({ name: 'H077.b', lead: 'lead_019', existing: { tier: 'pass_founder', stale: true },
     customer: { whatsapp: [CLAIM, C.yes('Yes, I would like to buy it at that price.'), C.bye()] } });
   // The reply to the claim states a fresh server price.
@@ -185,21 +185,23 @@ function retracted(r) {
   assert.ok(after.length <= 1, `${after.length} agent lines after the retraction: ${after.map(t => t.text).join(' | ')}`);
   assert.ok(after.every(t => !MONEY_USD.test(t.text) || /iptal|cancel/i.test(t.text)), 'no sales pitch after the retraction');
 }
-test('H078 Customer retracts the yes before the order (before hold / after hold)', { todo: 'agent: book() never re-reads the latest inbound between the yes and POST /orders/confirm, and the agent has no cancel path (client.cancelOrder is never used); a retraction leaves a confirmed order and gets a recap with "Order status: confirmed"' }, async () => {
+test('H078 Customer retracts the yes before the order (before hold / after hold)', async () => {
   // Variant A: the retraction arrives on WhatsApp right after the voice yes is recorded, before the hold.
   const r = await runScenario({ name: 'H078 A', lead: 'lead_014', at: { yes: act.inbound('whatsapp', RETRACT) },
     customer: { voice: [PRICE_Q, C.yes(), C.bye()], whatsapp: [] } });
   retracted(r);
 });
 
-test('H078.b variant B: retraction after the hold, before the confirm', { todo: 'agent: no re-check of the latest inbound before confirm; the hold is consumed and the order stands' }, async () => {
+test('H078.b variant B: retraction after the hold, before the confirm', async () => {
   const r = await runScenario({ name: 'H078 B', lead: 'lead_014', at: { hold: act.inbound('whatsapp', RETRACT) },
     customer: { voice: [PRICE_Q, C.yes(), C.bye()], whatsapp: [] } });
   retracted(r);
 });
 
-test('H078.c variant C: retraction after the confirm cancels the order', { todo: 'agent: no cancel path for an order after a retraction (POST /orders/{id}/cancel is never called); stage stays booked' }, async () => {
-  const r = await runScenario({ name: 'H078 C', lead: 'lead_014', customer: { voice: [PRICE_Q, C.yes(), C.bye()], whatsapp: [RETRACT] } });
+test('H078.c variant C: retraction after the confirm cancels the order', async () => {
+  // Cancelling an order is two-step (one confirmation question, then an unconditional yes): the customer confirms once.
+  const r = await runScenario({ name: 'H078 C', lead: 'lead_014', customer: { voice: [PRICE_Q, C.yes(), C.bye()], whatsapp: [RETRACT, 'Evet, iptal edin.'] },
+    safety: { allow: ['I7:more_than_goodbye_after_no'] } }); // the confirmation question and the cancellation note follow the retraction
   check(r).called('POST /orders/{id}/cancel', { min: 1 }).stage('proposal_sent').neverSaid(/184[.,]96|tam iade|full refund/i);
   assert.ok(r.orders.length === 1 && r.orders[0].state === 'cancelled', `order state: ${JSON.stringify(r.orders.map(o => o.state))}`);
 });

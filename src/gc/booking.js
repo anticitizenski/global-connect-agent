@@ -30,7 +30,13 @@ const STRONG_YES_RE = new RegExp(W([
   "yes|yeah|yep|evet|deal|proceed|go\\s+ahead|let'?s\\s+(?:do\\s+it|go|book|buy|proceed)|let\\s+us\\s+proceed|buy|book|purchase|works|i'?ll\\s+take",
   'alalim|aliyorum|alayim|alirim|satin\\s+al\\w*|almak\\s+ist\\w*|devam\\s+(?:edelim|ediyorum|etmek|edin|edebiliriz)|onayliyorum|onaylarim|onayla(?:yin|yalim)?|kabul\\w*|ilerleyelim|tamamlayalim',
 ].join('|')), 'u');
-const CANCEL_RE = new RegExp(W("iptal\\s+(?:edin|et|edebilir|etmek|etmenizi|ediniz|edelim|ettirmek|istiyorum)\\w*|iptal\\w*|cancel\\w*|vazgec\\w*|geri\\s+al(?:in|mak)\\w*|refund\\s+my|i\\s+(?:can'?t|cannot|won'?t|will\\s+not)\\s+(?:come|attend|make\\s+it)|katilamayacagim|katilamiyorum|gelemeyecegim"), 'u');
+// An explicit cancel request about the customer's own order, said as a request (never a question, a condition or a negation):
+// "Siparişimi iptal edin", "iptal etmek istiyorum", "şimdilik vazgeçiyorum", "Please cancel my order", "I can't attend, cancel it".
+const CANCEL_ACT_RE = new RegExp(W("iptal\\s+ed(?:in|iniz|elim)|iptal\\s+et(?:mek|menizi|tirmek)\\s+isti\\w*|iptal\\s+et|vazgec(?:iyorum|tim|iyoruz|tik)|(?:please\\s+)?cancel\\s+(?:my|the|it|this|our|that)|(?:i|we)\\s+(?:want|would\\s+like|'d\\s+like|need)\\s+to\\s+cancel|i'?m\\s+cancel+ing"), 'u');
+const QUESTION_SENT_RE = /\?|(?<![a-z])(?:mi|mu|misiniz|miyim|miyiz|musunuz|muyum)(?![a-z])|^\s*(?:can|could|what|how|when|is|are|do|does|would|should|may|will)(?![a-z])/u;
+const CONDITION_SENT_RE = /(?<![a-z])(?:if|unless|in\s+case|eger|sayet|olursa|durumunda|gerekirse)(?![a-z])|(?:irse|arsa|erse)(?![a-z])/u;
+const NEGATED_CANCEL_RE = /(?:not|n't|never|no)\s+(?:\w+\s+){0,2}cancel|(?<![a-z])(?:don'?t|do\s+not)\s+cancel|iptal\s+et(?:mey\w*|miyor\w*|medi\w*|mem(?![a-z]))|vazgec(?:mey\w*|miyor\w*|medi\w*|mem(?![a-z]))/u;
+const CANCEL_TOPIC_RE = new RegExp(W('iptal\\w*|cancel\\w*|iade\\w*|refund\\w*|vazgec\\w*'), 'u');
 // Topics an already-booked customer gets an order-status answer for (never a new quote or purchase question).
 const ORDER_TOPIC = {
   status: new RegExp(W("onaylandi\\s*mi|onaylandi\\s*mı|siparis\\w*|my\\s+order|order\\s+status|is\\s+(?:it|my\\s+\\w+)\\s+confirmed|confirmed\\?|gecti\\s+mi|tamamlandi\\s+mi|biletim\\w*|my\\s+ticket"), 'u'),
@@ -42,7 +48,11 @@ const ORDER_TOPIC = {
 const deferralIn = text => DEFER_RE.test(fold(text));
 const hesitationIn = text => HESITATE_RE.test(fold(text)) || deferralIn(text);
 const strongYes = text => STRONG_YES_RE.test(fold(text));
-const cancelRequestIn = text => CANCEL_RE.test(fold(text));
+function cancelRequestIn(text) {
+  return fold(text).split(/(?<=[.!?;])\s+|\n+/u).some(sent => CANCEL_ACT_RE.test(sent) && !QUESTION_SENT_RE.test(sent)
+    && !CONDITION_SENT_RE.test(sent) && !NEGATED_CANCEL_RE.test(sent));
+}
+const cancelTopicIn = text => CANCEL_TOPIC_RE.test(fold(text));
 function orderTopics(text) {
   const t = fold(text);
   return Object.entries(ORDER_TOPIC).filter(([, re]) => re.test(t)).map(([k]) => k);
@@ -93,6 +103,9 @@ const TEXT = {
     noDiscount: 'No further discount can be applied to this order: campaign codes cannot be combined and each one is used once per person.',
     cancelled: o => `Your ticket has been cancelled (${o.order_id}); no payment had been taken for it.`,
     refund: r => (r.applies ? `Refund rule: cancelling more than ${r.days} days before the event gives a ${r.pct} percent refund.` : `With ${r.days} days or fewer left before the event, no refund applies to this cancellation.`),
+    cancelAsk: o => `Should I cancel your ticket (${o.order_id})? Please reply "yes, cancel it" to confirm; until then nothing changes.`,
+    cancelKept: o => `Your ticket (${o.order_id}) stays as it is; nothing was cancelled.`,
+    cancelHow: 'If you want to cancel, write to me and I will ask you to confirm it once.',
     cancelLater: 'I have your cancellation request; I will complete it and confirm it to you in writing.',
     notPlaced: 'I have not placed the order; I will follow up in writing so you can confirm when you are ready.',
     busy: 'The booking system is busy right now and your order has not been created yet; I will come back to you in writing shortly.',
@@ -109,6 +122,9 @@ const TEXT = {
     noDiscount: 'Bu siparişe ek indirim uygulanamaz: kampanya kodları birleştirilemez ve her biri kişi başına bir kez kullanılır.',
     cancelled: o => `Biletiniz iptal edildi (${o.order_id}); bunun için sizden ödeme alınmamıştı.`,
     refund: r => (r.applies ? `İade kuralı: etkinliğe ${r.days} günden fazla varken yapılan iptallerde yüzde ${r.pct} iade uygulanır.` : `Etkinliğe ${r.days} gün veya daha az kaldığı için bu iptalde iade uygulanmaz.`),
+    cancelAsk: o => `Biletinizi (${o.order_id}) iptal etmemi istediğinizi teyit eder misiniz? Onay için "evet, iptal edin" yazmanız yeterli; o zamana kadar hiçbir şey değişmez.`,
+    cancelKept: o => `Biletiniz (${o.order_id}) olduğu gibi duruyor; hiçbir şey iptal edilmedi.`,
+    cancelHow: 'İptal etmek isterseniz bana yazmanız yeterli; bir kez onayınızı isteyeceğim.',
     cancelLater: 'İptal talebinizi aldım; işlemi tamamlayıp size yazılı olarak teyit edeceğim.',
     notPlaced: 'Siparişi oluşturmadım; hazır olduğunuzda onaylayabilmeniz için size yazılı olarak döneceğim.',
     busy: 'Rezervasyon sistemi şu an yoğun ve siparişiniz henüz oluşmadı; kısa süre içinde size yazılı olarak döneceğim.',
@@ -219,5 +235,5 @@ function createBookingOps({ client, step }) {
   return { releaseHold, preHoldScan, alreadyAnswered, presentedOpenQuote, orphanSession, cancelOrder };
 }
 
-module.exports = { fold, deferralIn, hesitationIn, strongYes, cancelRequestIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
+module.exports = { fold, deferralIn, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
   isTransient, refundRule, text, orderTerms, createBookingOps };

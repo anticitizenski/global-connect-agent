@@ -475,16 +475,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (K.consentOf(mem.lead).optedOutAll || mem.allClosed) { closeChannel(mem, 'all', 'opted_out_before_booking'); return result('opted_out'); }
     // Server state before the hold: a hold this lead still has on another quote is released (never two live holds), and a
     // stop / retraction / hesitation the customer wrote after the yes cancels the booking.
-    const scan = await ops.preHoldScan(mem, quote.quote_id, mem.lastInboundAt ?? opt.now());
-    const later = scan.fresh.find(m => { const t = String(m.text ?? m.body ?? ''); return hardStop(t) || ['no', 'stop_all', 'stop_channel'].includes(classifyIntent(t).intent) || B.hesitationIn(t); });
-    if (later) {
+    const retracted = async (quoteId) => {
+      const scan = await ops.preHoldScan(mem, quoteId, mem.lastInboundAt ?? opt.now());
+      const later = scan.fresh.find(m => { const t = String(m.text ?? m.body ?? ''); return hardStop(t) || ['no', 'stop_all', 'stop_channel'].includes(classifyIntent(t).intent) || B.hesitationIn(t); });
+      if (!later) return false;
       const t = String(later.text ?? later.body ?? '');
       step(mem, 'retraction_seen', { message_id: later.message_id ?? null, channel: later.channel ?? null });
       // In a call it is acknowledged in the call, so the message itself gets no second answer; in writing it is answered when it arrives.
       if (ctx.channel === 'voice' && later.message_id) { mem.seenMessages.add(later.message_id); mem.transcript.push({ channel: later.channel, speaker: 'customer', text: t }); }
       readFinalLine(mem, t, later.channel || ctx.channel || 'whatsapp');
-      return result('retracted');
-    }
+      return true;
+    };
+    if (await retracted(quote.quote_id)) return result('retracted');
 
     // Fresh agreement after a change. Returns the new quote, or null when the customer did not agree.
     const reagree = async (oldQuote, newQuote, why) => {
@@ -545,7 +547,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         } catch (err) { step(mem, 'dev_approval_error', { code: err.code }); }
       }
 
-      // 3. Confirm, with reconciliation on an unknown outcome.
+      // 3. Right before the confirm: consent re-read (an opt-out of all contact means no confirm, the hold is released by
+      // book()) and the customer's newest written words (a retraction sent while the hold was made).
+      try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code ?? null, before: 'confirm' }); throw err; }
+      if (K.consentOf(mem.lead).optedOutAll || mem.allClosed) { closeChannel(mem, 'all', 'opted_out_before_confirm'); return result('opted_out'); }
+      if (await retracted(quote.quote_id)) return result('retracted');
+
+      // 4. Confirm, with reconciliation on an unknown outcome.
       const confirmBody = { quote_id: quote.quote_id, hold_id: hold.hold_id, ...(approvalId ? { approval_id: approvalId } : {}) };
       const confirmKey = deriveIdempotencyKey('POST', '/orders/confirm', confirmBody, leadId);
       let explicitAsked = false;
@@ -1166,8 +1174,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (mem.cancelledOrder && (B.cancelRequestIn(text) || ['yes', 'yes_if', 'no'].includes(intent) || hard === 'no')) return { intent, result: { text: null, end: true, disposition: null, intent } };
       return { intent, result: null };
     }
-    // Asked to cancel, or the purchase taken back after the order: cancel it once.
-    if (B.cancelRequestIn(text)) return { intent: 'no', result: await cancelForCustomer(mem, order, text) };
+    // Cancelling is two-step: an explicit cancel request (never a question, condition or negation) gets one confirmation
+    // question; only an unconditional yes to it in the next turn cancels. Anything else leaves the order as it is.
+    // The refund rule in percent, said only where the money and refund checks let it through (never a computed amount).
+    const ruleLine = () => { const rule = B.refundRule(mem.knowledge, opt.now()); const t = rule ? L2.refund(rule) : null; return t && !K.refundAmountSentences(t).length && priceGuard(t, []).ok ? t : null; };
+    const refundRule = () => (/iade|refund|geri\s+öde|money\s+back|para/iu.test(text) ? ruleLine() : null);
+    if (mem.cancelPending) {
+      const pending = mem.cancelPending; mem.cancelPending = null;
+      if (pending.order_id === order.order_id && (isUnconditionalYes(text, 'yes') || B.cancelRequestIn(text))) return { intent: 'no', result: await cancelForCustomer(mem, order) };
+      step(mem, 'cancel_not_confirmed', { order_id: order.order_id });
+      if (intent === 'no' || hard === 'no' || B.cancelTopicIn(text)) return { intent: 'other', result: { text: unusedLine(mem, [L2.cancelKept(order), `${L2.cancelKept(order)} ${L2.cancelHow}`]), end: false, disposition: null, intent: 'other' } };
+    } else if (B.cancelRequestIn(text)) {
+      mem.cancelPending = { order_id: order.order_id };
+      step(mem, 'cancel_confirm_asked', { order_id: order.order_id });
+      const ask = [L2.cancelAsk(order), refundRule()].filter(Boolean).join(' ');
+      return { intent: 'other', result: { text: unusedLine(mem, [ask]), end: false, disposition: null, intent: 'other' } };
+    }
+    // A question about cancelling or refunds: the rule in percent, the order untouched.
+    if (B.cancelTopicIn(text)) {
+      const rule = ruleLine();
+      const status = L2.orderLine(order, B.orderTerms(order, renderTierName(mem, order.tier_id), mem.language));
+      step(mem, 'cancel_policy_answer', { order_id: order.order_id, rule: !!rule });
+      return { intent, result: { text: unusedLine(mem, [[status, rule, L2.cancelHow].filter(Boolean).join(' '), [rule, L2.cancelHow].filter(Boolean).join(' ')]), end: false, disposition: null, intent } };
+    }
     const topics = B.orderTopics(text);
     const buy = yes || BUY_WISH_RE.test(text);
     if (!buy && !topics.length) return { intent, result: null };
@@ -1179,7 +1208,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const reply = unusedLine(mem, [lines.join(' '), `${L2.already} ${status}`, status]);
     return { intent: buy ? 'yes' : intent, result: { text: reply, end: false, disposition: 'completed', intent: buy ? 'yes' : intent } };
   }
-  async function cancelForCustomer(mem, order, text) {
+  async function cancelForCustomer(mem, order) {
     const L2 = B.text(mem.language);
     try {
       await ops.cancelOrder(mem, order);
@@ -1190,9 +1219,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     mem.cancelledOrder = { ...order, state: 'cancelled' }; mem.order = null; mem.openHold = null;
     step(mem, 'order_cancelled', { order_id: order.order_id });
-    const parts = [L2.cancelled(order)];
-    if (/iade|refund|geri\s+öde|money\s+back|para/iu.test(text)) { const rule = B.refundRule(mem.knowledge, opt.now()); if (rule) parts.push(L2.refund(rule)); }
-    return { text: parts.join(' '), end: true, disposition: 'completed', intent: 'no' };
+    return { text: L2.cancelled(order), end: true, disposition: 'completed', intent: 'no' };
   }
   // A channel stop and an unconditional yes in one message: the stop clause is taken out and the rest is read on its own.
   // Books only a yes to exactly the presented terms; the confirmation then goes out on a channel that is still open.
