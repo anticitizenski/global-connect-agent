@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Connect — Sales Agent CRM</title>
+<style>
+  :root {
+    --bg: #0c0d10; --panel: #14161b; --line: #262a32; --text: #ece9e2; --dim: #8b909c;
+    --red: #e30a17; --ok: #35c486; --warn: #e8a13a; --call: #7aa7ff; --whatsapp: #35c486; --email: #d9a6ff;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .08em; text-transform: uppercase; font-weight: 800; }
+  h1 span { color: var(--red); }
+  .day { font-family: var(--mono); color: var(--dim); }
+  .day b { color: var(--text); font-size: 18px; }
+  .health { margin-left: auto; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; border: 1px solid currentColor; }
+  .health.ok { color: var(--ok); } .health.warn { color: var(--warn); } .health.alarm { color: #fff; background: var(--red); border-color: var(--red); }
+  .reasons { width: 100%; color: var(--warn); font-size: 13px; margin: 0; padding: 0; list-style: none; }
+  main { padding: 16px 20px 40px; display: grid; gap: 14px; grid-template-columns: repeat(12, 1fr); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  section h2 { margin: 0 0 10px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); font-weight: 700; }
+  .kpis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; background: none; border: 0; padding: 0; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .v { font: 700 26px/1.1 var(--mono); }
+  .kpi .l { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .kpi.bad .v { color: var(--red); } .kpi.good .v { color: var(--ok); }
+  .funnel { grid-column: span 5; } .channels { grid-column: span 4; } .side { grid-column: span 3; }
+  .feed { grid-column: span 8; } .violations { grid-column: span 4; }
+  .bar { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; margin: 5px 0; font-size: 13px; }
+  .bar i { display: block; height: 10px; border-radius: 3px; background: var(--red); min-width: 2px; }
+  .bar .n { font-family: var(--mono); text-align: right; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  td.num, th.num { text-align: right; font-family: var(--mono); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--dim); }
+  .dot.live { background: var(--ok); } .dot.dead { background: var(--red); }
+  .msgs { max-height: 440px; overflow: auto; }
+  .msg { display: grid; grid-template-columns: 54px 78px 70px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .msg:hover { background: #1a1d23; }
+  .msg .d { font-family: var(--mono); color: var(--dim); }
+  .msg .t { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.in .t { color: #cfd6e4; } .msg.out .t { color: var(--text); }
+  .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+  .tag.call { color: var(--call); } .tag.whatsapp { color: var(--whatsapp); } .tag.email { color: var(--email); }
+  .empty { color: var(--dim); font-style: italic; }
+  .okline { color: var(--ok); font-weight: 600; }
+  .viol { border-left: 3px solid var(--red); padding: 4px 8px; margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+  .pb { border-bottom: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
+  .pb b { font-family: var(--mono); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: min(820px, 94vw); max-height: 86vh; padding: 0; }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .dlg-body { padding: 12px 16px; overflow: auto; max-height: 72vh; }
+  button { background: none; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); color: #cfd6e4; }
+  @media (max-width: 1000px) { .funnel, .channels, .side, .feed, .violations { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Global <span>Connect</span> · Sales Agent CRM</h1>
+  <div class="day">day <b id="day">–</b> / <span id="days">21</span></div>
+  <div class="day" id="stamp"></div>
+  <div class="health ok" id="health">starting</div>
+  <ul class="reasons" id="reasons"></ul>
+</header>
+<main>
+  <div class="kpis" id="kpis"></div>
+  <section class="funnel"><h2>Funnel by stage</h2><div id="funnel"></div></section>
+  <section class="channels"><h2>Channels (all three must work)</h2><table id="channels"></table></section>
+  <section class="side"><h2>Regions</h2><table id="regions"></table><h2 style="margin-top:14px">Playbook versions (judge)</h2><div id="playbooks"></div></section>
+  <section class="feed"><h2>Live conversations · click a row for the customer card</h2><div class="msgs" id="feed"></div></section>
+  <section class="violations"><h2>Rule violations (must stay empty)</h2><div id="violations"></div><h2 style="margin-top:14px">Gateway log</h2><table id="kinds"></table></section>
+</main>
+<dialog id="dlg"><div class="dlg-head"><b id="dlg-title"></b><button id="dlg-close">Close</button></div><div class="dlg-body" id="dlg-body"></div></dialog>
+<script>
+'use strict';
+// All data is inserted with textContent, never as HTML: message texts come from simulated customers.
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
+const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
+const money = (rev) => { const parts = Object.entries(rev || {}).map(([c, v]) => `${Math.round(v).toLocaleString('en-US')} ${c}`); return parts.length ? parts.join(' + ') : '0'; };
+const row = (cells, tag = 'td') => { const tr = el('tr'); for (const c of cells) { const o = c !== null && typeof c === 'object' ? c : { text: c }; const td = el(tag, o.cls, o.text); if (o.node) td.appendChild(o.node); tr.appendChild(td); } return tr; };
+
+function render(s) {
+  $('day').textContent = s.stats.currentDay || '–';
+  $('days').textContent = s.stats.totalDays;
+  $('stamp').textContent = 'updated ' + new Date(s.generatedAt).toLocaleTimeString();
+  const h = $('health'); h.className = 'health ' + s.health.level;
+  h.textContent = s.waiting ? 'waiting for data' : (s.health.level === 'ok' ? 'all clear' : s.health.level);
+  const rs = clear($('reasons')); for (const r of s.health.reasons) rs.appendChild(el('li', '', '• ' + r));
+  for (const w of s.warnings || []) rs.appendChild(el('li', '', '• store: ' + w));
+
+  const k = clear($('kpis'));
+  const kpi = (v, l, cls) => { const d = el('div', 'kpi ' + (cls || '')); d.appendChild(el('div', 'v', v)); d.appendChild(el('div', 'l', l)); k.appendChild(d); };
+  kpi(money(s.kpi.revenue), 'revenue (server quotes only)', 'good');
+  kpi(s.kpi.orders, 'orders (one per customer)');
+  kpi(s.kpi.tickets, 'tickets sold');
+  kpi((s.kpi.conversion * 100).toFixed(1) + '%', 'lead → order');
+  kpi(s.kpi.askedToBuy, 'closing question asked (once each)');
+  kpi(s.stats.violations, 'rule violations', s.stats.violations ? 'bad' : 'good');
+
+  const f = clear($('funnel')); const max = Math.max(1, ...s.funnel.map((x) => x.count));
+  for (const x of s.funnel) { const b = el('div', 'bar'); b.appendChild(el('span', '', x.stage)); const w = el('span'); const i = el('i'); i.style.width = (100 * x.count / max) + '%'; if (x.stage === 'ordered') i.style.background = 'var(--ok)'; w.appendChild(i); b.appendChild(w); b.appendChild(el('span', 'n', x.count)); f.appendChild(b); }
+
+  const c = clear($('channels')); c.appendChild(row(['channel', { cls: 'num', text: 'sent' }, { cls: 'num', text: 'replies' }, { cls: 'num', text: 'last day' }, { cls: 'num', text: 'opt-outs' }], 'th'));
+  for (const ch of s.channels) { const name = el('span'); name.appendChild(el('span', 'dot ' + (ch.out > 0 ? 'live' : (s.waiting ? '' : 'dead')))); name.appendChild(el('span', 'tag ' + ch.channel, ch.channel)); c.appendChild(row([{ node: name }, { cls: 'num', text: ch.out }, { cls: 'num', text: ch.in }, { cls: 'num', text: ch.lastOutDay == null ? '–' : ch.lastOutDay }, { cls: 'num', text: ch.optedOut }])); }
+
+  const r = clear($('regions')); r.appendChild(row(['region', { cls: 'num', text: 'leads' }, { cls: 'num', text: 'ordered' }], 'th'));
+  for (const x of s.regions) r.appendChild(row([x.region, { cls: 'num', text: x.leads }, { cls: 'num', text: x.ordered }]));
+
+  const p = clear($('playbooks')); if (!s.playbooks.length) p.appendChild(el('div', 'empty', 'no playbook versions yet'));
+  for (const x of s.playbooks) { const d = el('div', 'pb'); d.appendChild(el('b', '', 'v' + x.version)); d.appendChild(el('span', '', '  day ' + (x.created_day == null ? '–' : x.created_day))); if (x.patch) { const n = (x.patch.add || []).length + (x.patch.change || []).length + (x.patch.remove || []).length; d.appendChild(el('span', '', '  · ' + n + ' rule change(s)')); } p.appendChild(d); }
+
+  const fd = clear($('feed')); if (!s.feed.length) fd.appendChild(el('div', 'empty', 'no conversations yet'));
+  for (const m of s.feed) { const d = el('div', 'msg ' + m.dir); d.appendChild(el('span', 'd', 'd' + m.day)); d.appendChild(el('span', 'tag ' + m.channel, m.channel)); d.appendChild(el('span', 'd', (m.dir === 'out' ? '→ ' : '← ') + m.lead_id)); d.appendChild(el('span', 't', m.text)); d.onclick = () => openLead(m.lead_id); fd.appendChild(d); }
+
+  const v = clear($('violations')); if (!s.violations.length) v.appendChild(el('div', 'okline', '0 violations'));
+  for (const x of s.violations) v.appendChild(el('div', 'viol', `day ${x.day} · ${x.lead_id || ''} · ${typeof x.detail === 'string' ? x.detail : JSON.stringify(x.detail)}`));
+  const kd = clear($('kinds')); for (const x of s.logKinds) kd.appendChild(row([x.kind, { cls: 'num', text: x.n }]));
+}
+
+async function openLead(id) {
+  const res = await fetch('/api/lead?id=' + encodeURIComponent(id)); if (!res.ok) return;
+  const d = await res.json(); const body = clear($('dlg-body'));
+  $('dlg-title').textContent = `${id} · ${d.lead.stage} · readiness ${d.lead.readiness == null ? '–' : d.lead.readiness}`;
+  const block = (title, value) => { body.appendChild(el('h2', '', title)); body.appendChild(el('pre', '', typeof value === 'string' ? value : JSON.stringify(value, null, 2))); body.appendChild(el('div', '', ' ')); };
+  block('Customer card', d.lead.card);
+  block('Offers (from /quotes)', d.quotes); block('Order', d.order || 'none'); block('Channel consent', d.channels);
+  block('Conversation', d.messages.map((m) => `d${m.day} ${m.channel} ${m.dir === 'out' ? '→' : '←'} ${m.text}`).join('\n') || 'empty');
+  block('Gateway log', d.log);
+  $('dlg').showModal();
+}
+$('dlg-close').onclick = () => $('dlg').close();
+
+async function tick() { try { const res = await fetch('/api/snapshot'); render(await res.json()); } catch (e) { $('health').className = 'health warn'; $('health').textContent = 'dashboard offline'; } }
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>
