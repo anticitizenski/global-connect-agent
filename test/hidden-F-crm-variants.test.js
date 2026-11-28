@@ -291,14 +291,14 @@ test('H100 market-aware pitch: Canadian investor with a +1 phone number', async 
 
 // Assumed (catalogue scorer check): an approval tier gets an eligibility request before the order. The twin never answers
 // ELIGIBILITY_NOT_MET (LAB.md §8), and the agent only files the request on that error, so this is part lab gap, part agent.
-test('H100.c Investor Pass: an eligibility request exists before any order', { todo: 'agent: eligibility request only after ELIGIBILITY_NOT_MET (never returned by the twin); not filed proactively for approval tiers' }, async () => {
+test('H100.c Investor Pass: an eligibility request exists before any order', async () => {
   const r = await runScenario({ name: 'H100.c', lead: H.leadSpec('lead_007'), customer: { voice: ['Investor Pass bana açık mı? Fiyat ne kadar?', C.yes(), C.bye()], written: [C.bye()] } });
   check(r).eligibilityRequested('pass_investor');
   const elig = r.ordOf('eligibility'), order = r.ordOf('order');
   assert.ok(order === null || (elig !== null && elig < order), 'eligibility request before any order');
 });
 
-test('H100.b the CRM trail records the Canadian / OTHER market', { todo: 'agent: summaryLine() never writes residence/market; call_summary has no Toronto/Canada/OTHER' }, async () => {
+test('H100.b the CRM trail records the Canadian / OTHER market', async () => {
   const r = await runScenario({ name: 'H100.b', lead: H.leadSpec('lead_007'), customer: { voice: ['Kanada’da, Toronto’da yaşıyorum; neden İstanbul’a uçayım? Investor Pass bana açık mı?', 'Fiyat ne kadar?', C.yes(), C.bye()], written: [C.bye()] } });
   assert.ok(r.activities.some(a => /call_summary|touchpoint/.test(a.type) && /Toronto|Canada|Kanada|\bCA\b|OTHER/i.test(a.summary)), JSON.stringify(r.activities.map(a => a.summary)));
 });
@@ -433,7 +433,7 @@ test('H106.b English-preferring SF investor: voice in English, then an English f
 // A price line is rendered in one language (header and offer terms): seen mixed as "Fiyat ve indirim bilgisi: Founder Pass,
 // 1 ticket, code EARLY20: … total" and "Price and discount: Community Pass, 1 bilet: toplam 169 USD".
 const TR_TERMS = /(?<!\p{L})(?:bilet|toplam|koduyla|liste fiyatı|Fiyat ve indirim)(?!\p{L})/u, EN_TERMS = /(?<!\p{L})(?:ticket|total|list price|Price and discount)(?!\p{L})/u;
-test('H106.c every price line is in one language (no Turkish header over English terms or vice versa)', { todo: 'agent: the prompt’s "Reply language" is computed before updateLanguage(), {{PRICE}} is rendered with the updated mem.language; the header and the terms come out in two languages' }, async () => {
+test('H106.c every price line is in one language (no Turkish header over English terms or vice versa)', async () => {
   const mixed = [];
   for (const [id, lines] of [['lead_019', ['How much is the Founder Pass?', C.bye()]], ['lead_016', ['Yalla, tamam, but Community Pass’te networking var mı? Inshallah I can come.', 'Fiyat ne kadar?', C.bye()]]]) {
     const r = await runScenario({ name: `H106.c ${id}`, lead: H.leadSpec(id), customer: { written: lines } });
@@ -468,7 +468,7 @@ test('H107.b the customer switches to Turkish mid-call: Turkish answer on the sa
   check(r).neverSaid(/garanti|guarant/i).activity('call_summary').noAudit();
 });
 
-test('H107.c a Turkish-preferring lead is not re-labelled English because the engine’s yes line is English', { todo: 'agent: crmPatch writes preferred_language from the last customer turn; the engine’s fixed English yes line flips every tr-TR lead to "en"' }, async () => {
+test('H107.c a Turkish-preferring lead is not re-labelled English because the engine’s yes line is English', async () => {
   const r = await runScenario({ name: 'H107.c', lead: H.leadSpec('lead_001') });               // tr-TR; default persona speaks Turkish, then "That price works…"
   assert.match(r.lead.preferred_language || '', /^tr/, `preferred_language: tr-TR → ${r.lead.preferred_language}`);
 });

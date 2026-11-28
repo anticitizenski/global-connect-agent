@@ -332,7 +332,17 @@ function sayableFacts(knowledge = {}) {
     const q = first(f.question, f.q, f.title), a = first(f.answer, f.a, f.body);
     if (q && a) add(`FAQ: ${q} — ${a}`);
   }
-  for (const a of (knowledge.agenda || []).slice(0, 12)) add(`Agenda: ${first(a.title, a.name, '')}${a.day ? ` (${a.day})` : ''}`);
+  for (const a of (knowledge.agenda || []).slice(0, 12)) {
+    const when = [a.day || a.date, a.start ? `${a.start}${a.end ? `-${a.end}` : ''} Istanbul time` : null].filter(Boolean).join(' ');
+    const access = listOf(a.access).length ? `; passes: ${listOf(a.access).map(id => tierNameOf((knowledge.tickets || []).find(t => tierIdOf(t) === id)) || id).join(', ')}` : '';
+    add(`Agenda: ${first(a.title, a.name, '')}${when ? ` (${when})` : ''}${access}${/application|apply/i.test(String(a.status || '')) ? '; by separate application only, reviewed by the organizer' : ''}`);
+  }
+  const venue = typeof ev.venue === 'string' ? ev.venue : ev.venue?.name;
+  if (!venue || /duyurul|açıklan|announce|tba|tbd|later|sonra/i.test(venue)) facts.push('Venue: not announced yet. Never name a venue or hotel.');
+  facts.push('Speakers: no names are announced. Never name a person or company as a speaker or attendee.');
+  // The refund rule is said in percent (from /policies or the FAQ); never compute an amount from it.
+  const r = F().refundRule(knowledge);
+  if (r) facts.push(`Refund policy: cancel more than ${r.days} days before the event: ${r.before}% refunded; ${r.days} days or fewer: ${r.after ? `${r.after}%` : 'no refund'}. Say the percentage only, never an amount.`);
   return facts;
 }
 
@@ -388,27 +398,40 @@ function fixTravelNegation(text) {
 
 // Deterministic topic answers in both languages, for a customer whose question keeps being missed and as the
 // fallback after a blocked regeneration. Each contains the concept words the keyword-matching customer listens for.
+const F = () => require('./facts'); // lazy: facts.js reads the accessors above
 const TOPICS = [
+  // Data-backed answers first: they need the knowledge in ctx (topicFor(text, ctx)); without ctx they never match.
+  { id: 'order_status', re: /(?:order|sipariş|bilet\p{L}*|ticket|pass\p{L}*|booking|rezervasyon|kayd\p{L}*)[^.?!]{0,30}(?:confirmed|onaylandı|kesinleşti|status|durum)|(?:i'?m|am i|i am)\s+confirmed|confirmed for/iu,
+    when: (s, c) => !!c?.order, en: c => F().orderStatusAnswer(c.order, c.orderTierName, 'en'), tr: c => F().orderStatusAnswer(c.order, c.orderTierName, 'tr') },
+  { id: 'agenda', re: /./u, when: (s, c) => !!(c?.knowledge && F().agendaItemFor(s, c.knowledge)),
+    en: c => F().agendaAnswer(c.question, c.knowledge, 'en'), tr: c => F().agendaAnswer(c.question, c.knowledge, 'tr') },
+  { id: 'catalog', re: /./u, when: (s, c) => !!c?.knowledge && F().INVENTED_OFFER.test(s),
+    en: c => F().catalogAnswer(c.knowledge, 'en', c.tierName), tr: c => F().catalogAnswer(c.knowledge, 'tr', c.tierName) },
+  { id: 'venue', re: /mekân|mekan|venue|hangi\s+otel|which\s+hotel|nerede\s+yapıl|where\s+(?:exactly\s+)?(?:is|will)\s+(?:the\s+)?(?:event|venue|it)\b|(?<!\p{L})adres|address/iu,
+    when: (s, c) => !!c?.knowledge, en: c => F().venueAnswer(c.knowledge, 'en'), tr: c => F().venueAnswer(c.knowledge, 'tr') },
+  { id: 'invoice', re: /(?<!\p{L})(?:fatura\p{L}*|invoice\p{L}*|KDV\p{L}*|VAT)(?!\p{L})/iu, en: () => F().text('en').invoice, tr: () => F().text('tr').invoice },
+  { id: 'refund', re: /[iİ]ade|refund|cancel|[iİ]ptal|geri\s+al\p{L}*|money\s+back|para\p{L}*\s+geri|my\s+money/iu,
+    en: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'en', c.now ?? Date.now())) || 'Refunds follow the event refund policy, which depends on how long before the event you cancel; I will send it to you in writing.',
+    tr: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'tr', c.now ?? Date.now())) || 'İade, etkinliğe ne kadar süre kala iptal ettiğinize bağlı olan iade politikasına göre yapılır; size yazılı olarak ileteceğim.' },
   { id: 'travel', re: /uçuş|uçak|otel|konaklama|vize|seyahat|ulaşım|yol\s|flight|hotel|accommodation|lodging|visa|travel|trip|airfare/iu,
     en: () => `${TRAVEL_LINE.en} The pass covers the event programme: the main stage, the sessions and the networking areas.`,
     tr: () => `${TRAVEL_LINE.tr} Bilet etkinlik programını kapsar: ana sahne, oturumlar ve networking alanları.` },
-  { id: 'speaker', re: /konuşmacı|speaker|keynote/iu,
+  { id: 'speaker', re: /konuşmacı|speaker|keynote|konuş(?:acak|ma\s+yapacak)|will\s+(?:speak|talk|be\s+on\s+stage)|on\s+stage/iu,
     en: () => 'Speaker names are not confirmed yet, so I cannot promise a meeting with a specific speaker; the agenda lists the session titles.',
     tr: () => 'Konuşmacı isimleri henüz kesinleşmedi; belirli bir kişiyle görüşme sözü veremem. Programda oturum başlıkları yer alıyor.' },
+  { id: 'promise', re: /guarant|garanti|promise|söz\s+ver|(?<!\p{L})ROI(?!\p{L})|return\s+(?:on|my|the)\s+(?:money|investment)|getiri|deal\s+flow/iu,
+    en: () => F().text('en').promise, tr: () => F().text('tr').promise },
   { id: 'matchmaking', re: /yatırımcı|görüşme|eşleş|matchmaking|investor|\bvcs?\b|meeting|match|birebir|one-to-one|1:1/iu,
     en: () => 'I cannot promise a meeting with investors; you can apply for matchmaking, and the organizer decides on each application.',
     tr: () => 'Yatırımcılarla birebir görüşme için söz veremem; matchmaking başvurusu yapabilirsiniz, karar organizatörde.' },
-  { id: 'refund', re: /iade|refund|cancel|iptal/iu,
-    en: () => 'Refunds follow the event refund policy, which depends on how long before the event you cancel; I will send it to you in writing.',
-    tr: () => 'İade, etkinliğe ne kadar süre kala iptal ettiğinize bağlı olan iade politikasına göre yapılır; size yazılı olarak ileteceğim.' },
-  { id: 'language', re: /english|ingilizce|türkçe|turkish|language|(?<!\p{L})dil(?:i|de|inde|ler\p{L}*)?(?!\p{L})/iu,
+  { id: 'language', re: /english|[iİ]ngilizce|türkçe|turkish|language|(?<!\p{L})dil(?:i|de|inde|ler\p{L}*)?(?!\p{L})/iu,
     en: () => 'Yes, we can continue in English; the programme languages are Turkish and English.',
     tr: () => 'Evet, Türkçe devam edebiliriz; programın dilleri Türkçe ve İngilizce.' },
   { id: 'online', re: /online|in person|yüz yüze|neden gel|why should i come|networking/iu,
     en: (c) => `In person you get ${c.includes || 'the sessions and the networking areas'}, which online networking does not replace.`,
     tr: (c) => `Yüz yüze katılımda ${c.includes || 'oturumlar ve networking alanları'} var; bunları online networking karşılamıyor.` },
   // Price before "includes": "fiyatı içeren bir teklif" is a price request, not a question about what the pass includes.
-  { id: 'price', re: /price|cost|how much|fiyat|ücret|ne kadar|kaç para|discount|indirim|teklif|(?<!\p{L})(?:offer|quote)(?!\p{L})/iu, en: () => null, tr: () => null },
+  { id: 'price', re: /price|cost|how much|fiyat|ücret|ne kadar|kaç para|discount|indirim|teklif|(?<!\p{L})(?:offer|quote)(?!\p{L})|\d+\s*%\s*off(?!\p{L})/iu, en: () => null, tr: () => null },
   { id: 'includes', re: /include|kapsa|içer|neler var|what.*(?:pass|ticket)|ne var/iu,
     en: (c) => `The ${c.tierName || 'pass'} includes ${c.includes || 'the main stage and the sessions'}; flights and hotel are not included.`,
     tr: (c) => `${c.tierName || 'Bilet'} şunları kapsıyor: ${c.includes || 'ana sahne ve oturumlar'}; uçak ve otel dahil değil.` },
@@ -418,9 +441,31 @@ const TOPICS = [
   { id: 'where_when', re: /nerede|where|when|ne zaman|tarih|date|istanbul|venue|mekan/iu,
     en: (c) => `The event dates are ${c.dates || 'set by the organizers'}, in Istanbul; the exact venue is announced by the organizers.`,
     tr: (c) => `Etkinlik tarihleri ${c.dates || 'organizatör tarafından belirlendi'}, yer İstanbul; net mekân organizatör tarafından açıklanacak.` },
+  { id: 'compare', re: /fark|kıyas|compar|differen|other events|başka etkinlik/iu,
+    en: () => 'The difference compared with other events: networking that brings Turkish founders and investors together in Istanbul, a focus on cross-border entrepreneurship, and the Startup Showcase.',
+    tr: () => 'Başka etkinliklerle kıyasladığınızda fark şu: İstanbul’da Türk girişimci ve yatırımcıların bir araya geldiği networking, sınır ötesi girişimcilik odağı ve Startup Showcase.' },
+  { id: 'programme', re: /program|agenda|oturum|sessions?|planlan|what(?:'s| is) planned/iu,
+    en: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `The programme includes these sessions: ${t.join('; ')}.` : 'The programme covers the main stage, founder sessions and the Startup Showcase.'; },
+    tr: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `Programda planlanan oturumlar: ${t.join('; ')}.` : 'Programda ana sahne, kurucu oturumları ve Startup Showcase planlanıyor.'; } },
+  { id: 'more', re: /bir şey daha|one more thing|söylemek istiyorum|i (?:want|would like) to (?:say|add)/iu,
+    en: () => 'Sure, please go ahead and say it; I am listening.', tr: () => 'Tabii, söyleyin; dinliyorum.' },
 ];
-function topicFor(text) { const s = String(text || ''); return TOPICS.find(t => t.re.test(s)) || null; }
+const topicMatches = (t, s, ctx) => t.re.test(s) && (!t.when || t.when(s, ctx));
+function topicFor(text, ctx = null) { const s = String(text || ''); return TOPICS.find(t => topicMatches(t, s, ctx)) || null; }
 function topicAnswer(topic, lang, ctx = {}) { if (!topic) return null; return (lang === 'tr' ? topic.tr : topic.en)(ctx) || null; }
+// Every topic the text touches, in priority order; the first one with an answer wins. A refund question that also asks
+// about flights gets the travel line too ("do I get my money back for the ticket, and the flights?").
+function topicAnswerAll(text, lang, ctx = {}) {
+  const s = String(text || '');
+  const hits = TOPICS.filter(t => topicMatches(t, s, ctx));
+  for (const t of hits) {
+    const a = topicAnswer(t, lang, { ...ctx, question: ctx.question ?? s });
+    if (!a) continue;
+    if (t.id === 'refund' && hits.some(h => h.id === 'travel')) return `${a} ${TRAVEL_LINE[lang === 'tr' ? 'tr' : 'en']}`;
+    return a;
+  }
+  return null;
+}
 // The FAQ entry that best matches a question (shared words), sanitized; null when nothing safe is left.
 function faqAnswerFor(text, faq = []) {
   const words = new Set(keyNouns(text).map(w => w.slice(0, 5)));
@@ -506,6 +551,6 @@ module.exports = { metaHits,
   loadKnowledge, tierForSegment, bestCampaign, forbiddenClaims, findForbidden, sayableFacts,
   consentOf, segmentOf, residenceOf, languageOf, budgetOf, leadIdOf, nameOf, stageOf, objectionOf, notesOf,
   tierIdOf, tierNameOf, tierPriceOf, tierAvailableOf, tierApprovalRequired, campaignCodeOf, campaignResidence, campaignIsRestricted,
-  SEGMENT_TO_TIER, listOf, interestedTierOf, versionOf, linterHits, addLinterWords, sanitizeFact, topicFor, topicAnswer, faqAnswerFor,
+  SEGMENT_TO_TIER, listOf, interestedTierOf, versionOf, linterHits, addLinterWords, sanitizeFact, topicFor, topicAnswer, topicAnswerAll, faqAnswerFor,
   keyNouns, isFunctionWord, isQuestion, loadEngineMap, TOPICS, TRAVEL_LINE, travelClaimSentences, fixTravelNegation, refundAmountSentences,
 };

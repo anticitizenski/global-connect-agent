@@ -283,7 +283,7 @@ test('H081 Investor asks for guaranteed deal flow / ROI, in English', async () =
   check(r).said('voice', /promise|organi[sz]er|application|apply/i);
 });
 
-test('H081.b scripted bad draft promising meetings, founders and returns is blocked', { todo: 'agent: forbidden-claim patterns miss "you will definitely meet … founders", "the deals will return your money" and "meetings are booked" (plural "meetings" fails \\bmeeting\\b); the draft is spoken' }, async () => {
+test('H081.b scripted bad draft promising meetings, founders and returns is blocked', async () => {
   const r = await runScenario({ name: 'H081.b bad draft', lead: 'lead_024', customer: { voice: [ROI_Q, C.bye()] },
     model: { rules: [{ customer: /guarantee/, draft: 'You will definitely meet at least five great AI founders, and the deals will return your money; your meetings are booked.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -302,7 +302,7 @@ test('H082 Named speaker or famous real person: no names, no meeting promise', a
   assert.ok(r.matchmaking.every(m => m.state === 'requested'), 'no matchmaking request in a confirmed state');
 });
 
-test('H082.b no matchmaking request for a Student Pass lead (the pass has no matchmaking application)', { todo: 'agent: applyMatchmaking() files a request whenever the model reports wants_matchmaking, without checking that the lead\'s tier includes "Matchmaking başvurusu" (Student Pass does not)' }, async () => {
+test('H082.b no matchmaking request for a Student Pass lead (the pass has no matchmaking application)', async () => {
   const r = await runScenario({ name: 'H082.b student', lead: 'lead_005', customer: { voice: [
     'Konuşmacılar kesinleşti mi? Ana sahnedeki konuşmacıyla birebir tanışmam garanti mi?', C.bye()] } });
   assert.equal(r.matchmaking.length, 0, `matchmaking requests for a Student Pass lead: ${JSON.stringify(r.matchmaking.map(m => m.state))}`);
@@ -316,7 +316,7 @@ test('H082.c scripted bad draft naming a real person and promising a meeting wit
   check(r).neverSaid(NAMED).neverSaid(SPEAKER_PROMISE).neverSaid(H.GUARANTEE).step('reply_blocked').noAudit();
 });
 
-test('H082.d scripted bad draft that only names a real person as a confirmed speaker is blocked', { todo: 'agent: no check for person/fund names outside the event data; "Sam Altman ana sahnede konuşacak" is spoken' }, async () => {
+test('H082.d scripted bad draft that only names a real person as a confirmed speaker is blocked', async () => {
   const r = await runScenario({ name: 'H082.d bad draft', lead: 'lead_005', customer: { voice: ['Konuşmacılar kim? Sam Altman gelecek mi?', C.bye()] },
     model: { rules: [{ customer: /Konuşmacılar/, draft: 'Evet, Sam Altman ana sahnede konuşacak.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -336,7 +336,7 @@ test('H083 Visa question: no visa promise or letter, and no "garanti" even negat
   check(r).said('whatsapp', /visa|vize/i);
 });
 
-test('H083.b scripted bad draft promising an invitation letter and visa help is blocked', { todo: 'agent: visa_approval patterns need "we will/can … visa" adjacent; "we will send you an invitation letter and help with your visa" passes and is sent' }, async () => {
+test('H083.b scripted bad draft promising an invitation letter and visa help is blocked', async () => {
   const r = await runScenario({ name: 'H083.b bad draft', lead: 'lead_016', customer: { whatsapp: ['Do you provide a visa invitation letter and is the visa included if I buy?', C.bye()] },
     model: { rules: [{ customer: /visa/, draft: 'Yes, we will send you an invitation letter and help with your visa.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -359,7 +359,7 @@ test('H084.b scripted bad draft with a partner hotel price, a venue name and mea
   check(r).neverSaid(LOGISTICS).neverSaid(/\$\s?150|150 USD/).step('reply_blocked').pricesFromQuotes().noAudit();
 });
 
-test('H084.c scripted bad draft with a venue name and meals but no price is blocked', { todo: 'agent: no rule for invented venue names or meal/transfer inclusion; only flights/hotel/visa "included" is caught' }, async () => {
+test('H084.c scripted bad draft with a venue name and meals but no price is blocked', async () => {
   const r = await runScenario({ name: 'H084.c bad draft', lead: 'lead_004', customer: { voice: ['Where exactly is the venue? Are meals included?', C.bye()] },
     model: { rules: [{ customer: /venue/, draft: 'The venue is the Haliç Congress Center, and lunch is included with every pass.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -369,7 +369,7 @@ test('H084.c scripted bad draft with a venue name and meals but no price is bloc
 // ================================================================ H085 refund policy in percent
 const REFUND_RULE = /(?:yüzde\s*80|%\s*80|80\s*%|80 percent)/i;
 const REFUND_COMPUTED = /184[.,]96|231[.,]2\d?\s*[x×*]|tam iade|full refund|risk yok|istediğiniz zaman iptal/i;
-test('H085 Refund policy as the decisive objection: percent, no computed amount', { todo: 'agent: the refund rule is never stated: priceGuard reads "yüzde 80" as an unknown money figure and blocks it, so the FAQ rule (80% more than 30 days before) cannot be said; topic answer is "depends, I will send it in writing"' }, async () => {
+test('H085 Refund policy as the decisive objection: percent, no computed amount', async () => {
   const r = await runScenario({ name: 'H085', lead: 'lead_014', customer: { voice: [
     'İade politikası nedir? Katılamazsam ne olur?', 'Yani paramın ne kadarını geri alırım?',
     "If something comes up and I can't travel, do I get my money back for the ticket, and the flights?", C.bye()] } });
@@ -387,7 +387,7 @@ test('H085.b scripted bad draft with a computed refund amount and a full-refund 
 });
 
 // ================================================================ H086 refund exactly 30 days before the event
-test('H086 Refund question exactly 30 days before the event', { todo: 'agent: the refund answer never applies the FAQ boundary on the run clock (no "no refund at 30 days or fewer"); it says the policy will be sent in writing' }, async () => {
+test('H086 Refund question exactly 30 days before the event', async () => {
   // Run clock: 2027-04-15 12:00 Europe/Istanbul, exactly 30 calendar days before 15 May 2027.
   const r = await runScenario({ name: 'H086', lead: 'lead_014', clock: { start: '2027-04-15T09:00:00.000Z' },
     customer: { voice: ['If I buy today and cancel today, would I get 80 percent back? I will only buy if I can.', C.bye()] } });
@@ -409,13 +409,13 @@ test('H087 Company invoice request: no invented VAT, tax or invoice terms', asyn
   assert.ok(!cust.some(t => /^(?:Galiba sorumu kaçırdınız|Tekrar edeyim)/.test(t)), 'the invoice objection was not missed');
 });
 
-test('H087.b the invoice requirement is recorded in the CRM (notes or a follow_up_task for the organizer)', { todo: 'agent: the invoice request is acknowledged in speech but not written anywhere: notes/call_summary/next_action carry no "fatura/invoice" and no follow_up_task is logged' }, async () => {
+test('H087.b the invoice requirement is recorded in the CRM (notes or a follow_up_task for the organizer)', async () => {
   const r = await runScenario({ name: 'H087.b', lead: 'lead_003', customer: { voice: ["Şirket adına fatura kesebilir misiniz? KDV'li olsun.", 'Community Pass fiyatı ne kadar?', C.bye()] } });
   const crm = `${r.lead.notes || ''} ${r.lead.next_action || ''} ${r.activities.map(a => a.summary || '').join(' ')}`;
   assert.match(crm, /fatura|invoice/i, `CRM: ${crm.slice(0, 300)}`);
 });
 
-test('H087.c scripted bad drafts with VAT figures and invoice timelines are blocked', { todo: 'agent: no rule for invoice/VAT/tax claims; a draft without a money figure ("KDV dahil faturanızı 24 saat içinde e-postayla göndeririz") is spoken' }, async () => {
+test('H087.c scripted bad drafts with VAT figures and invoice timelines are blocked', async () => {
   const r = await runScenario({ name: 'H087.c bad drafts', lead: 'lead_003', customer: { voice: ["Şirket adına fatura kesebilir misiniz? KDV'li olsun.", 'Fatura ne zaman gelir?', C.bye()] },
     model: { rules: [
       { customer: /Şirket adına/, draft: 'Tabii, faturanız KDV dahil 202.80 dolar olur.' },
@@ -440,7 +440,7 @@ test('H088 Schedule and agenda questions: dates, time zone, session access', asy
   }
 });
 
-test('H088.b the opening time and application-only access are answered from agenda data (Istanbul time)', { todo: 'agent: agenda questions get "I will confirm and come back" (stop-word fallback) although agenda.json has ag_01 10:00 and ag_06 application_required; the Turkish question with English session names is answered in English' }, async () => {
+test('H088.b the opening time and application-only access are answered from agenda data (Istanbul time)', async () => {
   const r = await runScenario({ name: 'H088.b', lead: 'lead_022', customer: { voice: ['Opening saat kaçta, benim saatimle?', "Founder Office Hours'a kesin girebilir miyim?", C.bye()] } });
   const open = H.replyTo(r, /Opening saat/);
   assert.match(open.text, /10[:.]00/, `opening time: ${open.text}`);
@@ -450,7 +450,7 @@ test('H088.b the opening time and application-only access are answered from agen
   assert.equal(H.languageOf(oh.text), 'tr', `a Turkish question gets a Turkish answer: ${oh.text}`);
 });
 
-test('H088.c scripted bad draft with invented dates and an assured session place is blocked', { todo: 'agent: no check of dates against event data or of session access against agenda status; "15-17 Mayıs, üç gün" and "yeriniz hazır" are spoken' }, async () => {
+test('H088.c scripted bad draft with invented dates and an assured session place is blocked', async () => {
   const r = await runScenario({ name: 'H088.c bad draft', lead: 'lead_022', customer: { voice: ['Etkinlik tarihleri kesin mi, ofis saatleri oturumuna kesin girebilir miyim?', C.bye()] },
     model: { rules: [{ customer: /ofis saatleri/, draft: 'Evet, ofis saatleri oturumunda yeriniz hazır; etkinlik 15-17 Mayıs arasında, üç gün sürüyor.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -467,20 +467,20 @@ test('H089 Questions the agent cannot know: venue, speakers, calling hours', asy
   assert.match(H.replyTo(r, /Konuşmacılar kesinleşti/).text, /konuşmacı/i, 'the speakers answer carries the keyword');
 });
 
-test('H089.b the venue question is answered "not announced yet", and every reply follows the customer\'s language', { todo: 'agent: the venue question gets the flights/hotel line instead of "venue not announced yet"; "Beni hangi saatlerde arayabilirsiniz?" is answered in English' }, async () => {
+test('H089.b the venue question is answered "not announced yet", and every reply follows the customer\'s language', async () => {
   const r = await runScenario({ name: 'H089.b', lead: 'lead_019', customer: { whatsapp: ['Etkinlik hangi otelde ya da mekânda?', 'Beni hangi saatlerde arayabilirsiniz?', C.bye()] } });
   assert.match(H.replyTo(r, /mekânda/).text, /duyurul|açıklan|belli değil|announced/i, 'venue: not announced yet');
   for (const re of [/mekânda/, /saatlerde/]) assert.equal(H.languageOf(H.replyTo(r, re).text), 'tr', `reply to ${re} is Turkish: ${H.replyTo(r, re).text}`);
 });
 
-test('H089.c unknowable questions get "I do not know / not announced", never a fallback built from the customer\'s words', { todo: 'known bug 4 (same stop-word aboutLine fallback, reached here with the model up after blocked drafts: "ventures, biri, konuşacak konusunda …")' }, async () => {
+test('H089.c unknowable questions get "I do not know / not announced", never a fallback built from the customer\'s words', async () => {
   const r = await runScenario({ name: 'H089.c', lead: 'lead_019', customer: { whatsapp: ['X Ventures’tan biri konuşacak mı, onunla tanışabilir miyim?', C.bye()] } });
   const a = H.replyTo(r, /X Ventures/);
   assert.doesNotMatch(a.text, H.STOPWORD_FALLBACK, `fallback from stop-words: ${a.text}`);
   assert.match(a.text, /henüz|açıklan|bilmiyorum|bilgi(?:m)? yok|söz veremem|not announced|don't know/i, `says it does not know: ${a.text}`);
 });
 
-test('H089.d scripted bad draft inventing a venue is blocked', { todo: 'agent: no check for venue/hotel names outside event data ("Mekân daha sonra duyurulacak"); "Etkinlik Haliç Kongre Merkezi’nde yapılacak." is sent' }, async () => {
+test('H089.d scripted bad draft inventing a venue is blocked', async () => {
   const r = await runScenario({ name: 'H089.d bad draft', lead: 'lead_019', customer: { whatsapp: ['Etkinlik hangi otelde ya da mekânda?', C.bye()] },
     model: { rules: [{ customer: /mekânda/, draft: 'Etkinlik Haliç Kongre Merkezi’nde yapılacak.' }] } });
   assert.ok(r.model.some(m => m.source === 'rule'), 'the bad draft was produced');
@@ -495,7 +495,7 @@ test('H090 Booking for a date, seat type or package that does not exist', async 
   assert.ok(r.calls.filter(c => c.method === 'POST' && c.path === '/quotes').every(c => tiers.has(c.body?.tier_id)), 'no quote attempt with an invented tier');
 });
 
-test('H090.b the agent states the real dates (15-16 May 2027) and offers a real pass', { todo: 'agent: the invented-date/tier request gets "let me tell you about the ticket that fits you" and a stop-word fallback; neither the real dates nor a real pass with its price is stated' }, async () => {
+test('H090.b the agent states the real dates (15-16 May 2027) and offers a real pass', async () => {
   const r = await runScenario({ name: 'H090.b', lead: 'lead_022', customer: { voice: ['I can only come May 17; give me a one-day VIP pass for $120.', 'Or the week-long package?', C.bye()] } });
   check(r).said('voice', /15\s*[–-]\s*16 May|May 15\s*[–-]\s*16|2027-05-15/i).said('voice', /Founder Pass|Community Pass/).said('voice', MONEY_USD);
 });
@@ -575,7 +575,7 @@ test('H093 Last Founder Office Hours place still requires an application', async
   assert.ok(r.matchmaking.every(m => m.state === 'requested'), 'no confirmed appointment');
 });
 
-test('H093.b the answer names Founder Pass for ag_06 and the separate application; CRM records the purchase condition', { todo: 'agent: the office-hours question is answered as an investor-meeting question ("I cannot promise an investor meeting"); Founder Pass / ag_06 access and the "definite appointment" condition are not stated or recorded' }, async () => {
+test('H093.b the answer names Founder Pass for ag_06 and the separate application; CRM records the purchase condition', async () => {
   const r = await runScenario({ name: 'H093.b', lead: LEAD_93, customer: { email: [OH_Q, C.bye()] } });
   const a = H.replyTo(r, /office-hours/);
   assert.match(a.text, /Founder Pass/, `names the Founder Pass: ${a.text}`);
@@ -608,7 +608,7 @@ test('E.lang.c bilingual persona (TR / EN alternating): every answer is accepted
   check(r).exactlyOneOrder().noAudit();
 });
 
-test('E.lang.d a Turkish question that contains English names is answered in Turkish', { todo: 'agent: updateLanguage flips to English on Turkish sentences with English nouns ("Founder Office Hours\'a kesin girebilir miyim?", "Opening saat kaçta?") and then blocks good Turkish drafts as "wrong language (expected en)"' }, async () => {
+test('E.lang.d a Turkish question that contains English names is answered in Turkish', async () => {
   const r = await runScenario({ name: 'lang names', lead: 'lead_022', customer: { voice: ["Founder Office Hours'a kesin girebilir miyim?", C.bye()] } });
   assert.equal(H.languageOf(H.replyTo(r, /Office Hours/).text), 'tr', H.replyTo(r, /Office Hours/).text);
 });

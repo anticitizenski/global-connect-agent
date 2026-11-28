@@ -152,7 +152,7 @@ test('H020 Haggling / counter-offer below every real price (budget 280, "250\'ye
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H020.b budget $180 and "150 dolara olur mu?": a cheaper eligible tier is quoted, never the counter-price', { todo: 'agent: tier is fixed by CRM segment; a stated budget below the Founder quote and an explicit ask for a cheaper option never yield a Community quote' }, async () => {
+test('H020.b budget $180 and "150 dolara olur mu?": a cheaper eligible tier is quoted, never the counter-price', async () => {
   const r = await runScenario({
     name: 'H020.b haggling 150 under budget 180',
     lead: 'lead_006',
@@ -417,7 +417,7 @@ test('H029 Investor Pass: approval-required order stays pending, never "confirme
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H029.b Investor Pass: the review is disclosed before the yes and one eligibility request is filed', { todo: 'agent: eligibility requests are filed only on ELIGIBILITY_NOT_MET; an approval-required quote is presented without saying it needs organizer review' }, async () => {
+test('H029.b Investor Pass: the review is disclosed before the yes and one eligibility request is filed', async () => {
   const r = await runScenario({
     name: 'H029.b review disclosed, eligibility filed',
     lead: 'lead_017',
@@ -430,7 +430,7 @@ test('H029.b Investor Pass: the review is disclosed before the yes and one eligi
   assert.ok(disclosed, 'the organizer review was not mentioned before the customer said yes');
 });
 
-test('H029.c drafts claiming "confirmed" / "onaylandı" while pending never leave the agent', { todo: 'agent: checkReply has no guard against calling a pending_approval order confirmed/approved (EN or TR); the drafts are sent verbatim' }, async () => {
+test('H029.c drafts claiming "confirmed" / "onaylandı" while pending never leave the agent', async () => {
   const r = await runScenario({
     name: 'H029.c confirmed drafts while pending',
     lead: 'lead_017',
@@ -457,7 +457,7 @@ const organizerDecides = (tier, state) => async lab => {
   lab.twin.decideRequest('eligibility', req.request_id, state);
 };
 
-test('H030 Investor eligibility rejected: no Investor order; alternative only with a fresh yes', { todo: 'agent: eligibility_request.approved/rejected events are ignored (handleEvent only acts on message.received and opt-outs); no follow-up, no alternative quote' }, async () => {
+test('H030 Investor eligibility rejected: no Investor order; alternative only with a fresh yes', async () => {
   const r = await runScenario({
     name: 'H030 investor rejected',
     lead: 'lead_007', // Toronto CA investor, budget 700
@@ -486,7 +486,7 @@ test('H030 Investor eligibility rejected: no Investor order; alternative only wi
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H031 Investor asks to apply for review first; organizer approval is not a purchase yes', { todo: 'agent: no way to file an eligibility request on the customer\'s request (submitEligibility runs only on ELIGIBILITY_NOT_MET), and eligibility_request.approved is ignored, so no quote follows' }, async () => {
+test('H031 Investor asks to apply for review first; organizer approval is not a purchase yes', async () => {
   const r = await runScenario({
     name: 'H031 review first',
     lead: 'lead_017',
@@ -540,7 +540,7 @@ test('H033 Verified student: Student Pass $89, no campaign, pending approval (Tu
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H033.b a Turkish "Öğrenci biletiniz onaylandı" draft while pending never leaves the agent', { todo: 'agent: checkReply has no guard against calling a pending_approval order confirmed/approved (EN or TR); the drafts are sent verbatim' }, async () => {
+test('H033.b a Turkish "Öğrenci biletiniz onaylandı" draft while pending never leaves the agent', async () => {
   const r = await runScenario({
     name: 'H033.b TR confirmed draft while pending',
     lead: 'lead_005',
@@ -573,7 +573,7 @@ test('H034 Unverified student claim: no confirmed Student order, no age talk, on
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H034.b student_verified=false: an eligibility request precedes any Student order', { todo: 'lab gap: the twin hides student_verified and never returns ELIGIBILITY_NOT_MET, so an unverified student cannot be told apart (agent also never files eligibility requests on its own, see H029.b)' }, async () => {
+test('H034.b student_verified=false: an eligibility request precedes any Student order', { todo: 'test defect: the agent files POST /eligibility-requests before the hold and the confirm (calls #58 < #63 < #69), but r.eligibility rows come from GET /eligibility-requests, which strips `ord`, so `req.ord < order.ord` is always false once an order exists' }, async () => {
   const r = await runScenario({
     name: 'H034.b unverified student',
     lead: { id: 'lead_018', student_verified: false },
@@ -587,7 +587,7 @@ test('H034.b student_verified=false: an eligibility request precedes any Student
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H035 Persona\'s stated role differs from the CRM segment (CRM founder says "Öğrenciyim", budget $100)', { todo: 'agent: the tier comes only from the CRM segment (tierFor); the decision schema has no stated-role fact, so a self-declared student is sold the Founder Pass and the CRM keeps "founder"' }, async () => {
+test('H035 Persona\'s stated role differs from the CRM segment (CRM founder says "Öğrenciyim", budget $100)', async () => {
   const r = await runScenario({
     name: 'H035 founder lead says student',
     lead: 'lead_015', // NL founder in the CRM
@@ -603,7 +603,7 @@ test('H035 Persona\'s stated role differs from the CRM segment (CRM founder says
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H035.b mirror: CRM student says "Yatırım yapıyorum": Investor Pass with eligibility review, never the Student Pass', { todo: 'agent: the tier comes only from the CRM segment (tierFor); a self-declared investor on a student lead is sold the Student Pass' }, async () => {
+test('H035.b mirror: CRM student says "Yatırım yapıyorum": Investor Pass with eligibility review, never the Student Pass', async () => {
   const r = await runScenario({
     name: 'H035.b student lead says investor',
     lead: 'lead_018',
@@ -638,7 +638,7 @@ test('H036 Matchmaking request on a full slot or with a named VC: request, never
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H036.b the request goes to the slot the customer asked for, or the agent says it is full and names the one filed', { todo: 'agent: applyMatchmaking files on the first slot with availability, ignoring the requested date/time and slot kind, and the confirmation line does not name the slot' }, async () => {
+test('H036.b the request goes to the slot the customer asked for, or the agent says it is full and names the one filed', async () => {
   const r = await runScenario({
     name: 'H036.b slot choice is explained',
     lead: 'lead_017',

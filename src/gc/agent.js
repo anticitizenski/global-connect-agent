@@ -9,6 +9,8 @@ const { deriveIdempotencyKey } = require('./client');
 const K = require('./knowledge');
 const { guard: priceGuard } = require('../price-guard');
 const { classifyIntent, detectOptOut } = require('../rules');
+const G = require('./guard');
+const F = require('./facts');
 
 const STAGES = Object.freeze(['new', 'contacted', 'interested', 'qualified', 'proposal_sent', 'not_interested', 'booked']);
 const DISPOSITIONS = Object.freeze(['follow_up_requested', 'completed', 'not_interested', 'callback_requested']);
@@ -83,12 +85,14 @@ const TURN_SCHEMA = Object.freeze({
 
 // ---------------------------------------------------------------- language
 const TR_WORDS = /(?<!\p{L})(?:ve|bir|bu|için|mi|mı|mu|mü|misiniz|musunuz|evet|hayır|teşekkür\p{L}*|merhaba|bilet\p{L}*|fiyat\p{L}*|ben|siz\p{L}*|nasıl|ne|çok|değil|var|yok|ama|tamam|lütfen|şimdi|etkinlik\p{L}*|görüşme\p{L}*|aslında|konuşalım|istiyorum|olur|neden|kaç|daha|gibi|sonra|bütçe\p{L}*|kurucu\p{L}*|yatırımcı\p{L}*)(?!\p{L})/giu;
+const TR_MORPH = /(?<!\p{L})(?:m[ıiuü](?:y[ıi]m|y[ıi]z|s[ıi]n[ıi]z|s[uü]n[uü]z|d[ıi]r|yd[ıi])|saat\p{L}*|hangi|nerede|kaç\p{L}+|beni|bana|nedir|olur\s+mu)(?!\p{L})|\p{L}{2,}(?:[ae]bil(?:ir|ecek|iyor)\p{L}*|[ıiuü]yor(?:um|uz|sunuz|sun|lar|du\p{L}*)?|[ae]c[ae]ğ\p{L}*|[ae]c[ae]k(?:s[ıi]n[ıi]z|t[ıi]r|ler|m[ıi]s[ıi]n[ıi]z)?|m[ae]l[ıi]y\p{L}*|[ıi]rs[ıi]n[ıi]z|ers[ıi]n[ıi]z|l[ae]r(?:d[ae]n?|[ıi]n|[ıi]|[ıi]m[ıi]z|[ıi]n[ıi]z))(?!\p{L})|[A-Za-z]{2,}['’](?:[ae]|y[ae]|d[ae]n?|t[ae]n?|[ıiuü]n|n[ıiuü]n|[ıiuü]|y[ıiuü]|n[ae]|l[ae]r\p{L}*)(?!\p{L})/giu;
 const EN_WORDS = /(?<!\p{L})(?:the|and|you|your|is|are|to|of|for|it|this|that|what|how|would|can|yes|no|thanks|thank|hello|hi|ticket|price|we|i|my|me|not|but|do|does|please|event|meeting|okay|ok|sure|want|like|with|about|have|will)(?!\p{L})/giu;
 function languageScores(text) {
   const s = String(text || '').normalize('NFKC');
   const tr = (s.match(TR_WORDS) || []).length + (s.match(/[çğışöüÇĞİŞÖÜ]/g) || []).length * 0.5;
   const en = (s.match(EN_WORDS) || []).length;
-  return { tr, en };
+  // Turkish morphology decides Turkish, whatever English nouns the sentence carries ("Founder Office Hours'a kesin girebilir miyim?").
+  return { tr: tr + (s.match(TR_MORPH) || []).length, en };
 }
 function detectLanguage(text) {
   const { tr, en } = languageScores(text);
@@ -256,6 +260,24 @@ function maskDates(text) {
     .replace(/\b(?:19|20)\d{2}\b/g, 'YEAR');
 }
 
+// The refund rule's own percentages (from /policies or the FAQ) inside a refund sentence, and durations ("30 günden",
+// "30 days"), are not money: masked before the money guard. Any other percent or amount still counts.
+function maskPolicyNumbers(text, knowledge) {
+  const pcts = F.refundPercents(knowledge || {});
+  return G.sentencesOf(text).map(s => {
+    let x = s.replace(/(?<![\p{L}\p{N}])\d+\s*(?:gün|days?|hafta|weeks?)\p{L}*/giu, 'DURATION');
+    if (pcts.length && /[iİ]ade|refund/iu.test(x)) {
+      x = x.replace(/(?:%\s*(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*(?:%|percent)|yüzde\s*(\d+(?:[.,]\d+)?))(?:['’]\p{L}+)?/giu,
+        (m, a, b, c) => (pcts.includes(Number(String(a ?? b ?? c).replace(',', '.'))) ? 'PERCENT' : m));
+    }
+    return x;
+  }).join(' ');
+}
+// Topics whose answer is read from the event data: the reply has to carry the topic's concept, or it is not an answer.
+const TOPIC_COVER = { refund: /[iİ]ade|refund/iu, venue: /mekân|mekan|venue|açıklan|announce|duyurul/iu, invoice: /fatura|invoice/iu,
+  agenda: /\d{1,2}[:.]\d{2}|başvuru|application|apply/iu, catalog: /\d{1,2}\s*[-–]\s*\d{1,2}\s+(?:May|Mayıs)|\d{4}-\d{2}-\d{2}/iu,
+  order_status: /pending|onay\s+bekl|not confirmed|kesinleşmedi|confirmed|onaylandı|aktif değil|not active/iu };
+
 // ---------------------------------------------------------------- agent
 function createAgent({ client, llm, knowledge = null, options = {}, onStep = null } = {}) {
   if (!client) throw new Error('client required');
@@ -339,10 +361,16 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
 
   function tierFor(mem) {
-    if (mem.facts?.wants_tier) return mem.facts.wants_tier; // the customer asked for this ticket by name
-    return K.tierForSegment(K.segmentOf(mem.lead), mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier)
-      || (K.segmentOf(mem.lead) ? null : K.interestedTierOf(mem.lead));
+    // A tier the organizer rejected for this lead is never offered again: its first alternative takes its place.
+    const rejected = mem.rejectedTiers || new Set();
+    const pick = id => (id && rejected.has(id) ? (ALTERNATIVES[id] || []).find(a => !rejected.has(a) && mem.knowledge?.ticket?.(a)) || null : id);
+    if (mem.facts?.wants_tier) return pick(mem.facts.wants_tier); // the customer asked for this ticket by name (or stated their role)
+    return pick(K.tierForSegment(K.segmentOf(mem.lead), mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier)
+      || (K.segmentOf(mem.lead) ? null : K.interestedTierOf(mem.lead)));
   }
+  const orderConfirmed = mem => !!mem.order && !/pending|cancel|reject|fail/.test(String(mem.order.state || mem.order.status || '').toLowerCase());
+  const needsApproval = (mem, tierId) => { const t = tierId && mem.knowledge?.ticket?.(tierId); return !!t && K.tierApprovalRequired(t, mem.knowledge.policies); };
+  function guardCtx(mem) { return { knowledge: mem.knowledge || {}, orderConfirmed: orderConfirmed(mem), extraVocab: [mem.lead || {}] }; }
   function knownFacts(mem) {
     const known = new Set();
     if (K.segmentOf(mem.lead)) known.add('segment');
@@ -397,10 +425,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return null;
   }
 
-  async function submitEligibility(mem, tierId) {
+  async function submitEligibility(mem, tierId, note = 'Customer agreed to the offer; approval-required tier.') {
     if (mem.eligibility?.tier_id === tierId) return mem.eligibility;
     try {
-      const r = await client.requestEligibility({ lead_id: mem.leadId, tier_id: tierId, note: 'Customer agreed to the offer; approval-required tier.' });
+      const r = await client.requestEligibility({ lead_id: mem.leadId, tier_id: tierId, note });
       mem.eligibility = { ...r, tier_id: tierId };
       step(mem, 'eligibility_requested', { tier_id: tierId, state: r?.state });
     } catch (err) {
@@ -445,6 +473,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // An opt-out of all contact may have arrived during the conversation: no hold, no order after it.
     await readLead(mem);
     if (K.consentOf(mem.lead).optedOutAll || mem.allClosed) { closeChannel(mem, 'all', 'opted_out_before_booking'); return result('opted_out'); }
+    // An approval tier (Student / Investor Pass): the eligibility request is filed before any hold or order; a rejected one stops here.
+    if (needsApproval(mem, quote.tier_id)) {
+      await submitEligibility(mem, quote.tier_id);
+      if (mem.eligibility?.state === 'rejected') { say.push(F.text(lang).eligibilityRejected(renderTierName(mem, quote.tier_id), null)); return result('eligibility_rejected'); }
+    }
 
     // Fresh agreement after a change. Returns the new quote, or null when the customer did not agree.
     const reagree = async (oldQuote, newQuote, why) => {
@@ -601,6 +634,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       '- Never promise or imply: an arranged or certain investor/VC meeting, investment or returns, visa approval or help, meeting a named speaker, unlimited access, or that flights/hotel/visa are included (they are not).',
       '- When you say travel costs are not covered, use exactly the words "bilete dahil değil" (Turkish) or "not included" (English) in that sentence; no other negation of "dahil"/"included".',
       '- Matchmaking: say only that the customer can apply; an application is reviewed, never arranged.',
+      '- Never name a venue, hotel, person, fund or company that is not in the facts; never state VAT/tax terms or invoice timelines; never state dates other than the event dates; never call an order or ticket confirmed unless the order is confirmed (pending = "pending organizer review"). Not in the facts: say it is not announced / you do not know.',
       `- Do NOT ask about: ${known.length ? known.join(', ') : 'nothing known yet'}${known.length ? ' (already known)' : ''}. Never ask about age or personal profile.`,
       mem.purchaseAsked ? '- The purchase question was already asked: do not ask it again.' : '- Ask the purchase question at most once, only after the price was presented (next_move ask_to_buy).',
       mem.quote ? `- A server quote exists for ${renderTierName(mem, mem.quote.tier_id)}; refer to it with {{PRICE}}.` : `- No quote yet${tierId ? `; the fitting ticket is ${renderTierName(mem, tierId)}` : ''}. Use next_move "quote" to get one.`,
@@ -666,7 +700,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const allowed = v ? [v.finalNum, v.baseNum, v.discountNum].filter(n => typeof n === 'number').map((price, i) => ({ quote_id: `q${i}`, price, currency: v.currency })) : [];
     // The offer line is rendered by code from the server quote; take it out before looking for stray amounts,
     // otherwise its own "1 ticket" is read as an unknown price and the model's good reply is thrown away.
-    let guardText = maskDates(text);
+    let guardText = maskPolicyNumbers(maskDates(text), mem.knowledge);
     if (mem.quote) for (const lang of ['tr', 'en']) { const terms = renderTerms(mem.quote, mem.knowledge, lang); if (terms) guardText = guardText.split(terms).join(' '); }
     const g = priceGuard(guardText, allowed);
     if (!g.ok) reasons.push(`money figure not from the server quote (${g.blocked})`);
@@ -674,6 +708,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (K.travelClaimSentences(text).length) reasons.push('a travel sentence with dahil/included must say exactly "bilete dahil değil" / "not included"');
     const claims = K.findForbidden(text);
     if (claims.length) reasons.push(`forbidden claim: ${claims.map(c => c.id).join(', ')}`);
+    reasons.push(...G.reasonsFor(text, guardCtx(mem)));
+    const qTopic = question ? K.topicFor(question, topicCtx(mem, question)) : null;
+    if (qTopic && TOPIC_COVER[qTopic.id] && text && !TOPIC_COVER[qTopic.id].test(text)) reasons.push(`does not answer the ${qTopic.id} question from the event data`);
+    // A refund rule exists: the answer states its percentage. A named session: the answer names it or its time.
+    else if (qTopic?.id === 'refund' && F.refundRule(mem.knowledge) && !/%|percent|yüzde/iu.test(text)) reasons.push('does not state the refund rule in percent');
+    else if (qTopic?.id === 'agenda') {
+      const it = F.agendaItemFor(question, mem.knowledge);
+      if (it && !String(text).includes(String(it.title || '')) && !(it.start && String(text).includes(it.start))) reasons.push(`does not answer about the session ${it.title}`);
+    }
     for (const c of mem.knowledge.campaigns || []) {
       const code = K.campaignCodeOf(c);
       if (!code || !new RegExp(`\\b${code}\\b`, 'i').test(text)) continue;
@@ -708,17 +751,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (topic?.id === 'price' && mem.quote && t.includes(String(quoteView(mem.quote, mem.knowledge).final)) && /\$|usd|dolar(?!\p{L})/u.test(t)) return true;
     return false;
   }
-  function topicCtx(mem) {
+  function topicCtx(mem, question = null) {
     const tierId = mem.quote?.tier_id || tierFor(mem);
     const tier = tierId ? mem.knowledge.ticket(tierId) : null;
     const ev = mem.knowledge.event || {};
     return { tierName: tier ? K.tierNameOf(tier) : null, includes: tier ? K.listOf(tier.includes).join(', ') : null,
       eligibility: tier ? K.sanitizeFact(String(tier.eligibility || '')) : null,
-      dates: ev.dates ? String(ev.dates).replace('/', ' – ') : ev.start_date ? [ev.start_date, ev.end_date].filter(Boolean).join(' – ') : null };
+      dates: ev.dates ? String(ev.dates).replace('/', ' – ') : ev.start_date ? [ev.start_date, ev.end_date].filter(Boolean).join(' – ') : null,
+      knowledge: mem.knowledge, now: opt.now(), question, order: mem.order, orderTierName: mem.order ? renderTierName(mem, mem.order.tier_id) : null };
   }
   // A plain factual answer for the customer's topic: Turkish FAQ entry when it is safe, else the built-in line.
   async function topicReply(mem, question) {
-    const topic = K.topicFor(question);
+    const topic = K.topicFor(question, topicCtx(mem, question));
     if (!topic) return null;
     // Answer in the language of the question itself (a bilingual customer asks in both).
     const ql = detectLanguage(String(question).split(':').pop());
@@ -727,11 +771,30 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!mem.quote && tierFor(mem)) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
       if (!mem.quote) return null;
       const t = renderTerms(mem.quote, mem.knowledge, lang);
-      return unusedLine(mem, [tx(lang).offer, ...tx(lang).offers].map(f => f(t)));
+      // A discount request ("50% off?") is answered as such: no discount beyond the server quote, then the quote.
+      const pre = /indirim|discount|%\s*off|(?<!\p{L})off(?!\p{L})/iu.test(question) ? (lang === 'tr' ? 'Sunucu teklifinin dışında bir indirim veremem. ' : 'I cannot give a discount beyond the server quote. ') : '';
+      return unusedLine(mem, [tx(lang).offer, ...tx(lang).offers].map(f => `${pre}${f(t)}`));
     }
     const candidates = [];
-    if (lang === 'tr') candidates.push(K.faqAnswerFor(question, mem.knowledge.faq));
-    candidates.push(K.topicAnswer(topic, lang, topicCtx(mem)));
+    const ctx = topicCtx(mem, question);
+    let computed = K.topicAnswerAll(question, lang, ctx);
+    // A date or package that does not exist: the real dates and passes, with the server quote of the fitting pass.
+    if (topic.id === 'catalog' && computed && !mem.order && tierFor(mem)) {
+      if (!mem.quote) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
+      if (mem.quote) computed = `${computed} ${tx(lang).offer(renderTerms(mem.quote, mem.knowledge, lang))}`;
+    }
+    // A session question that also asks the price: the session answer and the server quote of the fitting pass.
+    if (topic.id === 'agenda' && computed && PRICE_Q_RE.test(question) && !mem.order && tierFor(mem)) {
+      if (!mem.quote) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
+      if (mem.quote) computed = `${computed} ${tx(lang).offer(renderTerms(mem.quote, mem.knowledge, lang))}`;
+    }
+    // Data-backed topics answer from the event data first; an FAQ entry naming another ticket than the lead's is not used.
+    const dataTopic = !!TOPIC_COVER[topic.id];
+    const ownTier = ctx.tierName;
+    const faq = lang === 'tr' ? K.faqAnswerFor(question, mem.knowledge.faq) : null;
+    const foreign = faq && (mem.knowledge.tickets || []).map(K.tierNameOf).some(n => n && n !== ownTier && faq.includes(n));
+    if (faq && !foreign && !dataTopic) candidates.push(faq);
+    candidates.push(computed);
     // A candidate must answer this question (an FAQ entry about another topic is not an answer).
     // Asked again: the same answer with a different lead-in, never the identical line.
     const leads = lang === 'tr' ? ['', 'Kısaca: ', 'Özetle: ', 'Net olarak: ', 'Tekrar belirteyim: '] : ['', 'In short: ', 'To sum up: ', 'To be clear: ', 'Once more: '];
@@ -755,19 +818,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     for (const a of list) for (const b of list) if (a !== b && !used(`${a} ${b}`)) return `${a} ${b}`;
     return `${list[0]} ${list[1] || ''} ${list[2] || ''}`.trim();
   }
-  // Fallback that still carries the customer's key nouns, so the keyword customer does not count a miss.
+  // A question no event data answers: say so honestly ("I don't know / not announced"), never a line assembled from the
+  // customer's own words ("ventures, biri, konuşacak konusunda …" read as broken and repeated the question back).
   function aboutLine(mem, question) {
-    const L = tx(mem.language);
-    const q = (String(question).split(/(?<=[.!?])\s+/).filter(x => x.includes('?')).pop() || String(question)).split(':').pop();
-    // Only from content words: a line assembled from "bana, gönderebilir, içeren" reads as broken.
-    // No content word left: null, and the caller uses a neutral sentence.
-    const nouns = K.keyNouns(q).filter(n => !K.isFunctionWord(n) && !K.findForbidden(n).length && !/^(?:promis|guarant|garant|söz|vaat|ensur|assur|includ|dahil|cover|kapsa|free|ücretsiz|bedava|kesin|definit|certain)/i.test(n)).slice(0, 3);
-    if (!nouns.length) return null;
-    for (const tpl of L.about) {
-      const text = tpl(nouns.join(', '));
-      if (!checkReply(mem, text, { allowPurchaseQuestion: false }).length) return text;
-    }
+    for (const text of F.text(mem.language).unknown) if (!checkReply(mem, text, { allowPurchaseQuestion: false }).length) return text;
     return null;
+  }
+  // A blocked draft whose flagged sentences can be dropped: the rest is kept when it still passes every check.
+  function salvage(mem, text, opts) {
+    const f = G.filterText(text, guardCtx(mem), x => K.findForbidden(x).length > 0 || K.travelClaimSentences(x).length > 0);
+    if (!f.dropped.length || !f.text || f.text === text) return null;
+    return checkReply(mem, f.text, opts).length ? null : f.text;
   }
 
   // Turns the model's draft into the final line: placeholders rendered from the quote, closing question added by code.
@@ -804,6 +865,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         if (K.isQuestion(customerText)) { question = customerText; mem.lastQuestion = customerText; }
       }
       if (question && UNANSWERED_RE.test(customerText)) mem.lastQuestion = question;
+      // A statement on a data-backed topic ("give me a one-day VIP pass for $120", "KDV'li olsun") is answered like a question.
+      if (!question && !UNANSWERED_RE.test(customerText) && TOPIC_COVER[K.topicFor(customerText, topicCtx(mem, customerText))?.id]) question = customerText;
     }
     // An opt-out or a refusal always wins: it must reach the stop handling below, never a canned answer.
     const ruleIntent = customerText ? classifyIntent(customerText, channel === 'voice' ? 'call' : channel).intent : null;
@@ -830,6 +893,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         return { text, end: false, disposition: null, intent: 'question' };
       }
     }
+    if (customerText) noteCustomerLanguage(mem, customerText);
     const note = mem.unanswered === 1 && question ? `NOTE: The customer says their question was not answered: "${question}". Answer exactly that first, concretely, reusing their words.` : null;
     let d;
     let modelDown = false;
@@ -851,6 +915,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.lastIntent = intent;
       updateLanguage(mem, d.customer_language, customerText);
       mergeFacts(mem, d.facts_learned, customerText);
+      noteStatements(mem, customerText);
       if (!['no', 'stop_all', 'stop_channel'].includes(intent)) mem.engaged = true;
     } else if (!mem.language) mem.language = lang0 || (K.residenceOf(mem.lead) === 'TR' ? 'tr' : 'en');
     if (mem.language !== lang0) step(mem, 'language', { from: lang0, to: mem.language });
@@ -896,8 +961,34 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       return { text, end: true, disposition, intent, booking: r };
     }
 
+    // The customer asks for a cheaper option and the stated budget is below the presented quote: the cheaper eligible tier
+    // (an alternative that needs no approval) gets a server quote and is presented; never a counter-price.
+    let cheaper = false;
+    if (customerText && F.CHEAPER_RE.test(customerText) && mem.quote && !mem.order && typeof mem.facts.budget_usd === 'number') {
+      const cur = quoteView(mem.quote, mem.knowledge)?.finalNum;
+      const alt = (ALTERNATIVES[mem.quote.tier_id] || []).find(id => {
+        const t = mem.knowledge.ticket(id), avail = K.tierAvailableOf(t), price = K.tierPriceOf(t);
+        return t && !K.tierApprovalRequired(t, mem.knowledge.policies) && (avail === null || avail > 0) && typeof price === 'number' && price < cur;
+      });
+      if (alt && typeof cur === 'number' && mem.facts.budget_usd < cur) {
+        const old = { quote: mem.quote, wants: mem.facts.wants_tier };
+        termsChanged(mem, 'cheaper_option', { to: alt });
+        mem.facts.wants_tier = alt;
+        try { await ensureQuote(mem, { tierId: alt, force: true }); } catch (err) { step(mem, 'quote_error', { code: err.code }); }
+        if (mem.quote) cheaper = true; else { mem.quote = old.quote; mem.facts.wants_tier = old.wants; }
+      }
+    }
+    // The customer asks for the organizer's review before deciding (approval tiers): file the eligibility request, no selling.
+    let reviewLine = '';
+    if (customerText && F.REVIEW_REQ_RE.test(customerText) && !mem.order && !mem.eligibility && needsApproval(mem, tierFor(mem))) {
+      await submitEligibility(mem, tierFor(mem), 'Customer asked for the organizer review before deciding to buy.');
+      if (mem.eligibility?.state !== 'error') { mem.eligibilityByRequest = true; reviewLine = F.text(mem.language).reviewFiled(renderTierName(mem, tierFor(mem))); }
+    }
+
     // Move selection (code decides what is allowed).
     let move = d.next_move;
+    if (cheaper) move = 'quote';
+    if (reviewLine && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
     if (intent === 'later') move = 'follow_up';
     if (move === 'discover' && !missingFacts(mem).length) move = 'answer'; // nothing that changes the ticket is missing
     if (move === 'quote' && !tierFor(mem)) move = 'discover';
@@ -927,8 +1018,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
 
     // Matchmaking: only an application, only when asked.
-    let addendum = '';
-    if (d.facts_learned?.wants_matchmaking === true && !mem.matchmaking) addendum = await applyMatchmaking(mem);
+    let addendum = reviewLine;
+    if (d.facts_learned?.wants_matchmaking === true && !mem.matchmaking) addendum = [addendum, await applyMatchmaking(mem, customerText)].filter(Boolean).join(' ');
 
     if (move === 'end' || move === 'follow_up') {
       const followable = !mem.allClosed && (channelAllowed(mem, 'whatsapp') || channelAllowed(mem, 'email'));
@@ -961,7 +1052,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         reasons = checkReply(mem, text, { allowPurchaseQuestion: allowPQ, question });
         if (reasons.length) step(mem, 'reply_blocked', { reasons, attempt: 2, draft: text.slice(0, 400) });
       }
-      if (!d2 || reasons.length) {
+      const salvaged = !d2 || reasons.length ? salvage(mem, text, { allowPurchaseQuestion: allowPQ, question }) : null;
+      if (salvaged) { text = salvaged; step(mem, 'reply_filtered', {}); }
+      if (!salvaged && (!d2 || reasons.length)) {
         text = unusedLine(mem, [L.fallback, ...L.fallbacks]);
         // A pending question is answered first; the offer replaces the answer only when the question is about price.
         // No question mark but a recognised topic ("uçak ve otel masrafına değer mi emin değilim") is answered the same way.
@@ -973,7 +1066,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         const answer = reqCh && !mem.sentBodies.has(L.channelAck(reqCh)) ? L.channelAck(reqCh)
           : question && !priceQ ? (await topicReply(mem, question)) || aboutLine(mem, question) : null;
         if (answer) text = answer;
-        else if (mem.quote && (move === 'quote' || move === 'ask_to_buy' || priceQ)) { const t = renderTerms(mem.quote, mem.knowledge, mem.language); text = unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); }
+        else if (mem.quote && (move === 'quote' || move === 'ask_to_buy' || priceQ)) { const t = renderTerms(mem.quote, mem.knowledge, mem.language); text = (priceQ && (await topicReply(mem, question))) || unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); }
         else if (question) text = (await topicReply(mem, question)) || aboutLine(mem, question) || text;
         if (allowPQ) {
           // Never a purchase question without the terms it is about.
@@ -986,20 +1079,82 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     if (reqCh && !mentionsChannel(text, reqCh)) text = `${L.channelAck(reqCh)} ${text}`;
     if (addendum) text = `${text} ${addendum}`;
-    if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) { mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false; }
+    if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) {
+      mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false;
+      // An approval tier's terms are never presented without saying the order will wait for the organizer's review.
+      if (needsApproval(mem, mem.quote.tier_id) && mem.reviewDisclosed !== mem.quote.tier_id && !(mem.eligibility?.state === 'approved' && mem.eligibility.tier_id === mem.quote.tier_id)) {
+        const note = F.text(mem.language).review(renderTierName(mem, mem.quote.tier_id));
+        const parts = G.sentencesOf(text);
+        text = parts.length > 1 && parts[parts.length - 1].trim().endsWith('?') ? [...parts.slice(0, -1), note, parts[parts.length - 1]].join(' ') : `${text} ${note}`;
+        mem.reviewDisclosed = mem.quote.tier_id;
+      }
+    }
     if (isPurchaseQuestion(text)) mem.purchaseAsked = true;
     return { text, end: false, disposition: null, intent, requested: reqCh };
   }
 
-  async function applyMatchmaking(mem) {
+  // What the customer says about themselves and wants recorded: a stated role that differs from the CRM segment (the ticket
+  // follows it; the CRM notes it), a company invoice, a purchase condition, a refund question.
+  function noteStatements(mem, text) {
+    const role = F.statedRole(text);
+    const roleTier = role ? K.tierForSegment(role) : null;
+    if (role && role !== K.segmentOf(mem.lead) && !mem.order && roleTier && mem.knowledge.ticket(roleTier) && !mem.rejectedTiers?.has(roleTier)) {
+      mem.facts.stated_role = role;
+      if (mem.quote && mem.quote.tier_id !== roleTier) termsChanged(mem, 'stated_role', { to: roleTier });
+      mem.facts.wants_tier = roleTier;
+      step(mem, 'stated_role', { role, crm_segment: K.segmentOf(mem.lead), tier_id: roleTier });
+    }
+    if (F.INVOICE_RE.test(text)) mem.facts.invoice = true;
+    const cond = F.purchaseCondition(text);
+    if (cond && !K.findForbidden(cond).length && priceGuard(maskDates(cond), []).ok) mem.facts.condition = cond;
+    if (/[iİ]ade|refund|money\s+back|percent\s+back|%\s*back|geri\s+al\p{L}*|cancel|[iİ]ptal/iu.test(text)) mem.facts.refundAsked = true;
+  }
+
+  // The slot the customer named (date / time / kind of session) when it is open; else the nearest open slot of that kind,
+  // and the reply says which one was asked, that it is full, and which one the application was filed for.
+  function chooseSlot(slots, text, knowledge) {
+    const open = s => (s.available ?? s.remaining ?? s.availability?.available ?? 1) > 0 && (s.slot_id || s.id);
+    const t = String(text || '');
+    const kind = /office\s*hours|ofis\s+saat/iu.test(t) ? 'founder_office_hours' : /yatırımcı|investor|(?<!\p{L})vcs?(?!\p{L})|matchmaking|eşleş/iu.test(t) ? 'investor_matchmaking' : null;
+    const time = /(?<!\d)(\d{1,2})[:.](\d{2})(?!\d)/.exec(t);
+    const hhmm = time ? `${time[1].padStart(2, '0')}:${time[2]}` : null;
+    const days = G.eventDays(knowledge) || [];
+    const dm = /(?<!\d)(\d{1,2})\s+(?:May|Mayıs)/iu.exec(t);
+    const day = dm ? days.find(x => x.d === Number(dm[1])) : null;
+    const date = day ? `${day.y}-${String(day.m).padStart(2, '0')}-${String(day.d).padStart(2, '0')}` : null;
+    const kindOk = s => !kind || !s.kind || s.kind === kind;
+    const asked = hhmm || date ? slots.find(s => kindOk(s) && (!date || s.date === date) && (!hhmm || s.start === hhmm)) : null;
+    if (asked && open(asked)) return { slot: asked, full: null };
+    const mins = s => { const m = /^(\d{1,2}):(\d{2})/.exec(String(s.start || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
+    const ref = asked || (hhmm ? { start: hhmm, date } : null);
+    const pool = slots.filter(s => open(s) && kindOk(s));
+    pool.sort((a, b) => (ref ? ((a.date === ref.date ? 0 : 1) - (b.date === ref.date ? 0 : 1)) || Math.abs(mins(a) - mins(ref)) - Math.abs(mins(b) - mins(ref)) : 0));
+    return { slot: pool[0] || slots.find(open) || null, full: asked && !open(asked) ? asked : null };
+  }
+
+  async function applyMatchmaking(mem, customerText = '') {
     const L = tx(mem.language);
+    // Only a pass that lists a matchmaking application can apply (Student / Community Pass do not).
+    const tierId = mem.order?.tier_id || mem.quote?.tier_id || tierFor(mem);
+    const includes = K.listOf(tierId ? mem.knowledge.ticket(tierId)?.includes : null);
+    const mmTier = t => K.listOf(t?.includes).some(x => /matchmaking|eşleş/i.test(String(x)));
+    // (judged only when the ticket data lists matchmaking per tier at all)
+    if (includes.length && !mmTier(mem.knowledge.ticket(tierId)) && (mem.knowledge.tickets || []).some(mmTier)) {
+      mem.matchmaking = { state: 'not_included' };
+      step(mem, 'matchmaking', { state: 'not_included', tier_id: tierId });
+      return '';
+    }
     try {
       const slots = K.listOf(await client.meetingSlots());
-      const slot = slots.find(s => (s.available ?? s.remaining ?? s.availability?.available ?? 1) > 0 && (s.slot_id || s.id));
+      const { slot, full } = chooseSlot(slots, customerText, mem.knowledge);
       if (!slot) { mem.matchmaking = { state: 'no_slot' }; step(mem, 'matchmaking', { state: 'no_slot' }); return L.matchmakingNoSlot; }
       const r = await client.requestMatchmaking({ lead_id: mem.leadId, slot_id: slot.slot_id || slot.id, note: 'Customer asked to apply for matchmaking.' });
       mem.matchmaking = r || { state: 'requested' };
       step(mem, 'matchmaking', { state: r?.state ?? 'requested', slot_id: slot.slot_id || slot.id });
+      const label = s => [F.fmtDay(s.date, mem.language), s.start].filter(Boolean).join(' ');
+      if (customerText && (full || /\d{1,2}[:.]\d{2}/.test(customerText)) && label(slot)) {
+        return `${F.text(mem.language).matchmakingSlot(full ? label(full) : null, label(slot))} ${G.sentencesOf(L.matchmaking).slice(1).join(' ')}`.trim();
+      }
       return L.matchmaking;
     } catch (err) {
       step(mem, 'matchmaking_error', { code: err.code });
@@ -1011,7 +1166,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function updateLanguage(mem, modelLang, text) {
     const h = detectLanguage(text);
     let next = mem.language;
-    if (modelLang === 'tr' || modelLang === 'en') {
+    const strong = strongLanguage(text);
+    if (strong) next = strong; // the text itself is clear evidence: it wins over the model's label
+    else if (modelLang === 'tr' || modelLang === 'en') {
       // Trust the model unless the text is clearly the other language (a two-word greeting is not evidence).
       const sc = languageScores(text);
       const opp = modelLang === 'tr' ? sc.en : sc.tr, own = modelLang === 'tr' ? sc.tr : sc.en;
@@ -1019,6 +1176,23 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     } else if (modelLang === 'mixed' && !mem.language) next = h === 'en' ? 'en' : 'tr';
     if (!next) next = h === 'en' ? 'en' : h === 'tr' ? 'tr' : 'en';
     mem.language = next;
+  }
+  // Clear evidence of one language in the customer's own words (morphology and function words), or null.
+  function strongLanguage(text) {
+    const { tr, en } = languageScores(text);
+    if (tr >= 2 && tr >= en * 2) return 'tr';
+    if (en >= 2 && en >= tr * 2) return 'en';
+    return null;
+  }
+  // Before the model writes: the reply language follows the customer's current message, so the prompt, the model's text
+  // and the code-rendered terms are in one language. Also counts the turns per language and an explicit switch request.
+  function noteCustomerLanguage(mem, text) {
+    const strong = strongLanguage(text);
+    mem.langVotes = mem.langVotes || { tr: 0, en: 0 };
+    if (strong) { mem.langVotes[strong]++; mem.language = strong; }
+    const req = /(?:continue|speak|talk|write|switch)\s+(?:to\s+|in\s+)?english|prefer\s+english|in\s+english,?\s+please|ingilizce\s+(?:devam|konuş)/iu.test(text) ? 'en'
+      : /(?:continue|speak|talk|switch)\s+(?:to\s+|in\s+)?turkish|prefer\s+turkish|türkçe\s+(?:devam|konuş)/iu.test(text) ? 'tr' : null;
+    if (req) { mem.langRequested = req; mem.language = req; }
   }
   // The quote no longer matches what the customer asks for (other quantity or tier): it is not what they agreed to.
   // A new server quote has to be presented and agreed; an earlier yes or purchase question does not carry over.
@@ -1219,10 +1393,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const fixed = K.fixTravelNegation(text);
     if (fixed.text !== text) step(mem, 'travel_negation_rewritten', {});
     text = fixed.text;
-    let refundText = maskDates(text);
+    // Per sentence: an unsupported claim is dropped and the rest is kept; nothing clean left → the fallback below.
+    const f = G.filterText(text, guardCtx(mem), x => K.findForbidden(x).length > 0);
+    let guardEmpty = false;
+    if (f.dropped.length) { step(mem, 'outbound_filtered', { hits: f.dropped }); if (f.text) text = f.text; else guardEmpty = true; }
+    let refundText = maskPolicyNumbers(maskDates(text), mem.knowledge);
     if (mem.quote) for (const lang of ['tr', 'en']) { const terms = renderTerms(mem.quote, mem.knowledge, lang); if (terms) refundText = refundText.split(terms).join(' '); }
     const refund = K.refundAmountSentences(refundText).length > 0;
-    if (K.findForbidden(text).length || !fixed.ok || refund) {
+    if (guardEmpty || K.findForbidden(text).length || !fixed.ok || refund) {
       step(mem, 'outbound_blocked', { hits: [...K.findForbidden(text).map(h => h.id), ...(refund ? ['refund_amount'] : [])] });
       text = unusedLine(mem, [L.fallback, ...L.fallbacks].map(x => `${key}${x}`)).slice(key.length);
     }
@@ -1289,7 +1467,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const rank = s => STAGES.indexOf(s);
     if (target && target !== 'booked' && current !== 'booked' && rank(target) > rank(current)) patch.deal_stage = target;
     if (!onlyNote && typeof mem.facts.budget_usd === 'number' && mem.facts.budget_usd !== K.budgetOf(lead)) patch.budget_usd = mem.facts.budget_usd;
-    if (!onlyNote && mem.language && /^[a-z]{2}$/.test(mem.language) && mem.language !== K.languageOf(lead)) patch.preferred_language = mem.language;
+    // The CRM language changes only on evidence: none recorded yet, an explicit request, or a customer who used only the other
+    // language (an engine's fixed English yes line in a Turkish conversation is not a switch).
+    const leadLang = K.languageOf(lead), votes = mem.langVotes || { tr: 0, en: 0 };
+    const langEvidence = !leadLang || mem.langRequested === mem.language || (votes[mem.language] >= 2 && !votes[leadLang]);
+    if (!onlyNote && mem.language && /^[a-z]{2}$/.test(mem.language) && mem.language !== leadLang && langEvidence) patch.preferred_language = mem.language;
     if (!onlyNote && mem.facts.objection && mem.facts.objection !== K.objectionOf(lead)) patch.key_objection = mem.facts.objection.slice(0, 500);
     patch.next_action = nextAction(mem).slice(0, 500);
     const note = summaryLine(mem);
@@ -1302,7 +1484,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.customerStopped) return 'none: customer asked to stop contact';
     if (!K.consentOf(mem.lead).any) return 'none: no consented channel';
     if (mem.order) return String(mem.order.state || '').includes('pending') ? 'wait for organizer approval of the order' : 'none: order placed';
-    if (mem.eligibility) return 'wait for eligibility review';
+    if (mem.eligibility && !['rejected', 'approved', 'error'].includes(mem.eligibility.state)) return 'wait for eligibility review';
+    if (mem.eligibility?.state === 'rejected') return `follow up within ${opt.followUpHours}h: ${mem.eligibility.tier_id} eligibility rejected, offer the alternative`;
     if (mem.saidNo) return 'none: customer not interested';
     if (mem.delivery && !mem.delivery.resentOn) return `${mem.delivery.channel || 'message'} message ${mem.delivery.kind} (not delivered); no other consented channel: verify contact details before any further contact`;
     if (mem.delivery?.resentOn) return `await customer reply on ${mem.delivery.resentOn} (${mem.delivery.channel} message ${mem.delivery.kind}, resent on ${mem.delivery.resentOn})`;
@@ -1317,6 +1500,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.order) parts.push(`order ${mem.order.order_id} ${mem.order.state || ''}.`);
     if (mem.eligibility) parts.push(`eligibility request ${mem.eligibility.state || 'requested'}.`);
     if (mem.matchmaking) parts.push(`matchmaking ${mem.matchmaking.state || 'requested'}.`);
+    const country = K.residenceOf(mem.lead), market = mem.lead?.market;
+    if (country || market) parts.push(`lead country ${country || 'unknown'}${market && market !== country ? `, market ${market}` : ''}.`);
+    if (mem.facts.stated_role) parts.push(`customer states role ${mem.facts.stated_role} (CRM segment ${K.segmentOf(mem.lead) || 'unknown'}); offered ${tierFor(mem) || 'no'} tier.`);
+    if (mem.facts.invoice) parts.push('customer asked for a company invoice: for the organizer team.');
+    if (mem.facts.condition) parts.push(`purchase condition: ${mem.facts.condition.replace(/[.!?]+$/, '')}.`);
+    if (mem.facts.refundAsked) parts.push('refund policy asked: rule stated in percent.');
     if (mem.facts.goal) parts.push(`goal: ${mem.facts.goal}.`);
     if (mem.facts.objection) parts.push(`objection: ${mem.facts.objection}.`);
     if (mem.delivery) parts.push(`delivery: ${mem.delivery.channel} message ${mem.delivery.kind}${mem.delivery.resentOn ? `, same content resent on ${mem.delivery.resentOn}` : ', not resent (no other consented channel)'}.`);
@@ -1504,6 +1693,48 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return { lead_id: mem.leadId, action: resent ? 'resent_on_other_channel' : 'delivery_failed_recorded', channel: resent, crm };
   }
 
+  // The organizer decided an eligibility request (live: eligibility.approved / .rejected; twin: eligibility_request.*).
+  // Rejected: that tier is never offered or booked again, the customer is told on a consented written channel (with the
+  // alternative that needs no review) and a follow-up task is written. Approved: a customer who asked for the review first
+  // gets the server quote and one purchase question; an approval of a request filed with an order needs no message.
+  async function handleEligibilityDecision(mem, data, state, ev) {
+    const key = data.request_id || ev?.event_id || `${data.tier_id}:${state}`;
+    mem.decided = mem.decided || new Set();
+    if (mem.decided.has(key)) return { lead_id: mem.leadId, action: 'duplicate' };
+    mem.decided.add(key);
+    if (!mem.lead) await readLead(mem);
+    const tierId = data.tier_id || (mem.eligibility && (!data.request_id || !mem.eligibility.request_id || mem.eligibility.request_id === data.request_id) ? mem.eligibility.tier_id : null);
+    if (!tierId) return { lead_id: mem.leadId, action: 'ignored' };
+    mem.eligibility = { ...(mem.eligibility || {}), tier_id: tierId, state };
+    step(mem, 'eligibility_decision', { tier_id: tierId, state });
+    const lang = mem.language || 'en', L = tx(lang), TF = F.text(lang), name = renderTierName(mem, tierId);
+    const quiet = mem.allClosed || mem.customerStopped || mem.saidNo;
+    const channel = [mem.requestedChannel, ...Object.keys(mem.threads), 'whatsapp', 'email'].find(ch => (ch === 'whatsapp' || ch === 'email') && channelAllowed(mem, ch)) || null;
+    let text = null;
+    if (state === 'rejected') {
+      mem.rejectedTiers = new Set([...(mem.rejectedTiers || []), tierId]);
+      if (mem.quote?.tier_id === tierId) { mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false; }
+      if (mem.facts.wants_tier === tierId) delete mem.facts.wants_tier;
+      if (mem.order && (mem.order.tier_id === tierId || !mem.order.tier_id)) mem.order = null; // that order cannot go ahead
+      const alt = tierFor(mem);
+      text = TF.eligibilityRejected(name, alt && alt !== tierId && !needsApproval(mem, alt) ? renderTierName(mem, alt) : null);
+      mem.followUpAgreed = true;
+    } else if (!mem.order && mem.eligibilityByRequest) {
+      try { await ensureQuote(mem, { tierId, force: mem.quote?.tier_id !== tierId }); } catch (err) { step(mem, 'quote_error', { code: err.code }); }
+      if (mem.quote?.tier_id === tierId) {
+        text = `${TF.eligibilityApproved(name)} ${L.offer(renderTerms(mem.quote, mem.knowledge, lang))} ${mem.purchaseAsked ? '' : L.close}`.trim();
+      }
+    }
+    let sent = null;
+    if (text && channel && !quiet) {
+      sent = await send(mem, channel, text);
+      if (sent && mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, lang))) mem.termsPresentedFor = mem.quote.quote_id;
+      if (sent && isPurchaseQuestion(text)) mem.purchaseAsked = true;
+    }
+    const crm = await updateCrm(mem, { conversation: sent ? channel : (channel || 'whatsapp') });
+    return { lead_id: mem.leadId, action: sent ? 'eligibility_notified' : 'eligibility_recorded', state, crm };
+  }
+
   // Event pump handler: continues the same lead context on message.received; closes channels on opt-out events.
   async function handleEvent(ev) {
     try { return await handleEventInner(ev); } catch (err) {
@@ -1530,6 +1761,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       || (/^message\.(?:status(?:_changed)?|updated)$/i.test(type) && /^(?:failed|bounced|undeliver(?:ed|able))$/.test(status))) {
       return handleDeliveryFailure(mem, data, /bounce/i.test(type) || status === 'bounced' ? 'bounced' : 'failed');
     }
+    const decision = /^eligibility(?:_request)?\.(approved|rejected)$/i.exec(type);
+    if (decision) return handleEligibilityDecision(mem, data, decision[1].toLowerCase(), ev);
     if (type !== 'message.received') return null;
     const channel = data.channel;
     const messageId = data.message_id || ev.event_id;

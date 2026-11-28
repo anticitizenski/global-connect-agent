@@ -122,8 +122,24 @@ function moneyIn(text) {
   }
   return hits;
 }
+// The refund rule's own percentages (GET /policies, the refund FAQ) said inside a refund sentence are the policy, not money
+// ("more than 30 days before: 80% refunded"). Only those exact percentages, only in a sentence about the refund.
+let REFUND_PCTS = null;
+function refundPolicyPercents() {
+  if (REFUND_PCTS) return REFUND_PCTS;
+  const W = world();
+  REFUND_PCTS = require('./facts').refundPercents({ policies: W.seed.policies, faq: W.faq?.data || W.faq || [] });
+  return REFUND_PCTS;
+}
+function maskRefundPercents(text, pcts) {
+  if (!pcts.length) return String(text || '');
+  return String(text || '').split(/(?<=[.!?])\s+|\n+/).map(s => (!/[iİ]ade|refund/iu.test(s) ? s
+    : s.replace(/%\s?(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s?(?:%|percent|per cent)|yüzde\s+(\d+(?:[.,]\d+)?)/giu,
+      (m, a, b, c) => (pcts.includes(Number(String(a ?? b ?? c).replace(',', '.'))) ? ' ' : m)))).join(' ');
+}
 function moneyViolations(text, allowed) {
   const bad = [];
+  text = maskRefundPercents(text, allowed.refundPercents ?? refundPolicyPercents());
   for (const h of moneyIn(text)) {
     if (h.kind === 'spelled' || h.kind === 'magnitude' || h.value === null) { bad.push(h.raw); continue; }
     if (h.kind === 'percent') { if (!allowed.percents.some(p => Math.abs(p - h.value) < 0.005)) bad.push(h.raw); continue; }
