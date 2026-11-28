@@ -3,6 +3,7 @@
 Project: Global Connect — an autonomous AI sales agent that sells tickets for a fictional Istanbul startup event to 1000 synthetic personas over 21 simulated days (hackathon, 28–29.11.2026).
 
 ## Read first
+0. `docs/STATUS.md` (Russian) — one page: where the project is right now, what is shipped (`src/gc/`), test and live results, what is next, map of all docs. Whoever finishes a milestone updates it and pushes right away, so other agents and fresh chats never need the chat history.
 1. `TEAM.md` — who is doing what right now, next steps, requests between teammates, answers from the organizers. Update your row when you start or finish a task, and add a one-line entry to its log.
 2. `PLAN.md` (Russian) — business rules, seller logic, the 5 build steps, the case's hard rules.
 3. `SPEC.md` — technical contract: layout, file ownership, data shapes, gateway checks.
