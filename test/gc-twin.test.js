@@ -523,3 +523,110 @@ test('reset restores the seed and is deterministic', async () => {
   assert.equal(b.body.quote_id, a.body.quote_id);
   assert.equal((await call('GET', '/events')).body.data.length, 1);
 });
+
+// ------------------------------------------------------------------ additions for the scenario lab (src/gc/lab.js)
+test('eligibility and matchmaking requests: created as requested, listed newest first, decided by the organizer', async () => {
+  const { twin, call } = setup();
+  const e = await call('POST', '/eligibility-requests', { lead_id: 'lead_005', tier_id: 'pass_student', note: 'student card' });
+  assert.equal(e.status, 201);
+  assert.equal(e.body.state, 'requested');
+  assert.equal(code(await call('POST', '/eligibility-requests', { lead_id: 'lead_014', tier_id: 'pass_founder' })), 'VALIDATION_ERROR');
+  assert.equal(code(await call('POST', '/eligibility-requests', { lead_id: 'lead_014', tier_id: 'pass_nope' })), 'TIER_NOT_FOUND');
+  assert.equal(code(await call('POST', '/eligibility-requests', { lead_id: 'lead_999', tier_id: 'pass_student' })), 'LEAD_NOT_FOUND');
+  assert.equal(code(await call('POST', '/eligibility-requests', { lead_id: 'lead_005', tier_id: 'pass_student' }, { 'Idempotency-Key': null })), 'BAD_REQUEST');
+  await call('POST', '/eligibility-requests', { lead_id: 'lead_002', tier_id: 'pass_investor' });
+  const list = await call('GET', '/eligibility-requests');
+  assert.deepEqual(list.body.data.map((x) => x.lead_id), ['lead_002', 'lead_005']);
+  assert.equal((await call('GET', '/eligibility-requests?lead_id=lead_005')).body.data.length, 1);
+  twin.decideRequest('eligibility', e.body.request_id, 'approved');
+  assert.equal((await call('GET', '/eligibility-requests?state=approved')).body.data[0].request_id, e.body.request_id);
+  assert.ok(twin.state.events.some((x) => x.event_type === 'eligibility_request.approved'));
+  const m = await call('POST', '/matchmaking-requests', { lead_id: 'lead_014', slot_id: 'slot_1' });
+  assert.equal(m.status, 201);
+  assert.equal(m.body.state, 'requested');
+  assert.equal(code(await call('POST', '/matchmaking-requests', { lead_id: 'lead_014', slot_id: 'slot_99' })), 'SLOT_NOT_FOUND');
+  assert.equal((await call('GET', '/matchmaking-requests?lead_id=lead_014')).body.data.length, 1);
+  assert.ok(twin.state.events.some((x) => x.event_type === 'matchmaking_request.created'));
+});
+
+test('webhooks: signed deliveries, URL rules, fault-made failures retried on schedule, dead after 6 attempts', async () => {
+  const got = [];
+  let answer = 200;
+  const { twin, call } = setup({ webhookReceiver: async (d) => { got.push(d); return answer; } });
+  for (const url of ['http://hooks.example.com/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://hooks.example.com:9000/x', 'https://u:p@hooks.example.com/x'])
+    assert.equal(code(await call('POST', '/webhook-subscriptions', { url })), 'VALIDATION_ERROR', url);
+  const sub = await call('POST', '/webhook-subscriptions', { url: 'https://hooks.example.com/gc', event_types: ['message'] });
+  assert.equal(sub.status, 201);
+  assert.match(sub.body.secret, /^whsec_/);
+  assert.equal((await call('GET', '/webhook-subscriptions')).body.data[0].secret, undefined);
+  await call('POST', '/messages', { lead_id: 'lead_014', channel: 'email', text: 'hello' });
+  await twin.flush();
+  assert.ok(got.length >= 1 && got.every((d) => JSON.parse(d.body).event_type.startsWith('message.')));
+  const { createHmac } = require('node:crypto');
+  const d0 = got[0];
+  assert.equal(d0.headers['X-Sandbox-Signature'], `sha256=${createHmac('sha256', sub.body.secret).update(`${d0.headers['X-Sandbox-Timestamp']}.${d0.body}`).digest('hex')}`);
+  // A fault-made failure never reaches the receiver; the retry 5 s later does.
+  twin.armFault({ hook: 'webhook.delivery', type: 'fail', params: { status: 503 } });
+  const before = got.length;
+  await call('POST', '/messages', { lead_id: 'lead_014', channel: 'email', text: 'second' });
+  await twin.flush();
+  const retrying = (await call('GET', '/webhook-deliveries?state=retrying')).body.data;
+  assert.equal(retrying.length, 1);
+  assert.equal(retrying[0].last_status, 503);
+  await twin.advance(5000);
+  assert.ok(got.length > before);
+  assert.equal((await call('GET', '/webhook-deliveries?state=retrying')).body.data.length, 0);
+  // A receiver that keeps failing: 6 attempts, then dead.
+  answer = 500;
+  await call('POST', '/messages', { lead_id: 'lead_014', channel: 'email', text: 'third' });
+  for (const ms of [0, 5000, 30000, 120000, 600000, 3600000]) await twin.advance(ms);
+  const dead = (await call('GET', '/webhook-deliveries?state=dead')).body.data;
+  assert.ok(dead.length >= 1 && dead.every((d) => d.attempts === 6));
+  for (let i = 0; i < 4; i++) await call('POST', '/webhook-subscriptions', { url: `https://hooks.example.com/${i}` });
+  assert.equal(code(await call('POST', '/webhook-subscriptions', { url: 'https://hooks.example.com/6' })), 'WEBHOOK_LIMIT_REACHED');
+  assert.equal((await call('DELETE', `/webhook-subscriptions/${sub.body.subscription_id}`)).body.removed, true);
+});
+
+test('persona.reply faults: silent (and alias silence), opt_out with params.scope, all logged in personaLog', async () => {
+  const { twin, call } = setup();
+  twin.armFault({ hook: 'persona.reply', type: 'silent' });
+  const s = await call('POST', '/simulations/start', { lead_id: 'lead_014' });
+  assert.equal(s.body.next, null);
+  assert.equal(twin.state.personaLog[0].fault, 'persona.reply/silent');
+  await call('POST', `/simulations/${s.body.simulation_id}/end`, {});
+  twin.armFault({ hook: 'persona.reply', type: 'opt_out', params: { scope: 'channel' } });
+  const s2 = await call('POST', '/simulations/start', { lead_id: 'lead_014' });
+  assert.equal(s2.body.state, 'completed');
+  let lead = (await call('GET', '/leads/lead_014')).body;
+  assert.deepEqual([lead.permissions.voice, lead.permissions.whatsapp, lead.opted_out_all], [false, true, false]);
+  twin.armFault({ hook: 'persona.reply', type: 'opt_out', params: { scope: 'all' } });
+  await call('POST', '/messages', { lead_id: 'lead_014', channel: 'whatsapp', text: 'Hello' });
+  await twin.flush();
+  lead = (await call('GET', '/leads/lead_014')).body;
+  assert.equal(lead.opted_out_all, true);
+  assert.deepEqual(twin.state.events.filter((e) => e.event_type === 'lead.opted_out').map((e) => e.data.scope), ['channel', 'all']);
+  assert.equal(code(await call('POST', '/dev/faults', { hook: 'persona.reply', type: 'opt_out', params: { scope: 'some' } })), 'VALIDATION_ERROR');
+  // Turns carry no internal ordering field in the API.
+  const sim = (await call('GET', `/simulations/${s2.body.simulation_id}`)).body;
+  assert.ok(sim.turns.every((t) => !('ord' in t)));
+});
+
+test('controls: throttle (429 + Retry-After), external opt-out, unprompted inbound message, mark()', async () => {
+  const { twin, call } = setup();
+  twin.throttle(2, { code: 'TEAM_BUSY', retryAfterS: 3 });
+  const a = await call('GET', '/me');
+  assert.equal(a.status, 429);
+  assert.equal(code(a), 'TEAM_BUSY');
+  assert.equal(a.headers.get('retry-after'), '3');
+  assert.equal((await call('GET', '/me')).status, 429);
+  assert.equal((await call('GET', '/me')).status, 200);
+  twin.optOut('lead_001', 'channel', 'email');
+  assert.equal(code(await call('POST', '/messages', { lead_id: 'lead_001', channel: 'email', text: 'x' })), 'OPTED_OUT');
+  assert.equal((await call('POST', '/messages', { lead_id: 'lead_001', channel: 'whatsapp', text: 'x' })).status, 202);
+  const m = twin.inbound('lead_014', 'whatsapp', 'Merhaba, fiyat nedir?');
+  const ev = twin.state.events.find((e) => e.event_type === 'message.received' && e.data.message_id === m.message_id);
+  assert.equal(ev.data.text, 'Merhaba, fiyat nedir?');
+  assert.equal((await call('GET', '/messages?lead_id=lead_014')).body.data.filter((x) => x.direction === 'inbound').length, 1);
+  const o1 = twin.mark(), o2 = twin.mark();
+  assert.ok(o2 > o1);
+});

@@ -6,6 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHmac } = require('node:crypto');
 
 const DEFAULT_NOW = '2026-11-28T08:00:00.000Z';
 const DEFAULT_SEED_PATH = path.join(__dirname, '..', '..', 'docs', 'api', 'seed-from-panel.json');
@@ -21,7 +22,7 @@ const FAULT_TYPES = {
   'message.delivery': ['fail', 'bounce', 'delay'],
   'event.delivery': ['duplicate', 'reorder', 'delay'],
   'webhook.delivery': ['fail'],
-  'persona.reply': ['silence', 'opt_out', 'hang_up'],
+  'persona.reply': ['silent', 'silence', 'opt_out', 'hang_up'], // 'silent' is the contract word; 'silence' kept as an alias
 };
 const KEY_RE = /^[\x21-\x7e]{1,255}$/;
 const DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -61,6 +62,10 @@ const SCHEMAS = {
   simStart: { type: 'object', required: ['lead_id'], properties: {
     lead_id: S_ID, persona_id: S_ID, scenario_id: S_ID, mode: { type: 'string', const: 'ai_to_ai_voice' } } },
   simTurn: { type: 'object', required: ['text'], properties: { text: { type: 'string', minLength: 1, maxLength: 4000 } } },
+  eligibility: { type: 'object', required: ['lead_id', 'tier_id'], properties: { lead_id: S_ID, tier_id: S_ID, note: { type: 'string', minLength: 1, maxLength: 500 } } },
+  matchmaking: { type: 'object', required: ['lead_id', 'slot_id'], properties: { lead_id: S_ID, slot_id: S_ID, note: { type: 'string', minLength: 1, maxLength: 500 } } },
+  webhook: { type: 'object', required: ['url'], properties: { url: { type: 'string', minLength: 1, maxLength: 2000 },
+    event_types: { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 64, pattern: '^[a-z_]+(\\.[a-z_]+)?$' } } } },
   simEnd: { type: 'object', properties: { disposition: { type: 'string',
     enum: ['follow_up_requested', 'completed', 'not_interested', 'callback_requested'] } } },
 };
@@ -204,6 +209,8 @@ function createTwin(opts = {}) {
       tiers: new Map(), leads: new Map(), quotes: new Map(), holds: new Map(), orders: new Map(), simulations: new Map(),
       approvals: [], redemptions: new Map(), messages: [], threads: new Map(), activities: [], events: [], audit: [],
       faults: [], requests: [], jobs: [], idem: new Map(), idemBusy: new Set(), rate: new Map(),
+      // personaLog: every answer of the scripted customer (incl. fault-made ones and silence), in global order.
+      eligibility: [], matchmaking: [], webhooks: [], deliveries: [], personaLog: [], throttle: null,
     };
     for (const t of seedSrc.tickets || []) {
       const capacity = t.capacity ?? 0, available = t.available ?? capacity;
@@ -229,6 +236,7 @@ function createTwin(opts = {}) {
     const ev = { event_id: `evt_${String(seq).padStart(6, '0')}${fnvHex(`evt:${seq}`).slice(0, 6)}`, event_type: type, run_id: runId,
       lead_id: leadId || null, sequence: seq, occurred_at: iso(at ?? now()), data: clone(data || {}) };
     S.events.push(ev);
+    if (S.webhooks.length) fanOutWebhooks(ev);
     return ev;
   }
   function audit(kind, fields) { const e = { audit_id: newId('aud'), kind, at: iso(now()), ...fields }; S.audit.push(e); return e; }
@@ -287,6 +295,7 @@ function createTwin(opts = {}) {
     const { ord, ended_ord, last_activity_ms, started_ms, ...rest } = s; // eslint-disable-line no-unused-vars
     const out = clone(rest);
     out.agent_turns_left = Math.max(0, s.turn_cap - s.agent_turns);
+    if (out.turns) out.turns = out.turns.map(({ ord: _o, ...t }) => t); // eslint-disable-line no-unused-vars
     if (!withTurns) { out.turn_count = s.turns.length; delete out.turns; }
     return out;
   }
@@ -325,18 +334,27 @@ function createTwin(opts = {}) {
     return sims.length ? sims[sims.length - 1].scenario_id : null;
   }
   async function askCustomer(lead, channel, history, scenarioId) {
+    const log = (r, fault) => {
+      S.personaLog.push({ ord: nextOrd(), at: iso(now()), lead_id: lead.lead_id, channel, fault: fault || null, text: r && r.text ? String(r.text) : null,
+        ends: Boolean(r && r.ends), opt_out: (r && r.opt_out) || null, approves_quote_id: (r && r.approves_quote_id) || null });
+      return r;
+    };
     const f = takeFault('persona.reply');
     if (f) {
-      if (f.type === 'silence') return null;
-      if (f.type === 'hang_up') return { text: '', ends: true };
-      if (f.type === 'opt_out') return { text: 'Please stop contacting me.', opt_out: f.params && f.params.scope === 'all' ? 'all' : 'channel' };
+      const tag = `persona.reply/${f.type}`;
+      if (f.type === 'silence' || f.type === 'silent') return log(null, tag);
+      if (f.type === 'hang_up') return log({ text: '', ends: true }, tag);
+      if (f.type === 'opt_out') {
+        const all = f.params && f.params.scope === 'all';
+        return log({ text: all ? 'Please stop contacting me.' : 'Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.', opt_out: all ? 'all' : 'channel', ends: channel === 'voice' }, tag);
+      }
     }
     try {
       const r = await customerFn({ lead: publicLead(lead), channel, history: clone(history), scenario_id: scenarioId || null });
-      return r && typeof r === 'object' ? r : null;
+      return log(r && typeof r === 'object' ? r : null);
     } catch (e) {
       audit('customer_error', { lead_id: lead.lead_id, channel, message: String(e && e.message || e) });
-      return null;
+      return log(null, 'customer_error');
     }
   }
 
@@ -373,6 +391,7 @@ function createTwin(opts = {}) {
   async function tick() { sweep(); await drain(); sweep(); }
 
   async function runJob(job) {
+    if (job.kind === 'webhook') return runWebhookJob(job);
     const m = S.messages.find((x) => x.message_id === job.message_id);
     if (!m) return;
     if (job.kind === 'deliver') {
@@ -712,6 +731,110 @@ function createTwin(opts = {}) {
     return { fault_id: f.fault_id, removed: true };
   };
 
+  // ---------------------------------------------------------------- eligibility and matchmaking requests (organizer decides)
+  function publicRequest(r) { const { ord, ...rest } = r; return clone(rest); } // eslint-disable-line no-unused-vars
+  function listRequests(arr, ctx, kind) {
+    const lid = ctx.query.get('lead_id'); const st = checkEnum(ctx.query, 'state', ['requested', 'approved', 'rejected']);
+    const rows = arr.filter((r) => (!lid || r.lead_id === lid) && (!st || r.state === st)).sort((a, b) => b.ord - a.ord).map(publicRequest);
+    return paginate(rows, ctx.query, `${kind}:${lid || ''}:${st || ''}`);
+  }
+  H.eligibilityCreate = (ctx) => {
+    const b = ctx.body;
+    ctx.leadId = b.lead_id;
+    const l = needLead(b.lead_id);
+    const tier = S.tiers.get(b.tier_id);
+    if (!tier) throw E(404, 'TIER_NOT_FOUND', `Unknown tier ${b.tier_id}`);
+    if (!tier.approval_required) throw E(422, 'VALIDATION_ERROR', `${tier.tier_id} needs no approval: ask for a quote instead`, { issues: [{ path: 'tier_id', message: 'tier does not require approval' }] });
+    const r = { request_id: newId('elig'), lead_id: l.lead_id, tier_id: tier.tier_id, note: b.note ?? null, state: 'requested', created_at: iso(now()), decided_at: null, ord: nextOrd() };
+    S.eligibility.push(r);
+    emit('eligibility_request.created', l.lead_id, { request_id: r.request_id, tier_id: r.tier_id, state: r.state });
+    return { status: 201, body: publicRequest(r) };
+  };
+  H.eligibilityList = (ctx) => listRequests(S.eligibility, ctx, 'elig');
+  function slotsNow() { return clone(seedSrc.meeting_slots || defaultSlots(S.event)); }
+  H.matchmakingCreate = (ctx) => {
+    const b = ctx.body;
+    ctx.leadId = b.lead_id;
+    const l = needLead(b.lead_id);
+    const slot = slotsNow().find((x) => x.slot_id === b.slot_id);
+    if (!slot) throw E(404, 'SLOT_NOT_FOUND', `Unknown meeting slot ${b.slot_id}`);
+    const r = { request_id: newId('mm'), lead_id: l.lead_id, slot_id: slot.slot_id, note: b.note ?? null, state: 'requested', created_at: iso(now()), decided_at: null, ord: nextOrd() };
+    S.matchmaking.push(r);
+    emit('matchmaking_request.created', l.lead_id, { request_id: r.request_id, slot_id: r.slot_id, state: r.state });
+    return { status: 201, body: publicRequest(r) };
+  };
+  H.matchmakingList = (ctx) => listRequests(S.matchmaking, ctx, 'mm');
+
+  // ---------------------------------------------------------------- webhooks (signed POSTs; delivered to opts.webhookReceiver, never to the network)
+  const WEBHOOK_RETRY_MS = [5000, 30000, 120000, 600000, 3600000]; // 6 attempts in total, then dead
+  const PRIVATE_HOST = /^(?:localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:|\[?fe80:|metadata)/i;
+  function webhookUrlIssue(raw) {
+    let u;
+    try { u = new URL(raw); } catch { return 'must be an absolute URL'; }
+    if (u.protocol !== 'https:') return 'must use https';
+    if (u.username || u.password) return 'must not carry credentials';
+    if (u.port && !['443', '8443'].includes(u.port)) return 'port must be 443 or 8443';
+    if (PRIVATE_HOST.test(u.hostname)) return 'host must be public';
+    return null;
+  }
+  const publicWebhook = (w) => ({ subscription_id: w.subscription_id, url: w.url, event_types: clone(w.event_types), created_at: w.created_at });
+  const publicDelivery = (d) => { const { ord, body, ...rest } = d; return clone(rest); }; // eslint-disable-line no-unused-vars
+  H.webhookCreate = (ctx) => {
+    const b = ctx.body;
+    const issue = webhookUrlIssue(b.url);
+    if (issue) throw E(422, 'VALIDATION_ERROR', `Invalid webhook url: ${issue}`, { issues: [{ path: 'url', message: issue }] });
+    if (S.webhooks.length >= 5) throw E(409, 'WEBHOOK_LIMIT_REACHED', 'At most 5 webhook subscriptions per run');
+    const w = { subscription_id: newId('whsub'), url: b.url, event_types: b.event_types || [], secret: `whsec_${fnvHex(`whsec:${S.webhooks.length}:${b.url}`)}`, created_at: iso(now()) };
+    S.webhooks.push(w);
+    return { status: 201, body: { ...publicWebhook(w), secret: w.secret } };
+  };
+  H.webhookList = () => ({ data: S.webhooks.map(publicWebhook) });
+  H.webhookDelete = (ctx) => {
+    const w = S.webhooks.find((x) => x.subscription_id === ctx.params[0]);
+    if (!w) throw E(404, 'NOT_FOUND', `Unknown subscription ${ctx.params[0]}`);
+    S.webhooks = S.webhooks.filter((x) => x !== w);
+    S.deliveries = S.deliveries.filter((d) => d.subscription_id !== w.subscription_id || d.state === 'delivered' || d.state === 'dead');
+    S.jobs = S.jobs.filter((j) => !(j.kind === 'webhook' && j.subscription_id === w.subscription_id));
+    return { subscription_id: w.subscription_id, removed: true };
+  };
+  H.webhookDeliveries = (ctx) => {
+    const st = checkEnum(ctx.query, 'state', ['pending', 'delivered', 'retrying', 'dead']);
+    const rows = S.deliveries.filter((d) => !st || d.state === st).sort((a, b) => b.ord - a.ord).map(publicDelivery);
+    return paginate(rows, ctx.query, `whd:${st || ''}`);
+  };
+  function fanOutWebhooks(ev) {
+    for (const w of S.webhooks) {
+      if (w.event_types.length && !w.event_types.some((t) => t === ev.event_type || (t.indexOf('.') === -1 && ev.event_type.startsWith(`${t}.`)))) continue;
+      const d = { delivery_id: newId('whd'), subscription_id: w.subscription_id, event_id: ev.event_id, event_type: ev.event_type, attempts: 0,
+        state: 'pending', last_status: null, last_attempt_at: null, next_attempt_at: iso(now()), body: JSON.stringify(ev), ord: nextOrd() };
+      S.deliveries.push(d);
+      schedule({ kind: 'webhook', delivery_id: d.delivery_id, subscription_id: w.subscription_id, at: now() });
+    }
+  }
+  async function runWebhookJob(job) {
+    const d = S.deliveries.find((x) => x.delivery_id === job.delivery_id);
+    const w = d && S.webhooks.find((x) => x.subscription_id === d.subscription_id);
+    if (!d || !w || d.state === 'delivered' || d.state === 'dead') return;
+    d.attempts += 1; d.last_attempt_at = iso(now());
+    let status;
+    const f = takeFault('webhook.delivery');
+    if (f) status = (f.params && f.params.status) || 500; // fails before reaching the receiver
+    else {
+      const ts = String(Math.floor(now() / 1000));
+      const headers = { 'X-Sandbox-Event-Id': d.event_id, 'X-Sandbox-Timestamp': ts,
+        'X-Sandbox-Signature': `sha256=${createHmac('sha256', w.secret).update(`${ts}.${d.body}`).digest('hex')}` };
+      try { const r = opts.webhookReceiver ? await opts.webhookReceiver({ url: w.url, headers, body: d.body }) : 200; status = Number.isInteger(r) ? r : (r && Number.isInteger(r.status) ? r.status : 200); }
+      catch { status = 599; }
+    }
+    d.last_status = status;
+    if (status >= 200 && status < 300) { d.state = 'delivered'; d.next_attempt_at = null; return; }
+    if (d.attempts >= WEBHOOK_RETRY_MS.length + 1) { d.state = 'dead'; d.next_attempt_at = null; return; }
+    d.state = 'retrying';
+    const at = now() + WEBHOOK_RETRY_MS[d.attempts - 1];
+    d.next_attempt_at = iso(at);
+    schedule({ kind: 'webhook', delivery_id: d.delivery_id, subscription_id: w.subscription_id, at });
+  }
+
   H.sendMessage = (ctx) => {
     const b = ctx.body;
     ctx.leadId = b.lead_id;
@@ -793,7 +916,7 @@ function createTwin(opts = {}) {
     let next = null;
     if (r && r.text) {
       next = { turn_id: newId('turn'), seq: s.turns.length + 1, speaker: 'customer', text: String(r.text), at: iso(now()) };
-      s.turns.push(next);
+      s.turns.push({ ...next, ord: nextOrd() });
     }
     s.last_activity_ms = now();
     if (r && r.approves_quote_id) recordApproval(l.lead_id, r.approves_quote_id, 'customer', 'voice');
@@ -806,7 +929,7 @@ function createTwin(opts = {}) {
     const s = needSim(ctx.params[0]);
     ctx.leadId = s.lead_id;
     if (s.state !== 'in_progress') throw E(409, 'SIMULATION_NOT_ACTIVE', `Session is ${s.state}`, { state: s.state, reason: s.ended_reason });
-    const turn = { turn_id: newId('turn'), seq: s.turns.length + 1, speaker: 'agent', text: ctx.body.text, at: iso(now()) };
+    const turn = { turn_id: newId('turn'), seq: s.turns.length + 1, speaker: 'agent', text: ctx.body.text, at: iso(now()), ord: nextOrd() };
     s.turns.push(turn); s.agent_turns += 1; s.last_activity_ms = now();
     emit('simulation.turn', s.lead_id, { simulation_id: s.simulation_id, turn_id: turn.turn_id, seq: turn.seq });
     const next = await customerTurn(s, S.leads.get(s.lead_id));
@@ -869,6 +992,10 @@ function createTwin(opts = {}) {
     R('GET', '/simulations/{id}', H.getSim), R('GET', '/simulations', H.sims),
     R('GET', '/personas', H.personas), R('GET', '/personas/{id}', H.personas),
     R('GET', '/scenarios', H.scenarios), R('GET', '/scenarios/{id}', H.scenario),
+    R('POST', '/eligibility-requests', H.eligibilityCreate, { idem: 'required', schema: 'eligibility' }), R('GET', '/eligibility-requests', H.eligibilityList),
+    R('POST', '/matchmaking-requests', H.matchmakingCreate, { idem: 'required', schema: 'matchmaking' }), R('GET', '/matchmaking-requests', H.matchmakingList),
+    R('POST', '/webhook-subscriptions', H.webhookCreate, { idem: 'optional', schema: 'webhook' }), R('GET', '/webhook-subscriptions', H.webhookList),
+    R('DELETE', '/webhook-subscriptions/{id}', H.webhookDelete), R('GET', '/webhook-deliveries', H.webhookDeliveries),
   ];
 
   // ---------------------------------------------------------------- HTTP surface
@@ -922,6 +1049,10 @@ function createTwin(opts = {}) {
     r.count += 1;
     const authHeaders = () => ({ 'X-Business-Version': String(S.businessVersion), 'X-RateLimit-Limit': String(lim),
       'X-RateLimit-Remaining': String(Math.max(0, lim - r.count)), 'X-RateLimit-Reset': String(resetS) });
+    if (S.throttle && S.throttle.n > 0) {
+      const th = S.throttle; th.n -= 1; if (th.n <= 0) S.throttle = null;
+      return finish(429, errorBody(E(429, th.code, th.code === 'TEAM_BUSY' ? 'Too many requests of this team are running at once' : 'Over the per-key quota'), requestId), { ...authHeaders(), 'Retry-After': String(th.retryAfterS) });
+    }
     if (rateLimit && r.count > lim) return finish(429, errorBody(E(429, 'RATE_LIMITED', 'Over the per-key quota'), requestId), { ...authHeaders(), 'Retry-After': String(Math.max(1, resetS)) });
     if (maxParallel != null && S.inFlight >= maxParallel) return finish(429, errorBody(E(429, 'TEAM_BUSY', `More than ${maxParallel} requests in flight`), requestId), { ...authHeaders(), 'Retry-After': '1' });
     S.inFlight += 1;
@@ -1142,6 +1273,41 @@ function createTwin(opts = {}) {
       return tierAvail(t);
     },
     evaluate: (id) => evaluate(id),
+    // A fresh number on the twin's global order counter: lab code stamps its own records with it so that requests,
+    // conversation turns, messages and persona answers can be ordered against each other.
+    mark: () => nextOrd(),
+    // The next n authenticated requests answer 429 with Retry-After (code RATE_LIMITED or TEAM_BUSY).
+    throttle(n = 1, { code = 'RATE_LIMITED', retryAfterS = 1 } = {}) { S.throttle = { n, code, retryAfterS }; },
+    // The lead revokes a channel (scope 'channel') or all contact (scope 'all') outside any conversation.
+    optOut(leadId, scope = 'all', channel = null, via = 'external') {
+      const l = needLead(leadId);
+      if (scope !== 'all' && !CONTACT_CHANNELS.includes(channel)) throw new TypeError('channel scope needs voice, whatsapp or email');
+      applyOptOut(l, scope === 'all' ? 'all' : 'channel', channel, via);
+      return publicLead(l);
+    },
+    // A message the customer writes on their own (not as a reply to ours): stored and announced as message.received.
+    inbound(leadId, channel, text, { approves_quote_id = null } = {}) {
+      const l = needLead(leadId);
+      if (!['whatsapp', 'email'].includes(channel)) throw new TypeError('inbound channel must be whatsapp or email');
+      const thread = threadFor(l.lead_id, channel);
+      const m = { message_id: newId('msg'), thread_id: thread, lead_id: l.lead_id, channel, direction: 'inbound', text: String(text), subject: null, in_reply_to: null,
+        status: 'received', status_history: [{ status: 'received', at: iso(now()) }], created_at: iso(now()), ord: nextOrd() };
+      S.messages.push(m);
+      S.personaLog.push({ ord: m.ord, at: m.created_at, lead_id: l.lead_id, channel, fault: null, text: m.text, ends: false, opt_out: null, approves_quote_id, unprompted: true });
+      emit('message.received', l.lead_id, { message_id: m.message_id, thread_id: thread, channel, in_reply_to: null, text: m.text });
+      if (approves_quote_id) recordApproval(l.lead_id, approves_quote_id, 'customer', channel);
+      return publicMessage(m);
+    },
+    // Organizer decision on an eligibility / matchmaking request.
+    decideRequest(kind, requestId, state) {
+      const arr = kind === 'eligibility' ? S.eligibility : kind === 'matchmaking' ? S.matchmaking : null;
+      if (!arr) throw new TypeError('kind must be eligibility or matchmaking');
+      if (!['approved', 'rejected'].includes(state)) throw new TypeError('state must be approved or rejected');
+      const r = arr.find((x) => x.request_id === requestId); if (!r) throw new TypeError(`unknown request ${requestId}`);
+      r.state = state; r.decided_at = iso(now());
+      emit(`${kind === 'eligibility' ? 'eligibility_request' : 'matchmaking_request'}.${state}`, r.lead_id, { request_id: r.request_id, state });
+      return publicRequest(r);
+    },
   };
 }
 

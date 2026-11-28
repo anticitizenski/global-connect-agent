@@ -980,6 +980,9 @@ async function main(argv = process.argv.slice(2)) {
   return fleetMain(a);
 }
 
-module.exports = { warmUp, runOne, minimise, checkInvariants, emptySummary, addResult, mergeSummary, moneyIn, moneyViolations, hasGuaranteeWord, purchaseQuestion, keyStems, META_RE, DEFAULT_CFG, personaFor, makeDecider };
+module.exports = { warmUp, runOne, minimise, checkInvariants, emptySummary, addResult, mergeSummary, moneyIn, moneyViolations, hasGuaranteeWord, purchaseQuestion, keyStems, META_RE, DEFAULT_CFG, personaFor, makeDecider,
+  // Building blocks reused by the scenario lab (src/gc/lab.js): world data, the engine's line tables, the competent model.
+  world, goodReply, baseTurn, travelClaimSentences, fold, LIST_PRICES,
+  ENGINE: { OBJ, OPENINGS, ACCEPT, MISS, LEAVE, PRICE_Q, OFFER_Q, YES_LINE, PRICE_SAID, GOOD } };
 
 if (require.main === module) main().then(code => process.exit(code), err => { console.error(err); process.exit(2); });
