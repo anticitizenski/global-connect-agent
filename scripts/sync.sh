@@ -46,6 +46,8 @@ BUSY=""
 for f in .runs/*.busy; do [ -e "$f" ] && BUSY="$(basename "$f" .busy)" && break; done
 pgrep -f "codex exec -C $ROOT" >/dev/null 2>&1 && BUSY="codex-builder"
 
+# shapes of real keys (test placeholders like 'sk-test' are too short to match)
+SECRET_RE='sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{30,}|gh[pous]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
 run_tests() { npm test --silent >/dev/null 2>.runs/sync-test.err; }
 
 if ! git fetch -q origin 2>>.runs/sync-git.err; then say "FETCH_FAILED"; exit 0; fi
@@ -58,6 +60,12 @@ if [ "$DIRTY" -gt 0 ] && [ -z "$BUSY" ]; then
     rm -f .runs/sync-last-testfail
     FILES="$(git status --porcelain | awk '{print $NF}' | head -6 | tr '\n' ' ')"
     git add -A
+    # never let a key or token into git history
+    if git diff --cached -U0 | grep -E '^\+' | grep -qE "$SECRET_RE"; then
+      git reset -q
+      say "SECRET_BLOCKED a key or token was in the changes; nothing committed. Put keys only in .env"
+      exit 0
+    fi
     MSG="sync($(hostname -s 2>/dev/null || echo host)): ${FILES}"
     [ -n "${SYNC_COMMIT_TRAILER:-}" ] && MSG="${MSG}"$'\n\n'"${SYNC_COMMIT_TRAILER}"
     git commit -q -m "$MSG" && say "COMMITTED $(git rev-parse --short HEAD) ${FILES}"
@@ -86,6 +94,9 @@ if [ "$INCOMING" -gt 0 ]; then
     if git pull -q --rebase origin "$BRANCH" 2>>.runs/sync-git.err; then
       rm -f "$LAST_FILE"
       say "PULLED ${OLD}..$(git rev-parse --short HEAD) ${LIST}"
+      if git diff "${OLD}..HEAD" | grep -E '^\+' | grep -qE "$SECRET_RE"; then
+        say "SECRET_INCOMING a pulled commit contains a key or token: rotate it and move it to .env"
+      fi
       run_tests || say "TESTS_FAIL_AFTER_PULL see .runs/sync-test.err"
     else
       git rebase --abort 2>/dev/null
