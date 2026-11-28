@@ -109,7 +109,8 @@ function scalingPlan(rows, names) {
   const plan = {};
   for (const f of names) {
     const v = rows.map(r => Number(r.features[f] ?? 0));
-    const min = Math.min(...v); const max = Math.max(...v);
+    let min = Infinity, max = -Infinity;   // (no spread: hundreds of thousands of asks exceed the argument limit)
+    for (const x of v) { if (x < min) min = x; if (x > max) max = x; }
     const mean = v.reduce((a, b) => a + b, 0) / (v.length || 1);
     const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length || 1));
     if (!(sd > 1e-12)) plan[f] = { use: false, why: v.length ? `constant ${min} in training asks` : 'no training asks' };
@@ -133,7 +134,18 @@ function fit(rows, { l2 = 1, features = null, sampleWeights = null, withSe = tru
   const names = features ? features.slice().sort() : featureNames(asks);
   const plan = scalingPlan(asks, names);
   const used = names.filter(f => plan[f].use);
-  const X = design(asks, used, plan); const y = asks.map(r => (r.yes_now ? 1 : 0));
+  let X = design(asks, used, plan); let y = asks.map(r => (r.yes_now ? 1 : 0));
+  // Identical (features, label) rows collapse into one weighted row: the likelihood is the same, the optimiser is
+  // hundreds of times faster on the exploration corpus (360,000 asks, a few thousand distinct feature patterns).
+  if (!sampleWeights) {
+    const idx = new Map(); const X2 = []; const y2 = []; const w2 = [];
+    X.forEach((x, i) => {
+      const k = `${y[i]}|${x.join(',')}`;
+      const j = idx.get(k);
+      if (j === undefined) { idx.set(k, X2.length); X2.push(x); y2.push(y[i]); w2.push(1); } else w2[j]++;
+    });
+    if (X2.length < X.length) { X = X2; y = y2; sampleWeights = Float64Array.from(w2); }
+  }
   const { beta, hessian, converged, iters } = irls(X, y, l2, { sampleWeights });
   const weights = {}; let intercept = beta[0]; const se = {};
   const diag = withSe ? invDiag(hessian) : null;
@@ -182,7 +194,7 @@ function evaluate(model, rows) {
 
 // ---------------------------------------------------------------- model selection and uncertainty
 function familyFolds(rows, k, seed) {
-  const keys = C.shuffled([...new Set(rows.map(r => String(r.split_key)))].sort(), seed);
+  const keys = C.shuffled([...new Set(rows.map(C.familyKey))].sort(), seed);
   const folds = Array.from({ length: Math.min(k, keys.length) }, () => new Set());
   keys.forEach((key, i) => folds[i % folds.length].add(key));
   return folds;
@@ -194,7 +206,7 @@ function chooseL2(trainRows, { grid = L2_GRID, k = 5, seed = 1, features = null 
   const table = grid.map(l2 => {
     let ll = 0; let n = 0; let br = 0;
     for (const fold of folds) {
-      const tr = asks.filter(r => !fold.has(String(r.split_key))); const te = asks.filter(r => fold.has(String(r.split_key)));
+      const tr = asks.filter(r => !fold.has(C.familyKey(r))); const te = asks.filter(r => fold.has(C.familyKey(r)));
       if (!tr.length || !te.length) continue;
       const m = fit(tr, { l2, features, withSe: false });
       for (const r of te) { const p = predict(m, r.features); const y = r.yes_now ? 1 : 0; ll -= y ? Math.log(clampP(p)) : Math.log(1 - clampP(p)); br += (p - y) ** 2; n++; }
@@ -206,8 +218,9 @@ function chooseL2(trainRows, { grid = L2_GRID, k = 5, seed = 1, features = null 
 }
 function bootstrapFamilies(trainRows, { l2, B = 200, seed = 7, features = null } = {}) {
   const asks = trainRows.filter(r => r.asked_now);
-  const keys = [...new Set(asks.map(r => String(r.split_key)))].sort();
-  const byKey = new Map(keys.map(k => [k, asks.filter(r => String(r.split_key) === k)]));
+  const keys = [...new Set(asks.map(C.familyKey))].sort();
+  const byKey = new Map(keys.map(k => [k, []]));
+  for (const r of asks) byKey.get(C.familyKey(r)).push(r);
   const rnd = C.mulberry32(seed); const draws = {};
   for (let b = 0; b < B; b++) {
     const sample = [];
@@ -262,7 +275,8 @@ function computeCaveats({ all, trainAsks, model, exclude }) {
   const thin = [...turns.entries()].filter(([, c]) => c.points && c.asks < 5).map(([t]) => t).sort((a, b) => a - b);
   if (thin.length) out.push(`fewer than 5 asks at turn(s) ${thin.join(', ')}: readiness there is extrapolated`);
   const used = Object.keys(model.scaling).filter(f => !model.scaling[f].dropped);
-  const col = v => trainAsks.map(r => Number(r.features[v] ?? 0));
+  const cols = new Map(used.map(v => [v, trainAsks.map(r => Number(r.features[v] ?? 0))]));
+  const col = v => cols.get(v);
   for (let i = 0; i < used.length; i++) {
     for (let j = i + 1; j < used.length; j++) {
       const a = col(used[i]); const b = col(used[j]); const n = a.length;
@@ -283,7 +297,8 @@ function evaluateBySource(model, base, holdoutRows) {
     const rows = holdoutRows.filter(r => (r.source || 'unknown') === s);
     if (!rows.some(r => r.asked_now)) continue;
     const m = evaluate(model, rows); const b = evaluate(base, rows);
-    out[s] = { n: m.n, base_rate: m.base_rate, brier: m.brier, brier_baseline: b.brier, log_loss: m.log_loss, log_loss_baseline: b.log_loss, auc: m.auc, auc_baseline: b.auc };
+    out[s] = { n: m.n, base_rate: m.base_rate, brier: m.brier, brier_baseline: b.brier, log_loss: m.log_loss, log_loss_baseline: b.log_loss, auc: m.auc, auc_baseline: b.auc,
+      reliability: m.reliability, reliability_baseline: b.reliability };
   }
   return out;
 }
@@ -295,12 +310,12 @@ function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = f
   askRows(all); // validates every ask row (frozen features, boolean label) before anything is fitted
   const split = C.splitByKey(all, holdout, seed);
   const trainAsks = split.train.filter(r => r.asked_now); const holdAsks = split.holdout.filter(r => r.asked_now);
-  const holdoutFamiliesWithAsks = new Set(holdAsks.map(r => String(r.split_key))).size;
+  const holdoutFamiliesWithAsks = new Set(holdAsks.map(C.familyKey)).size;
   const reasons = [];
   const totalAsks = trainAsks.length + holdAsks.length;
   if (totalAsks < MIN_ASKS) reasons.push(`only ${totalAsks} asks in the corpus (minimum ${MIN_ASKS})`);
   if (holdoutFamiliesWithAsks < MIN_HOLDOUT_FAMILIES) reasons.push(`only ${holdoutFamiliesWithAsks} held-out families with asks (minimum ${MIN_HOLDOUT_FAMILIES})`);
-  let model = null; let base = null; let cv = null; let evalM = null; let evalB = null; let boot = null; let evalBySource = null;
+  let model = null; let base = null; let cv = null; let evalM = null; let evalB = null; let boot = null; let evalBySource = null; let timeDiagnostic = null;
   const features = featureNames(trainAsks).filter(f => !exclude.includes(f));
   const canFit = trainAsks.some(r => r.yes_now) && trainAsks.some(r => !r.yes_now) && features.length > 0;
   if (!canFit) reasons.push('training asks contain only one label value (or no features): nothing to fit');
@@ -315,13 +330,24 @@ function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = f
       if (!(evalM.brier < evalB.brier)) reasons.push(`hold-out Brier ${evalM.brier.toFixed(4)} is not better than the stage-only baseline ${evalB.brier.toFixed(4)}`);
     } else reasons.push('no asks in the held-out families');
     if (bootstrap > 0) boot = bootstrapFamilies(split.train, { l2: cv.l2, B: bootstrap, seed: seed + 6, features });
+    // Diagnostic only (never written as the weights): the same fit WITH the excluded time features, on the same split.
+    // It shows how much the excluded features would add on held-out families, i.e. what the exclusion costs.
+    if (exclude.length && holdAsks.length) {
+      const withTime = featureNames(trainAsks);
+      if (withTime.length > features.length) {
+        const mt = fit(split.train, { l2: cv.l2, features: withTime, withSe: false });
+        const et = evaluate(mt, split.holdout);
+        timeDiagnostic = { features: exclude, brier: et.brier, log_loss: et.log_loss, auc: et.auc, n: et.n,
+          weights: Object.fromEntries(exclude.map(f => [f, mt.weights[f] ?? 0])), by_source: evaluateBySource(mt, base, split.holdout) };
+      }
+    }
   }
   const caveats = model ? computeCaveats({ all, trainAsks, model, exclude }) : [];
   const flags = model ? honestyFlags({ all, evalBySource }) : [];
   const ok = reasons.length === 0;          // refusals: block writing unless --force
   const provisional = !ok || flags.length > 0; // honesty flags: write, but provisional
   const bySource = {};
-  for (const r of all) { const s = r.source || 'unknown'; const b = (bySource[s] ||= { rows: 0, asks: 0, yes: 0, families: new Set() }); b.rows++; if (r.asked_now) b.asks++; if (r.yes_now) b.yes++; b.families.add(String(r.split_key)); }
+  for (const r of all) { const s = r.source || 'unknown'; const b = (bySource[s] ||= { rows: 0, asks: 0, yes: 0, families: new Set() }); b.rows++; if (r.asked_now) b.asks++; if (r.yes_now) b.yes++; b.families.add(C.familyKey(r)); }
   for (const b of Object.values(bySource)) b.families = b.families.size;
   const artefact = model ? {
     version: 1,
@@ -349,8 +375,9 @@ function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = f
     } : null,
     baseline: { features: BASELINE_FEATURES.slice(), intercept: base.intercept, weights: base.weights, l2: base.l2 },
     cv: { metric: 'log loss, folds = whole training families', table: cv.table, folds: cv.folds },
+    ...(timeDiagnostic ? { diagnostic_with_excluded: { features: timeDiagnostic.features, brier_holdout: timeDiagnostic.brier, log_loss_holdout: timeDiagnostic.log_loss, auc: timeDiagnostic.auc, weights: timeDiagnostic.weights } } : {}),
   } : null;
-  return { ok, provisional, force, reasons, flags, caveats, exclude, artefact, split, model, base, evalM, evalB, evalBySource, rows: all };
+  return { ok, provisional, force, reasons, flags, caveats, exclude, artefact, split, model, base, evalM, evalB, evalBySource, timeDiagnostic, rows: all };
 }
 
 // ---------------------------------------------------------------- report
@@ -447,8 +474,9 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
   L.push('## Where asks were made (asks per cell)', '');
   L.push('A model can only speak about moments where asks were actually made. Cells with decision points but no ask are moments the logged policy never tested.', '');
   L.push('### By agent turn', '', '| turn | decision points | asks | yes after ask | yes rate |', '|---:|---:|---:|---:|---:|');
-  const maxTurn = Math.max(C.MAX_TURNS, ...rows.map(r => r.features.n_turn || 0));
-  const turnCells = cellTable(rows, r => r.features.n_turn, Array.from({ length: maxTurn }, (_, i) => i + 1));
+  let maxTurn = C.MAX_TURNS, minTurn = 1;
+  for (const r of rows) { const t = r.features.n_turn || 0; if (t > maxTurn) maxTurn = t; if (t < minTurn) minTurn = t; }
+  const turnCells = cellTable(rows, r => r.features.n_turn || 0, Array.from({ length: maxTurn - minTurn + 1 }, (_, i) => i + minTurn));
   for (const c of turnCells) L.push(`| ${c.key} | ${c.points} | ${c.asks} | ${c.yes} | ${c.asks ? pct(c.yes / c.asks) : '—'} |`);
   L.push('');
   const stageKey = r => `${r.features.n_objections_raised > 0 ? 'after an objection' : 'before any objection'} / ${r.features.terms_presented ? 'terms already stated' : 'terms not yet stated'}`;
@@ -514,6 +542,23 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
       L.push('| source | held-out asks | yes rate | Brier (model / baseline) | log loss (model / baseline) | AUC (model / baseline) |', '|---|---:|---:|---|---|---|');
       for (const [s, m] of Object.entries(M.by_source)) L.push(`| ${s} | ${m.n} | ${pct(m.base_rate)} | ${f3(m.brier)} / ${f3(m.brier_baseline)} | ${f3(m.log_loss)} / ${f3(m.log_loss_baseline)} | ${f3(m.auc)} / ${f3(m.auc_baseline)} |`);
       L.push('');
+      for (const [s, m] of Object.entries(M.by_source)) {
+        if (!m.reliability) continue;
+        L.push(`Reliability on held-out **${s}** asks:`, '');
+        L.push('| predicted | asks (model) | mean predicted | observed yes | asks (baseline) | baseline mean predicted | baseline observed |', '|---|---:|---:|---:|---:|---:|---:|');
+        m.reliability.forEach((b, i) => { const bb = m.reliability_baseline[i]; L.push(`| ${(b.lo * 100).toFixed(0)}–${(b.hi * 100).toFixed(0)} % | ${b.n} | ${b.n ? pct(b.mean_p) : '—'} | ${b.n ? pct(b.rate) : '—'} | ${bb.n} | ${bb.n ? pct(bb.mean_p) : '—'} | ${bb.n ? pct(bb.rate) : '—'} |`); });
+        L.push('');
+      }
+    }
+    if (res.timeDiagnostic) {
+      const D = res.timeDiagnostic;
+      L.push('### What excluding time costs (diagnostic, not the written weights)', '');
+      L.push(`The same fit with ${D.features.map(f => `\`${f}\``).join(', ')} put back in, scored on the same held-out families:`, '');
+      L.push('| model | Brier | log loss | AUC |', '|---|---:|---:|---:|');
+      L.push(`| written weights (time excluded) | ${f3(M.brier_holdout)} | ${f3(M.log_loss_holdout)} | ${f3(M.auc)} |`);
+      L.push(`| with time features (diagnostic) | ${f3(D.brier)} | ${f3(D.log_loss)} | ${f3(D.auc)} |`);
+      L.push(`| stage-only baseline (includes \`n_turn\`) | ${f3(M.brier_baseline)} | ${f3(M.log_loss_baseline)} | ${f3(M.auc_baseline)} |`, '');
+      L.push(`Time weights in the diagnostic fit: ${Object.entries(D.weights).map(([f, w]) => `\`${f}\` ${sgn(w)}`).join(', ')}.`, '');
     }
     L.push('### Reliability: does "p %" mean p %?', '');
     L.push('| predicted | asks (model) | mean predicted | observed yes | asks (baseline) | baseline mean predicted | baseline observed |', '|---|---:|---:|---:|---:|---:|---:|');
@@ -526,11 +571,14 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
     const M = A.metrics; const better = M.brier_holdout < M.brier_baseline;
     L.push(`- On ${A.trained_on.holdout_families.length} persona families it never saw, its Brier score is ${f3(M.brier_holdout)} against ${f3(M.brier_baseline)} for a model that only knows the stage: ${better ? 'the customer\'s words add measurable information beyond the stage' : 'the customer\'s words did NOT beat the stage on this hold-out'}.`);
   }
-  L.push('- It describes asks made where the logged (legacy) policy chose to make them. Moments where that policy never asked (see the empty cells) are extrapolation, not evidence.');
+  const hasExplore = rows.some(r => r.source === 'explore');
+  if (hasExplore) L.push('- Most of its asks come from the exploration corpus, where half of the moves were drawn uniformly among the legal ones: asks happened early, late and in every stage, so the weights describe the customer at moments the legacy policy would not have chosen too. The customers are still the offline persona engine ("simulated on local twin"), not people.');
+  else L.push('- It describes asks made where the logged (legacy) policy chose to make them. Moments where that policy never asked (see the empty cells) are extrapolation, not evidence.');
   L.push(`- The label is the customer's very next line only (an unconditional yes, read from the text). Later orders, failed holds, approvals and the conversation outcome never enter the label.`);
   L.push('- Features are frozen before the decision: each comes from the customer\'s last line, earlier lines, or what the agent had already done. The pipeline refuses rows whose features carry post-decision fields.');
   L.push('- The logged customers come from one scripted engine with ~40–100 personas whose answers are nearly fixed per persona; a weight that "works" here may encode which persona script is talking rather than a general law of buying. Treat it as a description of this sandbox.');
-  L.push('- It does not say *when* waiting would raise readiness: that needs asks at deliberately varied moments (the exploration corpus, `source: "explore"`). Refit on that corpus before relying on the timing.');
+  if (!hasExplore) L.push('- It does not say *when* waiting would raise readiness: that needs asks at deliberately varied moments (the exploration corpus, `source: "explore"`). Refit on that corpus before relying on the timing.');
+  else L.push('- Readiness is the chance of a yes to an ask made *now*; it is not the value of the conversation. Whether asking now beats waiting is a different question, measured directly on the exploration corpus in `docs/evidence/kairos-what-matters.md`.');
   L.push('');
   L.push('## What could not be reconstructed from the logs', '');
   L.push('- `legal_moves` (not logged): left `null`. `seed`: none.');
@@ -539,7 +587,7 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
   L.push('- `budget_ge_price` uses the budget the customer stated and the price of a quote that already existed; before the first quote it is 0.5 (unknown), even though the agent could have looked the tier price up.');
   L.push('- The agent\'s own logged intent for the customer\'s reply disagrees with the text in a few cases (e.g. "send the details on WhatsApp" logged as `yes`); the label is read from the customer\'s text, not from the logged intent.');
   L.push('');
-  if (A) {
+  if (A && !hasExplore) {
     L.push('## Refit command', '', 'When the exploration corpus lands:', '', '```');
     L.push(`/opt/homebrew/bin/node src/gc/kairos/fit.js --corpus "/Volumes/KIOXIA/Projects/openai-hackathon/.runs/kairos/corpus/explore-*.jsonl,/Volumes/KIOXIA/Projects/openai-hackathon/.runs/bakeoff/*/conversations.jsonl,/Volumes/KIOXIA/Projects/openai-hackathon/.runs/rehearsal/full/conversations.jsonl" --out src/gc/kairos/weights.json --report docs/evidence/kairos-calibration.md`);
     L.push('```', '');
@@ -552,13 +600,14 @@ module.exports = {
   evaluate, chooseL2, bootstrapFamilies, runPipeline, renderReport, askRows, lastLineKind, personaDeterminism, honestyFlags,
 };
 
-if (require.main === module) {
+if (require.main === module) (async () => {
   const args = process.argv.slice(2);
   const get = (name, dflt = null) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
   const corpusSpec = get('--corpus'); const out = get('--out'); const report = get('--report');
   const force = args.includes('--force');
   if (!corpusSpec || !out) { console.error('usage: node src/gc/kairos/fit.js --corpus "<glob>[,<glob>]" --out weights.json [--report report.md] [--force] [--holdout 0.3] [--seed 1] [--bootstrap 200]'); process.exit(2); }
-  const { rows, stats } = C.loadCorpus(corpusSpec);
+  // Streamed and slimmed (corpus.loadCorpusStream): the exploration corpus does not fit in memory as one string.
+  const { rows, stats } = await C.loadCorpusStream(corpusSpec);
   if (!rows.length) { console.error(`fit: no rows found for --corpus ${corpusSpec}`); process.exit(1); }
   let res;
   const excludeArg = get('--exclude', null);
@@ -572,4 +621,4 @@ if (require.main === module) {
   const M = res.artefact?.metrics;
   console.log(JSON.stringify({ wrote: write ? out : null, provisional: res.provisional, reasons: [...res.reasons, ...res.flags], excluded: res.exclude, rows: rows.length, asks: res.artefact?.trained_on.asks, brier_holdout: M?.brier_holdout, brier_baseline: M?.brier_baseline, auc: M?.auc }));
   if (!res.ok && !force) { console.error(`fit: weights NOT written: ${res.reasons.join('; ')} (use --force to write them marked provisional)`); process.exit(1); }
-}
+})().catch(err => { console.error(err); process.exit(2); });

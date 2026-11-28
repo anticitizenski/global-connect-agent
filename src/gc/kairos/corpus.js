@@ -22,6 +22,10 @@ const POST_DECISION_FIELDS = Object.freeze([
   'final_price_usd_after', 'opted_out', 'stopped_reason',
 ]);
 const POST_DECISION_PREFIXES = Object.freeze(['next_', 'post_', 'after_', 'label_', 'y_']);
+// Bookkeeping of the exploration experiment (explore.js): the logging policy's move, the coin, the propensity, and the
+// customer engine's hidden stage. They describe how a row was produced, never the customer the agent sees, so they
+// can never be features (a readiness model that read twin_stage would be reading the engine's mind).
+const EXPERIMENT_FIELDS = Object.freeze(['twin_stage', 'explored', 'p_move', 'legacy_move', 'chosen', 'split_key', 'persona_id', 'seed']);
 
 function assertFrozen(features, where = 'row') {
   if (!features || typeof features !== 'object' || Array.isArray(features)) throw new Error(`${where}: features must be a flat object`);
@@ -29,6 +33,7 @@ function assertFrozen(features, where = 'row') {
     if (POST_DECISION_FIELDS.includes(k) || POST_DECISION_PREFIXES.some(p => k.startsWith(p))) {
       throw new Error(`${where}: feature "${k}" is known only after the decision; features must be frozen before it`);
     }
+    if (EXPERIMENT_FIELDS.includes(k)) throw new Error(`${where}: feature "${k}" is experiment bookkeeping (how the row was produced), never a feature`);
     if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${where}: feature "${k}" is not a finite number`);
   }
   return true;
@@ -334,6 +339,47 @@ function loadCorpus(spec, opts = {}) {
   return { rows, stats };
 }
 
+// Streaming variant of loadCorpus for files too large to read as one string (the exploration corpus is ~850 MB).
+// Corpus rows are slimmed as they are read: only the fields the readiness pipeline uses are kept, and the features of a
+// row WITHOUT an ask keep only their non-zero entries (the report's cell tables read those; an ask row keeps every
+// feature). Experiment bookkeeping (twin_stage, explored, p_move, legacy_move) is dropped here: it never reaches a fit.
+const SLIM_ALWAYS = new Set(['n_turn', 'terms_presented', 'n_objections_raised']);
+const KEEP = ['v', 'source', 'conv_id', 'persona_id', 'lead_id', 'turn', 'asked_now', 'yes_now', 'split_key', 'outcome'];
+function slimRow(rec) {
+  const r = {};
+  for (const k of KEEP) if (rec[k] !== undefined) r[k] = rec[k];
+  if (rec.asked_now) r.features = rec.features;
+  else { const f = {}; for (const [k, v] of Object.entries(rec.features || {})) if (v || SLIM_ALWAYS.has(k)) f[k] = v; r.features = f; }
+  return r;
+}
+async function loadCorpusStream(spec, opts = {}) {
+  const readline = require('node:readline');
+  const files = expandGlobs(spec, opts.cwd);
+  const rows = [];
+  const stats = { files, conversations: 0, skipped: [], signal_reader: null, by_file: {} };
+  for (const file of files) {
+    const prefix = `${path.basename(path.dirname(file))}:`;
+    let n = 0, ln = 0;
+    const rl = readline.createInterface({ input: fs.createReadStream(file, { highWaterMark: 1 << 22 }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      ln++;
+      if (!line.trim()) continue;
+      let rec;
+      try { rec = JSON.parse(line); } catch { throw new Error(`${file}:${ln}: invalid JSON`); }
+      if (Array.isArray(rec.transcript)) {
+        const reader = opts.reader || getSignalReader();
+        stats.signal_reader = reader.source;
+        stats.conversations++;
+        const r = rowsFromRecord(rec, { source: 'log', convPrefix: prefix, reader });
+        if (!r.rows.length) stats.skipped.push({ file, lead_id: rec.lead_id, persona_id: rec.persona_id, why: r.problems.join('; ') });
+        rows.push(...r.rows); n += r.rows.length;
+      } else if (rec && rec.features && rec.split_key !== undefined) { rows.push(opts.slim === false ? rec : slimRow(rec)); n++; }
+    }
+    stats.by_file[file] = n;
+  }
+  return { rows, stats };
+}
+
 // ---------------------------------------------------------------- split
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -345,20 +391,24 @@ function shuffled(arr, seed) {
   return a;
 }
 
+// The train / hold-out unit: the persona family BEFORE any "+<deviation>" suffix. explore.js writes split_key as
+// fam_<persona mod 20>+<first deviation>; grouping by the whole key would put one family on both sides of the split.
+const familyKey = r => String(r && typeof r === 'object' ? r.split_key : r).split('+')[0];
+
 // Whole families go to one side; never split by row. Returns {train, holdout, trainKeys, holdoutKeys}.
 function splitByKey(rows, holdoutShare = 0.3, seed = 1) {
   if (!(holdoutShare > 0 && holdoutShare < 1)) throw new Error('holdoutShare must be in (0, 1)');
-  const keys = [...new Set(rows.map(r => String(r.split_key)))].sort();
+  const keys = [...new Set(rows.map(familyKey))].sort();
   const nHold = keys.length < 2 ? 0 : Math.min(keys.length - 1, Math.max(1, Math.round(keys.length * holdoutShare)));
   const holdoutKeys = shuffled(keys, seed).slice(0, nHold).sort();
   const hold = new Set(holdoutKeys);
   const train = []; const holdout = [];
-  for (const r of rows) (hold.has(String(r.split_key)) ? holdout : train).push(r);
+  for (const r of rows) (hold.has(familyKey(r)) ? holdout : train).push(r);
   return { train, holdout, trainKeys: keys.filter(k => !hold.has(k)), holdoutKeys };
 }
 
 module.exports = {
-  MAX_TURNS, POST_DECISION_FIELDS, LOCAL_SIGNALS, assertFrozen, localReadSignalsSync, getSignalReader,
+  MAX_TURNS, POST_DECISION_FIELDS, EXPERIMENT_FIELDS, LOCAL_SIGNALS, familyKey, loadCorpusStream, slimRow, assertFrozen, localReadSignalsSync, getSignalReader,
   rowsFromRecord, fromLogs, loadCorpus, expandGlobs, splitByKey, mulberry32, shuffled, customerNext, familyOf,
 };
 

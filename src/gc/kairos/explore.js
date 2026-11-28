@@ -343,6 +343,6 @@ async function main(argv = process.argv.slice(2)) {
 
 if (!isMainThread && workerData && workerData.eps !== undefined) workerMain();
 
-module.exports = { exploreOne, loadSignalReader, readSignalsSync, localReadSignalsSync, SIGNAL_NAMES, EXPLORE_CFG, customerNextOf, twinStageOf, emptyStats, addConversation, mergeStats, finishStats, parseArgs, main };
+module.exports = { exploreOne, outcomeOf, loadSignalReader, readSignalsSync, localReadSignalsSync, SIGNAL_NAMES, EXPLORE_CFG, customerNextOf, twinStageOf, emptyStats, addConversation, mergeStats, finishStats, parseArgs, main };
 
 if (require.main === module && isMainThread) main().then(code => process.exit(code), err => { console.error(err); process.exit(2); });

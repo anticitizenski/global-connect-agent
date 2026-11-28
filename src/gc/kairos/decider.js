@@ -25,6 +25,41 @@ const NOUN = { discover: 'question about the need', answer: 'answer', quote: 'qu
 
 function tryRequire(name) { try { return require(name); } catch { return null; } }
 
+// ------------------------------------------------------------------ the decision rule
+// 'foresight'   README §4: readiness + Monte-Carlo futures on the twin (foresight.js).
+// 'value_table' the move with the highest eventual order rate measured on the exploration corpus for this exact
+//               context (state × legal moves × legacy move), legacy continuation (matters.js valueTable). A move other
+//               than the legacy one is chosen only when its lower bound beats the legacy move: gap − z·SE > 0, where
+//               SE comes from the effective sample sizes. Little data → wide interval → the legacy move (shrinkage).
+// Default: 'foresight', chosen on held-out seeds 2,000,001–2,020,000 (docs/evidence/kairos-policy-comparison.md):
+// foresight +0.56 orders / 100 vs legacy (CI +0.40 … +0.72); value_table at z = 3 returns the legacy move everywhere
+// (no context has evidence beyond noise), at z = 2 it lost 0.15 / 100 on development seeds. opts.rule or GC_KAIROS_RULE
+// selects the other.
+const RULES = Object.freeze(['foresight', 'value_table']);
+const DEFAULT_RULE = 'foresight';
+const VALUE_TABLE_PATH = require('node:path').join(__dirname, 'value-table.json');
+const TABLE_Z = 3;          // many contexts × moves are compared: 2 SE lets noise through (measured: z = 2 lost 0.15 orders / 100 on development seeds 1,000,001–1,020,000)
+const TABLE_MIN_ESS = 100;  // below this effective sample size the normal interval is not trusted: legacy move
+function loadValueTable(p = VALUE_TABLE_PATH) {
+  try { const t = JSON.parse(require('node:fs').readFileSync(p, 'utf8')); return t && t.kind === 'kairos_value_table' ? t : null; } catch { return null; }
+}
+function tableChoice(table, { state, legal, legacy, z = TABLE_Z }) {
+  const key = `${state}#${legal.join(',')}#${legacy}`;
+  const c = table && table.contexts ? table.contexts[key] : null;
+  const L = c && c.moves[legacy];
+  if (!c || !L || L.ipw === null || !(L.ess > 0)) return { move: legacy, key, known: false, gap: 0, lcb: 0 };
+  const seL = Math.sqrt(Math.max(1e-12, L.ipw * (1 - L.ipw)) / L.ess);
+  let best = { move: legacy, key, known: true, gap: 0, lcb: 0, value: L.ipw, value_legacy: L.ipw };
+  for (const m of legal) {
+    const k = c.moves[m];
+    if (m === legacy || !k || k.ipw === null || !(k.ess >= TABLE_MIN_ESS) || !(L.ess >= TABLE_MIN_ESS)) continue;
+    const se = Math.sqrt(Math.max(1e-12, k.ipw * (1 - k.ipw)) / k.ess + seL * seL);
+    const gap = k.ipw - L.ipw; const lcb = gap - z * se;
+    if (lcb > best.lcb) best = { move: m, key, known: true, gap, lcb, value: k.ipw, value_legacy: L.ipw };
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ labelling a real customer line (for observe)
 // Customer text is untrusted input: every reader truncates it first, and no pattern has an unbounded gap.
 const MAX_TEXT = 2000;
@@ -79,6 +114,10 @@ function labelByRules(text) {
 // ------------------------------------------------------------------ the decider
 function createDecider(opts = {}) {
   const mode = opts.mode === 'control' ? 'control' : 'shadow';
+  const ruleName = String(opts.rule ?? process.env.GC_KAIROS_RULE ?? DEFAULT_RULE);
+  const rule = RULES.includes(ruleName) ? ruleName : DEFAULT_RULE;
+  let table = opts.table;   // undefined → value-table.json beside this file (loaded lazily); null → none
+  let tableLoaded = table !== undefined;
   const seed = opts.seed ?? 1;
   const n = opts.n ?? 300;
   const depth = opts.depth ?? 3;
@@ -161,11 +200,24 @@ function createDecider(opts = {}) {
       const legal = Array.isArray(ctx.legalMoves) && ctx.legalMoves.length ? ctx.legalMoves : T.MOVES;
       const priceUsd = (ctx.quote && Number(ctx.quote.total_usd)) || ctx.priceUsd || opts.priceUsd || 169;
       const lang = ctx.lang === 'en' ? 'en' : 'tr';
-      const fs = F.foresee({ twin, weights, readiness: readinessFn() || undefined, features, legalMoves: legal, priceUsd, n, depth, lang,
+      const fs = F.foresee({ twin, weights, readiness: readinessFn() || undefined, features, legalMoves: legal, legacyMove: ctx.legacyMove ?? null, priceUsd, n, depth, lang,
         seed: T.fnv(`${seed}|${leadId}|${ctx.turn ?? 0}`), history: st.history, p });
-      const chosen = fs.candidates.find(c => c.id === fs.chosen) || null;
-      const move = chosen ? chosen.move : ctx.legacyMove ?? null;
-      const why = explain(fs, chosen);
+      let chosen = fs.candidates.find(c => c.id === fs.chosen) || null;
+      let move = chosen ? chosen.move : ctx.legacyMove ?? null;
+      let why = explain(fs, chosen);
+      let tableRec = null;
+      if (rule === 'value_table') {
+        if (!tableLoaded) { table = loadValueTable(); tableLoaded = true; }
+        const tc = tableChoice(table, { state: T.keyOf(T.stateOf(features)), legal, legacy: ctx.legacyMove ?? null });
+        tableRec = { key: tc.key, known: tc.known, gap: r3(tc.gap), lcb: r3(tc.lcb) };
+        if (tc.move && legal.includes(tc.move)) {
+          move = tc.move;
+          chosen = fs.candidates.find(c => c.move === move && !c.blocked) || chosen;
+          why = !tc.known ? `value table: this context was never explored: legacy move ${NOUN[move] || move} kept`
+            : move === ctx.legacyMove ? `value table: no move beats the legacy ${NOUN[move] || move} by more than the noise here (eventual order rate ${Math.round(100 * tc.value_legacy)}%)`
+              : `value table: ${NOUN[move] || move} sells more here than the legacy ${NOUN[ctx.legacyMove] || ctx.legacyMove} (${Math.round(100 * tc.value)}% vs ${Math.round(100 * tc.value_legacy)}% eventual orders, lower bound +${Math.round(100 * tc.lcb)} points)`;
+        }
+      }
 
       // Contributions of the customer's words to readiness (signals read from this line).
       const sig = new Set(Object.keys(signals).filter(k => Number(signals[k]) > 0));
@@ -202,12 +254,12 @@ function createDecider(opts = {}) {
       };
       if (writeTrace) trace.writeTurn(traceDir, record);
       st.pending = { run_id: runId, turn: record.turn, state: s0, move: move || 'answer', label: predLabel, observed: false };
-      return { move, why, readiness: { p: r3(p), prev: r3(b.prev ?? null), threshold: fs.threshold, contrib: st.contrib }, foresight: fs, prediction: { label: predLabel, ...record.prediction }, record };
+      return { move, why, rule, table: tableRec, readiness: { p: r3(p), prev: r3(b.prev ?? null), threshold: fs.threshold, contrib: st.contrib }, foresight: fs, prediction: { label: predLabel, ...record.prediction }, record };
     } catch (err) {
       return legacy(ctx, `kairos error (${short(err && err.message, 60)}): legacy move kept`);
     }
   }
-  return { decide, observe, mode, get loaded() { load(); return { weights: !!weights, twin: !!twin }; } };
+  return { decide, observe, mode, rule, get loaded() { load(); return { weights: !!weights, twin: !!twin }; } };
 }
 
 // The 3 candidates that carry text: the chosen one plus the best others, then at most one instructive blocked one.
@@ -235,4 +287,4 @@ function explain(fs, chosen) {
   return `readiness ${p} is below the ${th} line with ${turns}: one more ${NOUN[chosen.move] || chosen.move} is worth ${usd(chosen.value_usd)} against ${usd(fs.value_ask)} for asking now`;
 }
 
-module.exports = { createDecider, labelText, labelByRules, labelFromSignals, MAX_TEXT, explain, traceCandidates };
+module.exports = { createDecider, tableChoice, loadValueTable, RULES, DEFAULT_RULE, labelText, labelByRules, labelFromSignals, MAX_TEXT, explain, traceCandidates };

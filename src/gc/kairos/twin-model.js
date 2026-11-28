@@ -93,6 +93,10 @@ function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Mat
 
 function validRow(r) { return r && r.features && MOVES.includes(r.move) && Object.prototype.hasOwnProperty.call(LI, r.customer_next); }
 function familyOf(r) { return String(r.split_key || r.persona_id || r.conv_id || 'all'); }
+// The hold-out unit: the persona family before any "+<deviation>" suffix (explore.js writes fam_<n>+<deviation>).
+// Customer types are still clustered over the full key (a family with a stop deviation behaves like an opt-out type),
+// but a family is held out whole, so no deviation of a held-out family is seen in training.
+function baseFamily(f) { return String(f).split('+')[0]; }
 
 function countTables(rows) {
   const cells = {}; const moves = {}; const glob = zeros(); const trans = {};
@@ -238,7 +242,7 @@ function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
   }
   // Hold-out by family: next-label log loss and accuracy against the label-frequency baseline.
   if (holdout > 0 && famKeys.length >= 3) {
-    const isHold = f => (fnv(`kairos-twin:${f}`) % 1000) / 1000 < holdout;
+    const isHold = f => (fnv(`kairos-twin:${baseFamily(f)}`) % 1000) / 1000 < holdout;   // whole persona family, never one deviation of it
     const train = all.filter(r => !isHold(familyOf(r))); const test = all.filter(r => isHold(familyOf(r)));
     if (train.length && test.length) {
       // Three predictors of the next label on held-out families: the label frequency (baseline), the twin's cell,
@@ -273,6 +277,131 @@ function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
   return twin;
 }
 const round = (x, d = 3) => Math.round(x * 10 ** d) / 10 ** d;
+
+// ------------------------------------------------------------------ streaming fit (large corpora)
+// Same model as fitTwin, built from files read line by line (the exploration corpus is ~850 MB, ~800,000 rows):
+// pass 1 accumulates count tables per family (split_key), the twin and the train-only twin are sums over families,
+// pass 2 scores the held-out families. One conversation's rows are consecutive in a corpus file; within it, rows are
+// grouped per lead in file order, and a transition is not counted across a restart (the turn number falls back).
+function famAcc() {
+  return { cells: {}, moves: {}, glob: zeros(), trans: {}, lsig: {}, rows: 0, asks: 0, convs: 0, beh: { c: zeros(), asks: 0, yesAsk: 0 } };
+}
+function accLead(acc, list) {
+  for (const r of list) {
+    const k = keyOf(stateOf(r.features)); const li = LI[r.customer_next];
+    ((acc.cells[k] ||= {})[r.move] ||= zeros())[li]++;
+    (acc.moves[r.move] ||= zeros())[li]++;
+    acc.glob[li]++; acc.rows++;
+    acc.beh.c[li]++;
+    if (r.move === 'ask_to_buy' || r.asked_now) { acc.asks++; acc.beh.asks++; if (r.customer_next === 'yes') acc.beh.yesAsk++; }
+  }
+  for (let i = 0; i + 1 < list.length; i++) {
+    const a = list[i], b = list[i + 1];
+    if (num(b.turn) <= num(a.turn)) continue;   // a restart of the same lead: not a transition
+    const tk = `${keyOf(stateOf(a.features))}#${a.move}#${a.customer_next}`;
+    const nk = keyOf(stateOf(b.features));
+    (acc.trans[tk] ||= {})[nk] = ((acc.trans[tk] || {})[nk] || 0) + 1;
+    const s = (acc.lsig[a.customer_next] ||= { n: 0, s: {} });
+    s.n++;
+    for (const [f, v] of Object.entries(b.features)) if (f.startsWith('s_')) s.s[f] = (s.s[f] || 0) + num(v);
+  }
+}
+function addInto(dst, src) {
+  for (const [k, mv] of Object.entries(src.cells)) for (const [m, c] of Object.entries(mv)) add(((dst.cells[k] ||= {})[m] ||= zeros()), c);
+  for (const [m, c] of Object.entries(src.moves)) add((dst.moves[m] ||= zeros()), c);
+  add(dst.glob, src.glob);
+  for (const [tk, t] of Object.entries(src.trans)) { const d = (dst.trans[tk] ||= {}); for (const [nk, n] of Object.entries(t)) d[nk] = (d[nk] || 0) + n; }
+  for (const [l, a] of Object.entries(src.lsig)) { const d = (dst.lsig[l] ||= { n: 0, s: {} }); d.n += a.n; for (const [f, v] of Object.entries(a.s)) d.s[f] = (d.s[f] || 0) + v; }
+  dst.rows += src.rows; dst.asks += src.asks; dst.convs += src.convs;
+  add(dst.beh.c, src.beh.c); dst.beh.asks += src.beh.asks; dst.beh.yesAsk += src.beh.yesAsk;
+  return dst;
+}
+function behaviourOf(acc) {
+  const c = acc.beh.c; const n = acc.rows + LABELS.length * 0.5;
+  const rate = l => (c[LI[l]] + 0.5) / n;
+  return { yes_ask: (acc.beh.yesAsk + 0.5) / (acc.beh.asks + 1), objection: rate('objection'), question: rate('question'), later: rate('later'),
+    leave: rate('no') + rate('bye') + rate('silent'), stop: rate('stop'), yes_if: rate('yes_if') };
+}
+function twinFromFamilies(fams, keys, { k = 5, alpha = ALPHA } = {}) {
+  const tot = famAcc();
+  for (const f of keys) addInto(tot, fams.get(f));
+  const lsig = {};
+  for (const [l, a] of Object.entries(tot.lsig)) lsig[l] = Object.fromEntries(Object.entries(a.s).map(([f, v]) => [f, Math.round((v / a.n) * 1000) / 1000]).filter(([, v]) => v > 0));
+  const twin = {
+    version: 1, kind: 'kairos_twin', fitted_at: new Date().toISOString(),
+    trained_on: { rows: tot.rows, asks: tot.asks, families: keys.length, convs: tot.convs },
+    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha },
+    cells: tot.cells, moves: tot.moves, glob: tot.glob, trans: tot.trans, label_signals: lsig, lines: {}, hypotheses: [], metrics: {},
+  };
+  if (keys.length >= 2) {
+    const kk = Math.max(2, Math.min(k, keys.length, 6));
+    const { assign, cent } = kmeans(keys.map(f => behaviourOf(fams.get(f))), kk);
+    const names = nameClusters(cent);
+    for (let j = 0; j < kk; j++) {
+      const members = keys.filter((_, i) => assign[i] === j);
+      if (!members.length) continue;
+      const h = famAcc();
+      for (const f of members) addInto(h, fams.get(f));
+      twin.hypotheses.push({ id: `h${twin.hypotheses.length + 1}`, label: names[j], prior: h.rows / tot.rows, families: members.length,
+        centroid: Object.fromEntries(DIMS.map(d => [d, Math.round(cent[j][d] * 1000) / 1000])), cells: h.cells, moves: h.moves, glob: h.glob });
+    }
+  }
+  return twin;
+}
+function byLeadInOrder(rows) {
+  const m = new Map();
+  for (const r of rows) { const k = String(r.lead_id ?? ''); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  return [...m.values()];
+}
+async function fitTwinFiles(files, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
+  const { eachConversation } = require('./stream');
+  const fams = new Map();
+  const isHold = f => holdout > 0 && (fnv(`kairos-twin:${baseFamily(f)}`) % 1000) / 1000 < holdout;
+  let rowsRead = 0;
+  for (const file of files) {
+    await eachConversation(file, rows => {
+      const ok = rows.filter(validRow); rowsRead += rows.length;
+      for (const list of byLeadInOrder(ok)) {
+        const f = familyOf(list[0]);
+        if (!fams.has(f)) fams.set(f, famAcc());
+        const acc = fams.get(f); accLead(acc, list); acc.convs++;
+      }
+    });
+  }
+  const keys = [...fams.keys()].sort();
+  const twin = twinFromFamilies(fams, keys, { k, alpha });
+  const trainKeys = keys.filter(f => !isHold(f)); const testKeys = keys.filter(isHold);
+  if (trainKeys.length && testKeys.length) {
+    const t2 = twinFromFamilies(fams, trainKeys, { k, alpha });
+    const base = probsFrom(t2.glob, null, 1);
+    const hmap = new Map(t2.hypotheses.map(h => [h.id, h]));
+    let ll = 0, llb = 0, llm = 0, hit = 0, hitm = 0, N = 0;
+    const testSet = new Set(testKeys);
+    for (const file of files) {
+      await eachConversation(file, rows => {
+        for (const list of byLeadInOrder(rows.filter(validRow))) {
+          if (!testSet.has(familyOf(list[0]))) continue;
+          const hist = [];
+          for (const r of list) {
+            const s = stateOf(r.features); const li = LI[r.customer_next];
+            const p = cellProbs(t2, s, r.move);
+            const pm = new Array(LABELS.length).fill(0);
+            for (const w of hypotheses(t2, hist)) cellProbs(t2, s, r.move, hmap.get(w.id) || null).forEach((x, i) => { pm[i] += w.weight * x; });
+            ll -= Math.log(p[li]); llb -= Math.log(base[li]); llm -= Math.log(Math.max(1e-12, pm[li]));
+            if (p.indexOf(Math.max(...p)) === li) hit++;
+            if (pm.indexOf(Math.max(...pm)) === li) hitm++;
+            hist.push({ state: s, move: r.move, label: r.customer_next });
+            N++;
+          }
+        }
+      });
+    }
+    if (N) twin.metrics = { holdout_rows: N, holdout_families: [...new Set(testKeys.map(baseFamily))].sort(), holdout_keys: testKeys.length, train_families: [...new Set(trainKeys.map(baseFamily))].sort(),
+      logloss_baseline: round(llb / N, 4), logloss_cell: round(ll / N, 4), logloss_types: round(llm / N, 4), accuracy_cell: round(hit / N, 4), accuracy_types: round(hitm / N, 4) };
+  }
+  twin.trained_on.rows_read = rowsRead;
+  return twin;
+}
 
 // ------------------------------------------------------------------ probabilities
 function probsFrom(counts, prior, a) {
@@ -373,13 +502,16 @@ function readRows(files) {
   return rows;
 }
 
-function main(argv) {
+async function main(argv) {
   const arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const corpus = arg('--corpus');
   if (!corpus) { console.error('usage: twin-model.js --corpus "<glob>" [--out twin.json] [--holdout 0.2] [--k 5] [--source "<where the rows came from>"]'); return 2; }
   const files = corpus.split(',').flatMap(expandGlob);
   if (!files.length) { console.error(`no corpus files match ${corpus}`); return 2; }
-  const twin = fitTwin(readRows(files), { holdout: arg('--holdout') ? Number(arg('--holdout')) : 0.2, k: arg('--k') ? Number(arg('--k')) : 5 });
+  const opts = { holdout: arg('--holdout') ? Number(arg('--holdout')) : 0.2, k: arg('--k') ? Number(arg('--k')) : 5 };
+  // Files over 100 MB are streamed (fitTwinFiles); smaller corpora keep the in-memory path (which also learns lines).
+  const big = files.some(f => fs.statSync(f).size > 100e6);
+  const twin = big ? await fitTwinFiles(files, opts) : fitTwin(readRows(files), opts);
   twin.trained_on.files = files.map(f => path.basename(f));
   twin.trained_on.corpus = arg('--source') || corpus;
   const out = arg('--out') || DEFAULT_PATH;
@@ -388,7 +520,7 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { LABELS, MOVES, STAGES, LINES, LEAVE_LABELS, stageOf, stateOf, keyOf, parseKey, ruleNext, fitTwin, loadTwin, cellProbs, cellCount, moveProbs,
+module.exports = { LABELS, MOVES, STAGES, LINES, LEAVE_LABELS, stageOf, stateOf, keyOf, parseKey, ruleNext, fitTwin, fitTwinFiles, baseFamily, loadTwin, cellProbs, cellCount, moveProbs,
   step, nextState, hypotheses, lineFor, sampleIdx, readRows, expandGlob, fnv, DEFAULT_PATH };
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
+if (require.main === module) main(process.argv.slice(2)).then(c => { process.exitCode = c; }, err => { console.error(err); process.exitCode = 1; });
