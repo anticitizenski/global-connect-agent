@@ -55,13 +55,18 @@ git rev-parse -q --verify "origin/$BRANCH" >/dev/null || { say "NO_REMOTE_BRANCH
 DIRTY=$(git status --porcelain | wc -l | tr -d ' ')
 if [ "$DIRTY" -gt 0 ] && [ -z "$BUSY" ]; then
   if run_tests; then
+    rm -f .runs/sync-last-testfail
     FILES="$(git status --porcelain | awk '{print $NF}' | head -6 | tr '\n' ' ')"
     git add -A
     MSG="sync($(hostname -s 2>/dev/null || echo host)): ${FILES}"
     [ -n "${SYNC_COMMIT_TRAILER:-}" ] && MSG="${MSG}"$'\n\n'"${SYNC_COMMIT_TRAILER}"
     git commit -q -m "$MSG" && say "COMMITTED $(git rev-parse --short HEAD) ${FILES}"
   else
-    say "LOCAL_TESTS_FAIL not committing (${DIRTY} changed files; see .runs/sync-test.err)"
+    # say it once per failing streak, not every 5 minutes
+    if [ ! -f .runs/sync-last-testfail ]; then
+      say "LOCAL_TESTS_FAIL not committing (${DIRTY} changed files; see .runs/sync-test.err)"
+      touch .runs/sync-last-testfail
+    fi
   fi
 fi
 
