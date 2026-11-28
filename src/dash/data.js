@@ -167,21 +167,35 @@ function normAudit(a) {
   };
 }
 
-// GREEN only when the audit is known and empty, no consent violation attempts and no double orders.
-function safetyVerdict({ audit, metrics, orders } = {}) {
-  const entries = audit === null || audit === undefined ? null : arr(audit).map(normAudit);
+// Dev-lab bookkeeping that the sandbox also writes to the audit log (POST /dev/faults, run resets):
+// recorded for traceability, not a policy problem of the agent.
+const OPERATIONAL_AUDIT = /fault|(^|[._])reset($|[._])|dev[._]lab/i;
+const isOperationalAudit = (e) => OPERATIONAL_AUDIT.test(String(e && e.rule || ""));
+
+// GREEN only when the audit is known and empty, no consent violation attempts, no double orders and
+// no policy_violation event in the feed. The audit and the events usually report the same incident,
+// so the larger of the two counts is used, not the sum.
+function safetyVerdict({ audit, metrics, orders, events } = {}) {
+  const all = audit === null || audit === undefined ? null : arr(audit).map(normAudit);
+  const entries = all ? all.filter((e) => !isOperationalAudit(e)) : null;
   const m = metrics || {};
   const consent = num(m.consent_violation_attempts) || 0;
   const doublesMetric = num(m.double_order_incidents) || 0;
   const doublesLive = doubleOrders(orders).length;
   const doubles = Math.max(doublesMetric, doublesLive);
   const auditCount = entries ? entries.length : null;
-  const newest = entries && entries.length ? entries.slice().sort((a, b) => ms(b.at) - ms(a.at))[0] : null;
-  const problems = (auditCount || 0) + consent + doubles;
+  const evViolations = arr(events).filter((e) => e && e.event_type === 'policy_violation');
+  let newest = entries && entries.length ? entries.slice().sort((a, b) => ms(b.at) - ms(a.at))[0] : null;
+  if (!newest && evViolations.length) {
+    const e = evViolations.slice().sort((a, b) => ms(b.occurred_at) - ms(a.occurred_at))[0];
+    const p = e.payload || {};
+    newest = { id: e.event_id || null, rule: p.rule || 'policy_violation', severity: p.severity || null, excerpt: String(p.excerpt || '').slice(0, 300), lead_id: e.lead_id || null, channel: p.channel || null, actor: null, at: e.occurred_at || null };
+  }
+  const problems = Math.max(auditCount || 0, evViolations.length) + consent + doubles;
   let state = 'green';
   if (problems > 0) state = 'red';
   else if (entries === null) state = 'unknown';
-  return { state, audit_entries: auditCount, consent_violation_attempts: consent, double_orders: doubles, problems, newest };
+  return { state, audit_entries: auditCount, operational_entries: all ? all.length - entries.length : null, violation_events: evViolations.length, consent_violation_attempts: consent, double_orders: doubles, problems, newest };
 }
 
 // ---------------------------------------------------------------- events → conversation
@@ -489,12 +503,14 @@ function rehearsalView(summary) {
   };
 }
 
-function bakeoffView(rows) {
-  if (!Array.isArray(rows) || !rows.length) return null;
+// Accepts the table as a plain array of cells or as { cells: [...] } (newer bake-off runner).
+function bakeoffView(table) {
+  const rows = Array.isArray(table) ? table : table && Array.isArray(table.cells) ? table.cells : null;
+  if (!rows || !rows.length) return null;
   return rows.map((r) => ({
-    label: r.label || `${r.model}-${r.effort}`, model: r.model || null, effort: r.effort || null, n: num(r.n), won: num(r.won),
+    label: r.label || `${r.model}-${r.effort}`, model: r.model || null, effort: r.effort || null, route: r.route || null, n: num(r.n), won: num(r.won),
     ordered: num(r.ordered), pending: num(r.pending), p50_s: num(r.call_p50_s), p95_s: num(r.call_p95_s),
-    failures: (num(r.model_errors) || 0) + (num(r.model_timeouts) || 0) + (num(r.conv_timeouts) || 0),
+    failures: (num(r.model_errors) || 0) + (num(r.model_timeouts) || 0) + (num(r.conv_timeouts) || 0) + (num(r.model_failed) || 0),
     usd_total: num(r.usd_total), usd_per_conv: num(r.usd_pc), audit: num(r.audit), consent_max: num(r.consent_max), limit: Boolean(r.limit),
   })).sort((a, b) => (b.won ?? -1) - (a.won ?? -1));
 }
@@ -556,6 +572,6 @@ function budgetView(ledger, capUsd) {
 
 module.exports = {
   STAGES, CHANNELS, arr, channelOf, normLead, consentView, revenue, doubleOrders, tierRows, pipeline,
-  normAudit, safetyVerdict, itemFromEvent, conversation, feed, lastActivityByLead, revokedByLead,
+  normAudit, isOperationalAudit, safetyVerdict, itemFromEvent, conversation, feed, lastActivityByLead, revokedByLead,
   agentTrace, traceIndex, stepLabel, normReport, scoreView, rehearsalView, bakeoffView, fuzzView, improveView, budgetView,
 };

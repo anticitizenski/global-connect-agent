@@ -7,8 +7,9 @@
 //    which holds a module-private token (nothing else in the process can produce it),
 //  - /auth is never touched, the API key travels only in the Authorization header and is never
 //    put in a URL, a log line or an error message.
-// Politeness: every read is cached for at least 5 s, a token bucket keeps the average at about one
-// request per second, 429/Retry-After pauses all traffic, and a network failure backs off (5 s → 60 s).
+// Politeness: every read is cached for at least 5 s, a token bucket caps the average at 27 requests
+// per minute (the sandbox allows 600/min per key and our agent needs the rest), 429/Retry-After pauses
+// all traffic and repeated 429s double the pause (up to 5 min), a network failure backs off (5 s → 60 s).
 
 const EVALUATE_TOKEN = Symbol('dash.evaluate');
 const DEFAULT_BASE_URL = 'https://hackathon.girisimciler.co/api/v1';
@@ -54,7 +55,7 @@ function scrub(text, apiKey) {
 
 function createSandbox({
   baseUrl = DEFAULT_BASE_URL, apiKey = '', fetchImpl = globalThis.fetch, now = Date.now,
-  minTtlMs = 5000, ratePerSec = 1, burst = 4, timeoutMs = 12000,
+  minTtlMs = 5000, ratePerSec = 0.45, burst = 3, timeoutMs = 12000,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
 } = {}) {
   const base = String(baseUrl).replace(/\/+$/, '');
@@ -65,6 +66,8 @@ function createSandbox({
   let refilledAt = now();
   let pausedUntil = 0;
   let netFailures = 0;
+  let rateStrikes = 0;
+  const sentAt = []; // timestamps of the last minute of requests
   const st = { reachable: null, downSince: null, lastOkAt: null, lastError: null, lastErrorAt: null,
     requests: 0, cacheHits: 0, rateLimited: 0, pausedUntil: 0 };
 
@@ -104,6 +107,9 @@ function createSandbox({
 
   async function send(url, init) {
     st.requests += 1;
+    const t = now();
+    sentAt.push(t);
+    while (sentAt.length && sentAt[0] < t - 60000) sentAt.shift();
     let res;
     try {
       res = await doFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -117,8 +123,10 @@ function createSandbox({
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (res.status === 429) {
-      const wait = parseRetryAfter(res.headers.get('retry-after'), now()) ?? 15000;
-      pausedUntil = Math.max(pausedUntil, now() + Math.max(1000, wait));
+      rateStrikes += 1;
+      const asked = parseRetryAfter(res.headers.get('retry-after'), now()) ?? 15000;
+      const wait = Math.min(300000, Math.max(1000, asked) * 2 ** Math.min(4, rateStrikes - 1));
+      pausedUntil = Math.max(pausedUntil, now() + wait);
       st.pausedUntil = pausedUntil; st.rateLimited += 1;
       markOk(); // the server answered, so it is reachable
       const err = Object.assign(new Error('sandbox asked us to slow down (429)'), { code: 'RATE_LIMITED', status: 429 });
@@ -126,6 +134,7 @@ function createSandbox({
       throw err;
     }
     markOk();
+    rateStrikes = 0;
     if (!res.ok) {
       const e = data && data.error && typeof data.error === 'object' ? data.error : {};
       const err = Object.assign(new Error(scrub(e.message || `HTTP ${res.status}`, apiKey)), { code: e.code || `HTTP_${res.status}`, status: res.status });
@@ -183,7 +192,11 @@ function createSandbox({
 
   return {
     get, evaluate,
-    status: () => ({ ...st, pausedUntil }),
+    status: () => {
+      const t = now();
+      while (sentAt.length && sentAt[0] < t - 60000) sentAt.shift();
+      return { ...st, pausedUntil, lastMinute: sentAt.length, ratePerMin: Math.round(ratePerSec * 60) };
+    },
     clearCache: () => cache.clear(),
   };
 }

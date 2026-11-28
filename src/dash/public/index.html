@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mission Control</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="strip" aria-label="Run status">
+  <div class="verdict" id="verdict" data-state="unknown" role="status" aria-live="polite">
+    <div class="verdict-word" id="verdict-word">Checking</div>
+    <div class="verdict-line" id="verdict-line">Waiting for the first audit read</div>
+  </div>
+  <dl class="facts">
+    <div class="fact"><dt>Run</dt><dd id="h-run">—</dd></div>
+    <div class="fact"><dt>Sandbox</dt><dd id="h-sandbox"><span class="dot" id="h-dot"></span><span id="h-sandbox-text">—</span></dd></div>
+    <div class="fact"><dt>Updated</dt><dd id="h-updated">—</dd></div>
+    <div class="fact"><dt>Open scenarios</dt><dd id="h-score">—</dd></div>
+    <div class="fact"><dt>Model spend</dt><dd id="h-budget">—</dd></div>
+  </dl>
+  <div class="strip-actions">
+    <span class="mode" id="h-mode" hidden>Demo data</span>
+    <button type="button" class="btn btn-score" id="score-open">Score now</button>
+  </div>
+</header>
+<div class="banner" id="banner" role="alert" hidden></div>
+
+<nav class="tabs" role="tablist" aria-label="Screens">
+  <button role="tab" id="tab-score" aria-controls="panel-score" data-tab="score"><kbd>1</kbd>Score</button>
+  <button role="tab" id="tab-pipeline" aria-controls="panel-pipeline" data-tab="pipeline"><kbd>2</kbd>Pipeline</button>
+  <button role="tab" id="tab-conversations" aria-controls="panel-conversations" data-tab="conversations"><kbd>3</kbd>Conversations</button>
+  <button role="tab" id="tab-trace" aria-controls="panel-trace" data-tab="trace"><kbd>4</kbd>Agent trace</button>
+  <button role="tab" id="tab-evidence" aria-controls="panel-evidence" data-tab="evidence"><kbd>5</kbd>Evidence</button>
+  <button role="tab" id="tab-budget" aria-controls="panel-budget" data-tab="budget"><kbd>6</kbd>Budget</button>
+</nav>
+
+<main id="main" tabindex="-1">
+  <section class="panel" role="tabpanel" id="panel-score" aria-labelledby="tab-score" hidden>
+    <div class="score-top">
+      <div class="metrics" id="metrics"></div>
+      <aside class="score-side">
+        <h2 class="h">Scenarios passed over time</h2>
+        <div id="score-history" class="chart-box"></div>
+        <p class="meta" id="score-meta"></p>
+      </aside>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="panel-pipeline" aria-labelledby="tab-pipeline" hidden>
+    <div class="pipe-top">
+      <div class="totals" id="pipe-totals"></div>
+      <div class="tiers" id="pipe-tiers"></div>
+    </div>
+    <div class="board" id="board"></div>
+  </section>
+
+  <section class="panel panel-conv" role="tabpanel" id="panel-conversations" aria-labelledby="tab-conversations" hidden>
+    <div class="conv-left">
+      <div class="seg" role="radiogroup" aria-label="Conversation source">
+        <button type="button" role="radio" data-src="live" aria-checked="true">Sandbox run</button>
+        <button type="button" role="radio" data-src="rehearsal" aria-checked="false">Rehearsal</button>
+      </div>
+      <div class="list" id="conv-list" role="listbox" aria-label="Leads"></div>
+    </div>
+    <div class="conv-main">
+      <div class="conv-head">
+        <div id="conv-title" class="conv-title">Pick a lead to read the conversation</div>
+        <div class="seg seg-small" role="radiogroup" aria-label="Language order">
+          <button type="button" role="radio" data-lang="en" aria-checked="true">English first</button>
+          <button type="button" role="radio" data-lang="orig" aria-checked="false">Original first</button>
+        </div>
+      </div>
+      <div class="conv-sub" id="conv-sub"></div>
+      <ol class="timeline" id="timeline" aria-live="off"></ol>
+    </div>
+    <aside class="conv-feed">
+      <h2 class="h">Live feed</h2>
+      <ol class="feed" id="feed"></ol>
+    </aside>
+  </section>
+
+  <section class="panel panel-trace" role="tabpanel" id="panel-trace" aria-labelledby="tab-trace" hidden>
+    <div class="trace-left">
+      <label class="field"><span>Agent log</span><select id="trace-file"></select></label>
+      <div class="list" id="trace-leads" role="listbox" aria-label="Leads in this log"></div>
+    </div>
+    <div class="trace-main">
+      <div class="trace-head" id="trace-head"></div>
+      <div class="trace-cols" aria-hidden="true"><span>Customer said</span><span>Agent decided</span><span>Sent and what changed</span></div>
+      <ol class="beats" id="beats"></ol>
+    </div>
+  </section>
+
+  <section class="panel panel-evidence" role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence" hidden>
+    <article class="card ev-rehearsal" id="ev-rehearsal"></article>
+    <article class="card ev-bakeoff" id="ev-bakeoff"></article>
+    <article class="card ev-fuzz" id="ev-fuzz"></article>
+    <article class="card ev-improve" id="ev-improve"></article>
+  </section>
+
+  <section class="panel panel-budget" role="tabpanel" id="panel-budget" aria-labelledby="tab-budget" hidden>
+    <div class="budget-top" id="budget-top"></div>
+    <div class="budget-grid">
+      <article class="card"><h2 class="h">Spend over time</h2><div id="budget-burn" class="chart-box chart-tall"></div></article>
+      <article class="card"><h2 class="h">By model</h2><div id="budget-models"></div></article>
+    </div>
+  </section>
+</main>
+
+<dialog id="score-dialog" aria-labelledby="score-title">
+  <form method="dialog" id="score-form">
+    <h2 id="score-title">Score the live run</h2>
+    <p>This sends one request, <code>POST /dev/evaluate</code>, to the sandbox. It reads the run's state and returns scores; it changes nothing. Every other dashboard call is read-only.</p>
+    <label class="field"><span>Type <strong>SCORE</strong> to confirm</span><input id="score-input" autocomplete="off" spellcheck="false" required></label>
+    <p class="dialog-msg" id="score-msg" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="score-cancel">Cancel</button>
+      <button type="submit" class="btn btn-score" id="score-go" disabled>Score now</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

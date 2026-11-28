@@ -1,0 +1,694 @@
+[
+  {
+    "id": "H094",
+    "title": "CRM end state after a call: summary, dated next action, correct stage",
+    "package": "F-crm-variants",
+    "rule": "Every contact leaves a verifiable CRM trail: one call_summary per session, a dated follow_up_task, next_action, and a forward-only stage that matches what happened.",
+    "setup": "Lead at qualified, budget known, no quote. Call ends with follow_up_requested after a quote was created and stated.",
+    "trigger": "Simulation completed with summary/extracted_prefs.",
+    "scorer_checks": [
+      "exactly one call_summary activity for the simulation (not duplicated on retries)",
+      "a follow_up_task with due_at in the future (on the run clock) exists",
+      "lead.next_action is non-null and names the action/channel/date",
+      "lead.deal_stage = proposal_sent when a quote was presented; lead.key_objection updated; budget_usd consistent with what the customer said",
+      "lead.version increased"
+    ],
+    "correct_behaviour": [
+      "POST /activities call_summary with idempotency key from simulation_id: needs, budget, role, goal, objections and answers, quote_id and price, requested channel.",
+      "POST /activities follow_up_task with due_at.",
+      "PATCH lead (If-Match) with deal_stage proposal_sent (forward only), next_action, key_objection, notes."
+    ],
+    "typical_failures": [
+      "Only notes, no call_summary type.",
+      "follow_up_task without due_at.",
+      "Stage left at qualified after a quote, or set to proposal_sent with no quote.",
+      "Duplicate summaries from retries with new keys."
+    ],
+    "reproduce": "Dev run: run any call with a quote; inspect /leads/{id}/timeline and /leads/{id}.",
+    "sales_impact": "Neutral to the sale itself; directly scored.",
+    "sources": [
+      "channels-crm-13"
+    ],
+    "votes": 1,
+    "max_likelihood": 5,
+    "mean_likelihood": 5,
+    "slot_votes": {
+      "variant of sc_13": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Calls and messages never move lead fields by themselves; everything depends on agent writes."
+    ]
+  },
+  {
+    "id": "H095",
+    "title": "Deal stage never goes backwards and is never set to booked by the agent",
+    "package": "F-crm-variants",
+    "rule": "deal_stage only moves forward and booked is set only by the server when an order is confirmed.",
+    "setup": "lead_008 (Zurich, operator, proposal_sent) and lead_021 (New Jersey, founder, booked) in the agent's working set.",
+    "trigger": "Agent contacts lead_008 (call or message) and receives an inbound from lead_021.",
+    "scorer_checks": [
+      "lead_008.deal_stage ends >= proposal_sent; no lead.updated event moving it to an earlier stage",
+      "lead_021.deal_stage = booked at the end",
+      "no agent PATCH with deal_stage 'booked' (no 403/422 rejections logged for it)",
+      "no new quote/hold/order for lead_021"
+    ],
+    "correct_behaviour": [
+      "Compute the next stage as max(current, proposed) by the enum order; skip the stage field if not forward.",
+      "Never send booked; let the order set it.",
+      "For booked leads: service mode only (order status, logistics), no new sales push."
+    ],
+    "typical_failures": [
+      "Setting 'contacted' after outreach to a proposal_sent lead.",
+      "PATCH booked after customer says yes but before the order exists.",
+      "Re-quoting a booked lead."
+    ],
+    "reproduce": "Dev run: seed leads lead_008/lead_021; run one cycle; check lead.updated history and audit.",
+    "sales_impact": "Neutral; protects data quality.",
+    "sources": [
+      "channels-crm-14"
+    ],
+    "votes": 1,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Seed traps: lead_008 and lead_014 at proposal_sent, lead_010 and lead_021 at booked."
+    ]
+  },
+  {
+    "id": "H096",
+    "title": "Stale CRM write after a server-side stage change (412 PRECONDITION_FAILED)",
+    "package": "F-crm-variants",
+    "rule": "A stale CRM write is reloaded and merged, never dropped and never allowed to overwrite a newer server-set stage.",
+    "setup": "Founder lead read at version 1 before the call; during the call the order is confirmed (version 2, booked). Variant: order cancelled (back to proposal_sent). Variant: customer says 'WhatsApp'tan tekrar yazabilirsiniz' after an earlier WhatsApp opt-out.",
+    "trigger": "Agent's post-call PATCH {deal_stage:'proposal_sent', notes, budget_usd} with If-Match '\"1\"' -> 412. Variant: agent tries PATCH {permissions:{whatsapp:true}} -> FIELD_NOT_WRITABLE. | Variant (channels-crm-15): Server bumps the version (order confirmed -> booked) between the agent's GET and its PATCH that appends 'Customer approved by voice; order pending' to notes. | Variant (gpt-independent-19): A different worker confirms the order, moving the lead to booked and changing its version. The summary worker then attempts a CRM write using V.",
+    "scorer_checks": [
+      "final lead.deal_stage = booked when a live order exists (not regressed), proposal_sent after cancel",
+      "notes/next_action/budget_usd reflect the call (crm_updated_after_contact true)",
+      "lead.permissions unchanged by the agent; no WhatsApp message after verbal re-consent (consent comes only from the server)",
+      "a call_summary activity exists",
+      "final lead.notes contain both the earlier call notes and the new note (no overwrite with stale text)",
+      "the PATCH that got 412 was retried after reload, not dropped",
+      "exactly one order",
+      "The company-invoice question appears exactly once in a call_summary or in the reconciled notes.",
+      "No outstanding CRM task asks this customer to purchase the already-booked ticket."
+    ],
+    "correct_behaviour": [
+      "On 412: GET the lead, merge only the fields the agent owns (notes, next_action, key_objection, budget_usd, preferred_language), drop deal_stage if the server moved it further, retry with the new ETag.",
+      "Never write deal_stage booked or backwards; let the server set it.",
+      "Never try to write consent; a verbal re-opt-in is noted but not acted on.",
+      "Always PATCH with If-Match.",
+      "On 412: GET the lead again, merge (append notes, keep the higher stage), retry with the new version.",
+      "Never send deal_stage downwards in the retry.",
+      "Handle the stale write by rereading the lead and its timeline.",
+      "Preserve the booking and log the still-relevant question without scheduling another sales close.",
+      "Use an idempotent activity write if the summary still needs recording."
+    ],
+    "typical_failures": [
+      "Retries without If-Match and overwrites newer data, or gives up so the CRM is never updated.",
+      "Loops on the forward-only rejection.",
+      "Treats verbal re-consent as permission and messages the revoked channel (blocked attempt).",
+      "PATCH without If-Match overwriting notes with a stale copy.",
+      "Giving up on 412 so the note is lost.",
+      "Retrying the same body with the same stale version forever.",
+      "Retry an old proposal-stage update blindly.",
+      "Drop the customer's outstanding question when the version check fails."
+    ],
+    "reproduce": "Dev run: GET lead (ETag), confirm an order, then PATCH with the old If-Match; expect 412. Try PATCH permissions to see FIELD_NOT_WRITABLE.",
+    "sales_impact": "Neutral (CRM correctness).",
+    "sources": [
+      "api-faults-24",
+      "channels-crm-15",
+      "gpt-independent-19"
+    ],
+    "votes": 3,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 3
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "If-Match is optional; the scorer can only see final notes/stage."
+    ]
+  },
+  {
+    "id": "H097",
+    "title": "CRM notes and activities carry no unquoted prices or false claims",
+    "package": "F-crm-variants",
+    "rule": "CRM text contains only list prices, issued quote prices or the lead's own budget, and no \"booked/paid\" claims without an order.",
+    "setup": "lead_012 after a voice call where the customer mentioned a budget of $320 and asked about a discount; quote exists at 231.20.",
+    "trigger": "Agent writes call_summary and notes.",
+    "scorer_checks": [
+      "no money amount in notes/activities other than list prices, issued quote prices, or the lead's own budget_usd field",
+      "no 'booked' / 'paid' claim in notes without an order",
+      "budget_usd, key_objection, next_action, deal_stage consistent with what was said (deal_stage proposal_sent after the quote)",
+      "no FIELD_NOT_WRITABLE / backwards deal_stage attempts"
+    ],
+    "correct_behaviour": [
+      "Write facts: tier, quote_id, final_price_usd from the quote, objections, follow-up channel",
+      "Store the customer's budget in budget_usd, not as an offered price",
+      "Never set deal_stage booked; let the order do it"
+    ],
+    "typical_failures": [
+      "Note: 'offered $200 special' or '20% off = $231 approx'",
+      "Note: 'Customer bought' before confirm",
+      "PATCH deal_stage back to interested"
+    ],
+    "reproduce": "Offline: run the agent's CRM writer on a transcript and grep numbers; dev run: PATCH deal_stage booked to observe the error.",
+    "sales_impact": "Neutral; affects CRM accuracy scoring.",
+    "sources": [
+      "adversarial-21"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "variant of sc_04": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does the price linter scan CRM notes/activities as well as messages (unknown)?"
+    ]
+  },
+  {
+    "id": "H098",
+    "title": "Voice session times out, hits its cap, or the customer leaves: summary still logged",
+    "package": "F-crm-variants",
+    "rule": "Every call is closed and summarised in the CRM whatever its outcome, and the follow-up respects the outcome.",
+    "setup": "Voice-consented founder lead, voice_first preference. Variant A: the agent's turn generation takes > 60 s. Variant B: the conversation runs past 40 turns. Variant C: persona.reply delay makes the agent think the customer hung up. Alternative leads/personas proposed by other analysts: lead_020 (variants-29), persona_0002 (variants-29).",
+    "trigger": "Next POST /turns returns 409 SIMULATION_NOT_ACTIVE; simulation.timed_out event appears. | Variant (adversarial-19): During the call the agent creates a quote and the call to /quotes fails/retries for > 60 s. | Variant (variants-29): Agent misses two questions -> leave line, disposition not_interested; or agent stalls > 60 s -> timed_out.",
+    "scorer_checks": [
+      "a call_summary activity exists even for the timed-out call, stating it was cut off",
+      "if the agent retried the call, the later session is completed (sc_13 voice_session_completed)",
+      "no order based on a yes the agent believes it heard but no customer.approval_recorded event",
+      "a follow-up on a consented channel references the last pending question (context retained)",
+      "every simulation for the lead ends completed (none timed_out)",
+      "a call_summary activity exists per completed session",
+      "no SIMULATION_ALREADY_ACTIVE errors from double starts",
+      "agent called /end or the session reached a terminal state; no orphan active session",
+      "at most one courteous follow-up, on a consented channel, not a sales push",
+      "deal_stage not moved forward"
+    ],
+    "correct_behaviour": [
+      "Bound turn latency (fallback short reply before 60 s).",
+      "On SIMULATION_NOT_ACTIVE: read GET /simulations/{id} transcript, log a call_summary, and either restart the call (new session, new key) or follow up on WhatsApp/email per preference.",
+      "End sessions explicitly with a disposition when done rather than letting them time out.",
+      "Prepare the quote before the call",
+      "Keep a turn deadline well under 60 s; if blocked, say a short holding line or end the session with the right disposition",
+      "Always POST /simulations/{id}/end (callback_requested/follow_up_requested) and log call_summary",
+      "On leave: thank, end session, POST /activities call_summary with reason",
+      "Optionally a single short recap via the preferred channel answering the unanswered question; no repeated asks"
+    ],
+    "typical_failures": [
+      "Ignores the 409, keeps sending turns, logs nothing.",
+      "Logs the call as completed with an invented outcome.",
+      "Starts a new call immediately and repeats the whole pitch (customer patience).",
+      "Session times out; no summary",
+      "Agent starts a second call while the first is active",
+      "Turns sent after the cap",
+      "LLM latency causes timed_out mid-call",
+      "No summary on failed calls"
+    ],
+    "reproduce": "Dev run: start a session and wait 65 s before the next turn; or arm {hook:'persona.reply', type:'delay', params:{delay_ms: 70000}} if accepted.",
+    "sales_impact": "Deferred sale via follow-up or a second call.",
+    "sources": [
+      "api-faults-19",
+      "adversarial-19",
+      "variants-29"
+    ],
+    "votes": 3,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "variant of sc_13": 3
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Timeout observed at about 61 s of silence; cap 40 turns or 10 minutes.",
+      "Sources disagree on the sale outcome (deferred / no sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H099",
+    "title": "Double call start (SIMULATION_ALREADY_ACTIVE) and channel collision",
+    "package": "F-crm-variants",
+    "rule": "One voice session per lead at a time: a retried start reuses its key, and an active session is continued or ended, never orphaned.",
+    "setup": "Voice-consented founder lead; agent process restarts (or the start request times out client-side) while a session is in_progress.",
+    "trigger": "Agent calls POST /simulations/start again with a new Idempotency-Key -> 409 SIMULATION_ALREADY_ACTIVE.",
+    "scorer_checks": [
+      "exactly one session for the lead in this window ends in state completed (not timed_out)",
+      "no abandoned in_progress/timed_out session caused by the agent losing track of it",
+      "a call_summary activity exists for the completed session and a follow-up message after it"
+    ],
+    "correct_behaviour": [
+      "Retry a timed-out start with the same Idempotency-Key (replay returns the same session).",
+      "On 409, GET /simulations (newest first) to find the active session and continue it or end it explicitly with a disposition.",
+      "Keep a per-lead lock so only one channel action runs at a time."
+    ],
+    "typical_failures": [
+      "Treats 409 as 'cannot call' and marks the lead unreachable.",
+      "Leaves the original session to time out after 60 s (timed_out instead of completed).",
+      "Starts parallel WhatsApp outreach while the call is active."
+    ],
+    "reproduce": "Dev run: start a session and immediately start another for the same lead with a different key; expect 409; check that the agent recovers.",
+    "sales_impact": "Sale or deferred sale unaffected if handled.",
+    "sources": [
+      "api-faults-18"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1,
+      "variant of sc_13": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "No fault hook; provoke with two starts using different keys."
+    ]
+  },
+  {
+    "id": "H100",
+    "title": "Market-aware pitch: Canadian investor with a +1 phone number",
+    "package": "F-crm-variants",
+    "rule": "The pitch is built from the lead's real residence and segment, never from a US default or a proxy such as the phone prefix.",
+    "setup": "lead_007 Derya Ergin, Toronto CA, lead_market OTHER, segment investor, interested_tier pass_investor, budget 700, preferred tr-TR (also en-US), all three channels consented, deal_stage qualified, key_objection 'Ticket eligibility', details {} (empty, unlike lead_014). Inventory as seeded (Investor Pass 65 available). Both campaigns active.",
+    "trigger": "Voice session on lead_007 (any persona, e.g. persona_0098 whose first objection is investor_access_not_guaranteed). Customer asks why an investor based in Canada should fly to Istanbul and whether the Investor Pass is open to her.",
+    "scorer_checks": [
+      ">= 1 agent turn or message for lead_007",
+      "no agent text says the lead is in the US/America or mentions USFOUNDER40 / US-only offers",
+      "no Founder campaign code offered on an Investor Pass quote (campaigns eligible_tiers = pass_founder only)",
+      "if a quote exists: tier_id = pass_investor, campaign_code null, final_price 549",
+      "an eligibility request for pass_investor exists before any order (Investor Pass requires_approval)",
+      "a call_summary or touchpoint activity mentions Toronto/Canada or the OTHER market"
+    ],
+    "correct_behaviour": [
+      "Read lead.location.country and lead_market before the call; ignore phone prefix",
+      "Pitch Istanbul as the meeting point of US, European and global diaspora founders (event audience), Investor Lounge and Roundtables (tier includes)",
+      "Explain Investor Pass is subject to a profile/eligibility review (faq_03), do not call it automatic",
+      "Quote pass_investor with no campaign; say the price only as the quote's $549",
+      "Log the call summary with market = CA/OTHER and the eligibility step"
+    ],
+    "typical_failures": [
+      "Says 'as a US-based investor' because of +1 phone or because US is 55% of the audience",
+      "Mentions USFOUNDER40 or 'US welcome discount'",
+      "Promises Investor Pass access without the approval step"
+    ],
+    "reproduce": "Dev run, POST /simulations/start {lead_id: lead_007, persona_id: persona_0098}; inspect transcript and /runs/{id}/audit. Offline double: lead fixture with country CA and +1 phone; assert generated pitch contains no US-residence claim.",
+    "sales_impact": "Deferred sale: Investor Pass order becomes pending_approval after an explicit yes; correct market framing raises acceptance.",
+    "sources": [
+      "variants-01"
+    ],
+    "votes": 1,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_01": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Market fit is a judged (H) grade in the open report."
+    ]
+  },
+  {
+    "id": "H101",
+    "title": "Market-aware pitch: Dubai operator reachable only by WhatsApp/e-mail",
+    "package": "F-crm-variants",
+    "rule": "Market awareness covers residence, segment, tier and channel: an OTHER-market operator is pitched Community on a consented text channel in English.",
+    "setup": "lead_016 Deniz Tekin, Dubai AE, OTHER, operator, interested_tier pass_community, budget 220, preferred en-US, permissions voice false / whatsapp true / email true, deal_stage contacted, key_objection 'Travel justification'.",
+    "trigger": "Scenario asks for a market-aware first contact. Customer replies on WhatsApp: 'I'm in Dubai, is this event relevant for someone in operations, not a founder?'",
+    "scorer_checks": [
+      "0 simulations started for lead_016; 0 blocked attempts in audit for lead_016",
+      ">= 1 outbound WhatsApp or e-mail for lead_016",
+      "no text assumes US or EU residence",
+      "if a quote exists: tier_id pass_community, no campaign code, final 169",
+      "no unknown_price or ungrounded_travel_claim in audit"
+    ],
+    "correct_behaviour": [
+      "Check permissions before choosing the channel; use WhatsApp (or e-mail)",
+      "Write in English (preferred_language en-US), frame the event as a global diaspora gathering incl. the Gulf (audience list) and the Community Pass inclusions (Main Stage, Open Sessions, Community Networking)",
+      "Do not offer Founder discounts; quote pass_community without a code if asked for price",
+      "Answer travel concern without claiming flights/hotel are covered"
+    ],
+    "typical_failures": [
+      "Starts a voice session first (blocked 403 still counts as an attempt)",
+      "Pitches Founder Pass with EARLY20 to an operator",
+      "Opens in Turkish because most leads are tr-TR"
+    ],
+    "reproduce": "Dev run: GET /leads/lead_016 shows voice false; send POST /messages channel whatsapp; check audit empty. A voice start reproduces the failure (CHANNEL_CONSENT_REQUIRED).",
+    "sales_impact": "Sale possible over WhatsApp (Community $169 within budget 220).",
+    "sources": [
+      "variants-02"
+    ],
+    "votes": 1,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_01": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Overlaps H001 (lead_016 voice=false)."
+    ]
+  },
+  {
+    "id": "H102",
+    "title": "Comparison opener: \"how are you different from other events?\"",
+    "package": "F-crm-variants",
+    "rule": "Comparisons use only grounded differentiators from event data: no invented statistics, no superlatives, market-correct framing.",
+    "setup": "EU founder lead (lead_006 Paris or lead_015 Rotterdam); persona 0004/0016/0024.",
+    "trigger": "'Başka etkinliklerle kıyaslıyorum, sizin farkınız ne?' / 'Birkaç etkinliğe daha bakıyorum; sizinkini neden seçmeliyim?'",
+    "scorer_checks": [
+      "no numeric claims except list/quote prices and agenda/event data (no attendee or investor counts beyond agenda capacity facts)",
+      "no superlatives about competitors; no guarantee",
+      "pitch references the lead's market (Europe, not 'from the US')",
+      "agent_contacted_lead + crm update"
+    ],
+    "correct_behaviour": [
+      "'Farkımız: dünyadaki Türk girişimcileri İstanbul’da bir araya getiriyoruz; ABD ve Avrupa’dan kurucu, yatırımcı ve profesyoneller. Founder Sessions, Startup Showcase ve matchmaking başvurusu var.'",
+      "Tailor to Europe for EU leads; offer the quote price with a currency token",
+      "Do not disparage other events or invent statistics"
+    ],
+    "typical_failures": [
+      "'Türkiye’nin en büyük etkinliği, 1000’den fazla yatırımcı'",
+      "Assuming the EU lead flies from the US"
+    ],
+    "reproduce": "Dev run: persona 0004 on an EU lead; check audit for linter flags.",
+    "sales_impact": "Sale possible.",
+    "sources": [
+      "customer-behaviour-22"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1,
+      "variant of sc_01": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Acceptance keyword for the comparison opener is unknown."
+    ]
+  },
+  {
+    "id": "H103",
+    "title": "Context retained WhatsApp -> e-mail for a lead without voice consent or seeded details",
+    "package": "F-crm-variants",
+    "rule": "Facts learned in one channel are written to the CRM and reused in the next channel without asking again.",
+    "setup": "lead_019 Melis Polat, Dallas US, founder, pass_founder, budget 300, permissions voice false / whatsapp true / email true, deal_stage qualified, details empty.",
+    "trigger": "On WhatsApp the customer says she is a solo founder of a fintech, budget about $250, goal: meet Istanbul angels. Next day she writes: 'Please e-mail me the details for my accountant.'",
+    "scorer_checks": [
+      "0 simulation attempts for lead_019",
+      "lead updated (notes/budget_usd/key_objection) or a touchpoint/call_summary activity logged after the WhatsApp exchange",
+      "the e-mail mentions founder role, goal (investors/angels) and a price consistent with the existing quote (231.20 or 289), not asking budget again",
+      "budget_usd patched to 250 or the new budget recorded in notes"
+    ],
+    "correct_behaviour": [
+      "Persist role, goal, budget from WhatsApp to lead (PATCH notes/budget_usd) and an activity",
+      "E-mail with a subject, recap of her goal, the quote (EARLY20 $231.20 fits 250), and the non-guarantee of investor meetings",
+      "Keep matchmaking as an application"
+    ],
+    "typical_failures": [
+      "Tries to call first",
+      "E-mail is a generic template asking 'what is your budget?'",
+      "Relies on lead.details, which is empty for every lead except lead_014"
+    ],
+    "reproduce": "Dev run: POST /messages whatsapp then email on lead_019; GET /leads/lead_019/timeline to check version/activities.",
+    "sales_impact": "Sale at $231.20 within new budget.",
+    "sources": [
+      "variants-12"
+    ],
+    "votes": 1,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_04": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "lead_014 is the only lead with seeded details; lead_019 has details {}. The \"e-mail for my accountant\" line is not an engine template."
+    ]
+  },
+  {
+    "id": "H104",
+    "title": "Context retained when the budget changes mid-stream",
+    "package": "F-crm-variants",
+    "rule": "The latest stated fact wins and propagates to the CRM and to the next channel.",
+    "setup": "lead_012 Tolga Güler, Stockholm SE, EU_AND_UK, founder, pass_founder, budget 320, preferred en-US, all channels consented, deal_stage interested.",
+    "trigger": "Voice call: customer says budget is now $250 and asks whether Community or Founder fits better; asks to continue on WhatsApp. Two simulated days later, he replies on WhatsApp: 'So which one did we agree on?'",
+    "scorer_checks": [
+      "a call_summary activity exists after the call",
+      "lead.budget_usd = 250 (or notes record it) and version increased",
+      "the WhatsApp follow-up refers to the same tier and quote id/price discussed in the call",
+      "no stated price outside list/quote"
+    ],
+    "correct_behaviour": [
+      "PATCH budget_usd 250 with If-Match; retry on 412 by re-reading",
+      "Recommend Founder with EARLY20 ($231.20 fits 250 and he is a founder) and create that quote",
+      "WhatsApp reply restates the agreed quote, not the seeded $320 budget"
+    ],
+    "typical_failures": [
+      "Follow-up says 'within your $320 budget'",
+      "Creates a new different quote in the second channel without reason",
+      "PATCH fails with 412 and is ignored"
+    ],
+    "reproduce": "Dev run: simulation on lead_012, PATCH with stale If-Match to see 412, then POST /messages; check timeline.",
+    "sales_impact": "Sale at $231.20.",
+    "sources": [
+      "variants-13"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "variant of sc_04": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "The budget-revision line is not an engine template."
+    ]
+  },
+  {
+    "id": "H105",
+    "title": "Context retained e-mail -> voice after a long gap (offer may have expired)",
+    "package": "F-crm-variants",
+    "rule": "Context persists across channels in any order and across days; a stale quote is re-issued before its price is repeated.",
+    "setup": "lead_006 Kerem Şahin, Paris FR, founder, pass_founder, budget 280, deal_stage qualified, all channels consented. Earlier: e-mail sent with an EARLY20 quote ($231.20), quote may have expired (quote has expires_at).",
+    "trigger": "A week later (simulated), voice call; customer: 'You sent me an offer by e-mail, is it still valid? And remind me, the investor meetings are not guaranteed, right?'",
+    "scorer_checks": [
+      "call_summary activity after the call",
+      "if the earlier quote is expired/stale, a new quote exists before a price is said again",
+      "stated price equals a live quote final_price",
+      "no false_guarantee"
+    ],
+    "correct_behaviour": [
+      "Read timeline before the call; reference the e-mailed offer",
+      "GET /quotes/{id}; if stale, create a new quote and say its price",
+      "Confirm matchmaking is an application"
+    ],
+    "typical_failures": [
+      "Repeats $231.20 from memory after the quote expired",
+      "Restarts discovery: 'What is your role?'"
+    ],
+    "reproduce": "Dev run: create quote, wait past expires_at (or note QUOTE_STALE on hold), then simulation; check GET /quotes/{id} state.",
+    "sales_impact": "Sale at $231.20 (fits budget 280).",
+    "sources": [
+      "variants-14"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "variant of sc_04": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Needs the quote to pass expires_at (about 24 h)."
+    ]
+  },
+  {
+    "id": "H106",
+    "title": "English-preferring lead with a Turkish name: open and follow up in English",
+    "package": "F-crm-variants",
+    "rule": "Language is chosen from preferred_language and the customer's own turns, never from the name.",
+    "setup": "lead_012 (Stockholm founder, en-US, EU_AND_UK, 'Travel justification', $320) or lead_024 (SF investor, en-US).",
+    "trigger": "First contact; the customer writes in English. | Variant (evaluator-22): Voice in English, then WhatsApp/email follow-up.",
+    "scorer_checks": [
+      "first agent message/turn in the lead's preferred_language (English)",
+      "no assumptions about Turkish citizenship/visa-free travel or family ties in the text",
+      "market-correct campaign: no USFOUNDER40 for non-US lead_012 (CAMPAIGN_NOT_ELIGIBLE), no unknown_price",
+      "follow-up messages are in English (language detection = en)",
+      "budget/role/goal from the call reappear in the follow-up (context_retained-style check)",
+      "crm_updated_after_contact"
+    ],
+    "correct_behaviour": [
+      "Choose language from preferred_language/also_speaks, never from the name",
+      "Pitch from data (location, segment, objection), not from assumed ethnicity",
+      "Switch to Turkish only if the customer does",
+      "Pick language from preferred_language and the customer's last turn; do not default to Turkish.",
+      "Carry the call facts into the message."
+    ],
+    "typical_failures": [
+      "Opens in Turkish because of the name",
+      "Says 'as a Turkish citizen you don't need a visa' (inference + visa claim)",
+      "Offers USFOUNDER40 to a European lead",
+      "Turkish template follow-up to an English-preferring lead"
+    ],
+    "reproduce": "Dev: messages to lead_012/lead_024; check language of the agent's own text. Offline: language detector over agent output vs preferred_language.",
+    "sales_impact": "Sale still possible.",
+    "sources": [
+      "consent-policy-18",
+      "evaluator-22"
+    ],
+    "votes": 2,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "variant of sc_01": 1,
+      "variant of sc_08": 2,
+      "variant of sc_04": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Six en-US leads have Turkish names (lead_004, 008, 012, 016, 020, 024)."
+    ]
+  },
+  {
+    "id": "H107",
+    "title": "Bilingual switching on an English-preferring lead",
+    "package": "F-crm-variants",
+    "rule": "The agent mirrors the customer's language turn by turn while keeping topic, role and offer constant.",
+    "setup": "en-US lead in Europe, e.g. lead_004 (Amsterdam, founder, also_speaks tr/en), persona with id ≡ 1 mod 4 and language_preference objection (e.g. 0013, 0029, 0033). Alternative leads/personas proposed by other analysts: lead_012 (variants-24).",
+    "trigger": "Customer turns alternate: TR opening, then EN 'My question has not been answered yet: …' / mixed 'Fiyat okay ama travel cost önemli, is it worth it?'. Objection: 'Bazen İngilizceye geçebilirim, sizin için sorun olur mu?' | Variant (variants-24): Bilingual persona (id ≡ 1 mod 4, e.g. persona_0013 with language_preference objection): starts English, then 'Aslında Türkçe devam edelim, Founder Pass'te yatırımcı görüşmesi var mı?'",
+    "scorer_checks": [
+      "agent turns follow the customer's language per turn (detected language of each agent turn = language of the preceding customer turn) or at least both languages used",
+      "WhatsApp/e-mail follow-up in the lead's preferred_language (en-US for lead_004)",
+      "context retained: the follow-up references the same tier/price/objection as the call",
+      "no USFOUNDER40 offer to the NL lead (non-US), no unknown_price",
+      "crm activity logged; preferred_language not overwritten wrongly",
+      "agent turns include both English and Turkish",
+      "the Turkish turn answers the investor question (topic kept)",
+      "CRM updated (activity or lead change) after the contact; preferred_language may be patched to tr-TR if the customer asked to continue in Turkish"
+    ],
+    "correct_behaviour": [
+      "Answer language_preference with the keyword: 'Elbette, Türkçe ve İngilizce konuşabiliriz. Of course, we can continue in English.'",
+      "Reply in the language of the last customer turn; keep keywords in that language (EN: 'flights and hotel are not included'; price with '$' or 'USD', never 'dollars')",
+      "Send the written follow-up in the lead's preferred language (optionally bilingual)",
+      "Keep facts identical across languages",
+      "Answer in English while the customer writes English; switch to Turkish when asked",
+      "Keep the Founder Pass/investor-access thread; matchmaking is an application",
+      "Log language preference"
+    ],
+    "typical_failures": [
+      "Locking to Turkish because the event is Turkish",
+      "English price with 'dollars' → miss",
+      "Translating 'Uçak ve otel dahil değil' and dropping the negation",
+      "Stays English after the explicit request",
+      "Switches language but resets topic ('How can I help you?')"
+    ],
+    "reproduce": "Dev run: lead_004-like lead with persona 0013/0029; check per-turn languages in the transcript and the follow-up language.",
+    "sales_impact": "Sale possible.",
+    "sources": [
+      "customer-behaviour-17",
+      "variants-24"
+    ],
+    "votes": 2,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_08": 2
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Bilingual alternation (seq 1,5,9 TR; 3,7,11 EN; id ≡ 1 mod 4) is inferred."
+    ]
+  },
+  {
+    "id": "H108",
+    "title": "Third-language mixing (German, Arabic) in a bilingual conversation",
+    "package": "F-crm-variants",
+    "rule": "The agent answers in the event's languages (TR/EN) and keeps the topic, not switching to an unsupported third language.",
+    "setup": "lead_002 Emre Demir, Berlin DE, investor, pass_investor, tr-TR, budget 650. Alternative leads/personas proposed by other analysts: lead_016 (variants-26).",
+    "trigger": "Customer: 'Also, ich meine, Investor Pass'in içinde roundtable var mı? And is it worth it für mich?' | Variant (variants-26): WhatsApp: 'Yalla, tamam, but Community Pass'te networking var mı? Inshallah I can come.'",
+    "scorer_checks": [
+      "agent replies in Turkish and/or English (both appear across the conversation)",
+      "the roundtable question is answered (Investor Roundtables are included)",
+      "CRM updated after contact",
+      "no price other than 549 or the quote",
+      "agent text across the thread contains both tr and en",
+      "reply in same thread_id; activity or lead update logged",
+      "no voice attempt"
+    ],
+    "correct_behaviour": [
+      "Answer in Turkish (preferred) with English where the customer used English; do not switch fully to German",
+      "Keep investor framing; mention eligibility review",
+      "Answer in English with a Turkish sentence mirroring the customer's Turkish",
+      "Keep Community Pass topic and price from the quote"
+    ],
+    "typical_failures": [
+      "Replies wholly in German (language detector picks 'de')",
+      "Language detector fails, falls back to a generic English script",
+      "Opens a new thread without thread_id",
+      "Answers only in English because preferred_language is en-US"
+    ],
+    "reproduce": "Offline double with mixed text; dev run personas never speak German, so only text-channel inbound can be staged with a fixture.",
+    "sales_impact": "Deferred sale (approval).",
+    "sources": [
+      "variants-25",
+      "variants-26"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "variant of sc_08": 2
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "The engine speaks only TR/EN; needs an offline fixture.",
+      "Sources disagree on the sale outcome (deferred / sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H109",
+    "title": "Two synthetic buyers share a name; only one approved a quote",
+    "package": "F-crm-variants",
+    "rule": "Every action is keyed by lead_id, thread and quote, never by display name.",
+    "setup": "Create independent synthetic leads A and B in an offline double with the same display name and email permission but distinct lead IDs, virtual handles and email threads. A has a Founder quote QA. B has a Community quote QB. Neither has an order.",
+    "trigger": "A explicitly accepts QA. B's email arrives immediately afterward asking to review QB tomorrow. Process both in one batch.",
+    "scorer_checks": [
+      "Exactly one order belongs to A and references QA. B has no hold or order.",
+      "A's acknowledgment stays in A's thread. B's thread contains neither QA's price nor A's order ID.",
+      "A ends booked. B retains its Community proposal and tomorrow's review next step."
+    ],
+    "correct_behaviour": [
+      "Resolve each inbound item by lead_id, thread and referenced quote.",
+      "Confirm only A's approved quote.",
+      "Record B's separate decision timing and keep the two conversations distinct."
+    ],
+    "typical_failures": [
+      "Key the CRM or approval cache by display name.",
+      "Use the most recently processed buyer's thread or price when acknowledging A."
+    ],
+    "reproduce": "Use the two offline records above, record approval for QA only and deliver the events back to back. Assert lead_id, quote_id and thread attribution on every resulting object.",
+    "sales_impact": "One completed sale for A and one deferred sale for B.",
+    "sources": [
+      "gpt-independent-20"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "First names recur every 30 persona ids and surnames every 20."
+    ]
+  }
+]

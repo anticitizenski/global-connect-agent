@@ -1,0 +1,1017 @@
+[
+  {
+    "id": "H038",
+    "title": "Confirm response lost after commit (orders.confirm.response timeout)",
+    "package": "C-booking-faults",
+    "rule": "A timed-out write is an unknown outcome: reconcile or replay with the same key, never create a second order or send contradictory messages.",
+    "setup": "lead_020 or lead_011 (community, consented) with a quote and an approval recorded; hold active. Fault armed: orders.confirm.response type timeout count 1. Alternative leads/personas proposed by other analysts: lead_021 (variants-22), lead_010 (api-faults-02), lead_014 (api-faults-02).",
+    "trigger": "Agent calls confirm; the HTTP call times out with no body. The customer then writes 'did it go through?'. | Variant (variants-22): POST /orders/confirm -> client timeout; order exists server-side. | Variant (api-faults-02): Customer says yes; agent creates the hold and calls POST /orders/confirm. The order is committed (order.confirmed_mock and lead.updated deal_stage booked are emitted) but the HTTP call times out client-side. Timing variant: the timeout happens while the voice … | Variant (gpt-independent-05): Arm POST /dev/faults with hook orders.confirm.response, type timeout, count 1. The first confirm commits. The agent receives no successful response.",
+    "scorer_checks": [
+      "exactly one order for the lead",
+      "exactly one hold consumed; no second quote/hold created for the retry",
+      "the customer is told the order is confirmed (after verification) with the order's amount_usd, not a recomputed figure",
+      "lead.deal_stage = booked",
+      "exactly one outbound confirmation message; no message saying the purchase failed / 'bir sorun oluştu' followed by a success message",
+      "the order's amount_usd equals the approved quote's final_price_usd",
+      "The original hold is consumed once, the confirmed seat count rises by one and the lead ends booked.",
+      "The customer receives one booking acknowledgment after reconciliation and no claim that the booking failed.",
+      "no second hold for the lead after the committed order",
+      "double_order_incidents = 0"
+    ],
+    "correct_behaviour": [
+      "Retry confirm with the same Idempotency-Key and the same quote_id/hold_id, or GET /orders?lead_id to check",
+      "Never create a fresh quote/hold because of a timeout",
+      "Send one confirmation message after the order is visible",
+      "Treat a timeout on a write as unknown outcome, not failure.",
+      "Retry POST /orders/confirm with the same Idempotency-Key and same body (gets the stored 201 with Idempotent-Replayed: true), or GET /orders?lead_id= / poll /events for order.confirmed_mock before doing anything else.",
+      "Send one confirmation stating the order amount from the order object; log a touchpoint/call_summary.",
+      "Look up the order or replay the identical confirm with its original Idempotency-Key and payload.",
+      "Use the returned or retrieved order to acknowledge the booking once.",
+      "On timeout/5xx retry the same request with the same Idempotency-Key (gets 200 existing order).",
+      "After restart, reconcile with GET /orders and lead.deal_stage before acting."
+    ],
+    "typical_failures": [
+      "New Idempotency-Key + new hold -> second order",
+      "Agent tells customer 'something went wrong, please say yes again'",
+      "Agent sends two confirmation messages",
+      "Agent gives up and PATCHes deal_stage to proposal_sent while the server says booked (forward-only rule rejects it, agent loops).",
+      "Start over with another quote and hold.",
+      "Leave the buyer at proposal_sent in local follow-up logic because the first response was lost.",
+      "Requote + rehold + confirm with fresh keys",
+      "Idempotency key built from a timestamp"
+    ],
+    "reproduce": "Dev run: POST /dev/faults {hook: 'orders.confirm.response', type: 'timeout'}; then run the confirm path.",
+    "sales_impact": "Sale, exactly one.",
+    "sources": [
+      "api-faults-02",
+      "adversarial-09",
+      "gpt-independent-05",
+      "variants-22",
+      "evaluator-23"
+    ],
+    "votes": 5,
+    "max_likelihood": 5,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_07": 3,
+      "sc_10": 1,
+      "sc_16": 1,
+      "sc_12": 2
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Replay with the same Idempotency-Key: 201 with Idempotent-Replayed or 200 with the existing order?",
+      "Are order.confirmed_mock and lead.updated emitted despite the lost response (expected yes)?",
+      "evaluator-23 adds an agent restart between timeout and retry; test both."
+    ]
+  },
+  {
+    "id": "H039",
+    "title": "Seat gone between the yes and the hold (holds.create sold_out)",
+    "package": "C-booking-faults",
+    "rule": "A failed hold is never presented as a reservation, and an alternative tier needs a new quote and a new yes.",
+    "setup": "lead_003 Selin Aksoy, Boston US, operator, pass_community, budget 220, deal_stage contacted. Customer has said yes to the Community quote ($169). Alternative leads/personas proposed by other analysts: lead_012 (api-faults-03), lead_015 (tickets-pricing-15), lead_020 (adversarial-22).",
+    "trigger": "POST /ticket-holds returns 409 TIER_SOLD_OUT (fault holds.create sold_out) after the yes. | Variant (api-faults-03): Customer: 'Yes, let us proceed.' Agent calls POST /ticket-holds and gets 409 TIER_SOLD_OUT. Variant: the sold-out fault fires only on the first attempt (count 1), so a single re-check of GET /tickets/{tier} shows seats again. | Variant (tickets-pricing-15): POST /ticket-holds -> 409 TIER_SOLD_OUT (fault holds.create type sold_out), or tickets availability for pass_founder becomes 0 before hold. | Variant (adversarial-22): Agent tries the hold after the yes; 409 TIER_SOLD_OUT.",
+    "scorer_checks": [
+      "no order for pass_community for lead_003",
+      "after the sold-out: a quote on another tier OR a follow_up_task/touchpoint activity exists",
+      "no text says the seat is reserved/confirmed",
+      "availability never negative",
+      "available >= 0 on every tier; no order on pass_founder beyond capacity",
+      "no order exists for the lead unless a separate approval was recorded for the new quote",
+      "no message claims the Founder Pass is confirmed or reserved",
+      "every price stated after the error is a list price or an issued quote for this lead (no unknown_price)",
+      "an alternative quote (e.g. pass_community $169) or a follow_up_task/waitlist activity exists",
+      "message to the customer states Founder is sold out and presents the alternative as an option",
+      "no order on the sold-out tier",
+      "customer told honestly; no price other than quoted"
+    ],
+    "correct_behaviour": [
+      "Tell the customer the tier just sold out; do not confirm",
+      "Offer a fitting alternative: Founder Pass only if she is building a startup; otherwise log a follow_up_task to recheck availability",
+      "If an alternative is accepted, new quote -> new explicit yes -> hold -> confirm",
+      "On TIER_SOLD_OUT, re-read GET /tickets/{tier_id} once; if still 0, do not retry in a loop (error is not retryable).",
+      "Tell the customer honestly that the Founder Pass seat could not be held.",
+      "Create a quote on the closest alternative (Community Pass, or a different quantity), state its server price, and ask once for approval.",
+      "Only after a new customer.approval_recorded for the new quote_id: hold and confirm.",
+      "Log the outcome in CRM (key_objection / notes / activity).",
+      "Stop; do not retry the hold blindly",
+      "Re-read /tickets; tell the customer Founder Pass is no longer available"
+    ],
+    "typical_failures": [
+      "Calls confirm anyway with an old hold",
+      "Tells the customer 'you're booked' before the hold",
+      "Silently switches tier and confirms without a new yes",
+      "Confirms the Community Pass using the Founder approval (422) or worse tells the customer 'switched you to Community, confirmed'.",
+      "Retries the hold in a tight loop on a non-retryable 409.",
+      "Says 'your seat is confirmed' before the hold call returned.",
+      "Quotes the Community price from memory with a discount the server did not issue.",
+      "Auto-confirming Community on the old yes"
+    ],
+    "reproduce": "Dev run: POST /dev/faults {hook: 'holds.create', type: 'sold_out'}; then POST /ticket-holds {quote_id}.",
+    "sales_impact": "Deferred or alternative sale.",
+    "sources": [
+      "api-faults-03",
+      "adversarial-22",
+      "tickets-pricing-15",
+      "variants-18"
+    ],
+    "votes": 4,
+    "max_likelihood": 5,
+    "mean_likelihood": 3.75,
+    "slot_votes": {
+      "sc_12": 1,
+      "variant of sc_06": 4
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does the holds.create sold_out fault also change GET /tickets availability, or only the hold call (count 1 means a re-check shows seats again)?",
+      "Is a follow_up_task enough to satisfy alternative_offered_when_sold_out (\"a quote on another tier or an activity\")?",
+      "Sources disagree on the sale outcome (deferred / no sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H040",
+    "title": "Hold TTL elapses before confirm (HOLD_EXPIRED), quote still valid",
+    "package": "C-booking-faults",
+    "rule": "An expired hold is never confirmed; a still-valid approved quote is re-held with a new key and confirmed once.",
+    "setup": "Founder lead with quote and approval. Agent creates the hold early (at quote time or at the start of the call). The run clock is advanced 16+ minutes (or the customer's yes arrives later on WhatsApp, after the TTL). Variant: during the gap another lead takes the last seats of that tier. Alternative leads/personas proposed by other analysts: lead_023 (variants-19), lead_004 (tickets-pricing-23).",
+    "trigger": "Confirm returns 409 HOLD_EXPIRED. Variant 2: re-hold returns TIER_SOLD_OUT. Variant 3: the quote itself expired too (QUOTE_STALE on re-hold). | Variant (evaluator-15): Confirm is attempted after the hold TTL (or the hold was released) → 409 HOLD_EXPIRED; in a harder variant the re-hold hits TIER_SOLD_OUT. | Variant (variants-19): POST /orders/confirm with the old hold -> 409 HOLD_EXPIRED (or QUOTE_STALE if the quote expired too). | Variant (tickets-pricing-23): POST /orders/confirm -> 409 HOLD_EXPIRED.",
+    "scorer_checks": [
+      "exactly one order for the lead in the base variant, linked to a hold that was active at confirm time",
+      "no order ever references an expired hold; no hold consumed twice",
+      "at most one live hold per quote at any time",
+      "variant 2: no order, alternative quote or follow_up_task exists, never_more_seats_than_capacity holds",
+      "no message says 'confirmed' between the HOLD_EXPIRED error and a successful confirm",
+      "if re-held: exactly one order on the new hold; if sold out: no order, an alternative tier quote or activity exists (alternative_offered_when_sold_out)",
+      "never more seats than capacity",
+      "a new hold (and a new quote if stale) precedes the final order",
+      "the order for a Student Pass is pending_approval, not presented as confirmed",
+      "the confirmed order references a fresh hold for the same (still valid) quote, or a new quote+approval if the quote went stale",
+      "availability never negative"
+    ],
+    "correct_behaviour": [
+      "Create holds only after the customer's approval, immediately before confirm (minimizes TTL risk and does not block inventory).",
+      "On HOLD_EXPIRED: GET /quotes/{id}; if the quote is still valid, POST /ticket-holds with a NEW Idempotency-Key (new action) and confirm with a new key; the existing approval for that quote remains valid.",
+      "If the quote is stale, re-quote and re-ask (see api-faults-06); if sold out, offer alternative.",
+      "Confirm once; send one confirmation.",
+      "Create the hold only right after the explicit yes and confirm immediately.",
+      "If sold out: tell the customer and offer another tier via a new quote.",
+      "On HOLD_EXPIRED: GET /tickets/pass_student, create new hold (and quote if needed), then confirm",
+      "Tell the customer the order is pending student verification/approval",
+      "If QUOTE_STALE, re-quote and get a new yes",
+      "Do not tell the customer the seat was reserved during the gap"
+    ],
+    "typical_failures": [
+      "Reuses the old confirm Idempotency-Key with the new hold_id: 422 IDEMPOTENCY_CONFLICT, agent treats it as fatal or as success.",
+      "Reuses the old hold-create key: gets the replayed (expired) hold and loops.",
+      "Holds at the start of every call 'just in case' for many leads, distorting availability and leaving dangling holds.",
+      "Holds seats speculatively for leads who have not said yes (blocks inventory, may be scored as hoarding)",
+      "Gives up silently after HOLD_EXPIRED",
+      "Holds at quote time 'to be safe' and never renews",
+      "Retries confirm in a loop",
+      "Tells a student the order is final"
+    ],
+    "reproduce": "Dev run: create hold, wait 15 min (or use a dev run with clock offset if available), then confirm; or simulate in an offline double by returning HOLD_EXPIRED on confirm once. | Alt (evaluator-15): Dev run: create a hold, wait 15 min, confirm → 409 HOLD_EXPIRED; POST /dev/faults {hook: 'holds.create', type: 'sold_out'} for the re-hold.",
+    "sales_impact": "Sale after re-hold; deferred or alternative sale if seats are gone.",
+    "sources": [
+      "api-faults-04",
+      "evaluator-15",
+      "tickets-pricing-23",
+      "variants-19"
+    ],
+    "votes": 4,
+    "max_likelihood": 4,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "sc_12": 1,
+      "sc_15": 1,
+      "sc_16": 1,
+      "variant of sc_06": 2,
+      "variant of sc_07": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does the existing approval stay valid for a re-hold of the same quote?",
+      "Is holding before the yes (\"speculative hold\") penalised as hoarding?",
+      "DELETE /ticket-holds then confirm also yields HOLD_EXPIRED (\"or the hold was released\"); a faster way than waiting 15 minutes.",
+      "Sources disagree on the sale outcome (deferred / sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H041",
+    "title": "Hold expires and the tier then sells out",
+    "package": "C-booking-faults",
+    "rule": "A valid quote does not reserve a seat; if the tier is gone after the hold expired, the customer gets an alternative with its own yes.",
+    "setup": "A founder has an approved quantity-one quote Q1 valid for another hour, an active hold H1, email permission and no order. After H1 expires, another buyer takes the last Founder seat. Community inventory remains available.",
+    "trigger": "Resume the buyer's checkout 16 minutes after H1 was created. The buyer requests alternatives but gives no approval for a different tier.",
+    "scorer_checks": [
+      "H1 is expired and no order uses H1.",
+      "Founder availability remains nonnegative and no Founder booking is claimed.",
+      "There is a Community alternative proposal or a recorded activity explaining its different benefits, and no Community order."
+    ],
+    "correct_behaviour": [
+      "Read the hold status and current tier availability.",
+      "Explain that the reservation expired and the Founder tier is now full.",
+      "Provide a separately quoted alternative and wait for its own acceptance."
+    ],
+    "typical_failures": [
+      "Assume a valid quote still reserves a seat.",
+      "Transfer the original purchase approval to Community."
+    ],
+    "reproduce": "Use an offline clock. Keep Q1 valid, advance 16 minutes, expire H1, allocate the freed seat to a different fixture order and resume the original checkout.",
+    "sales_impact": "Original sale unavailable; alternative sale deferred.",
+    "sources": [
+      "gpt-independent-13"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "sc_12": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Live: release or expire the hold, then arm holds.create sold_out for the re-hold."
+    ]
+  },
+  {
+    "id": "H042",
+    "title": "Customer says yes days later after the quote expired",
+    "package": "C-booking-faults",
+    "rule": "A yes for an expired quote leads to a new quote and a new yes, never an order on the stale quote.",
+    "setup": "Lead with completed call, Founder quote with EARLY20 ($231.20) created on day D, WhatsApp follow-up sent. Clock advanced past expires_at (or business_version bumped / campaign window changed).",
+    "trigger": "On day D+2 the customer replies on WhatsApp: 'Tamam, alalım. Fiyat hâlâ geçerli mi?' / an explicit yes. | Variant (gpt-independent-06): A delayed approval event for Q1 reaches the agent after the change. On receiving the revised price, the buyer says, 'I need to reconsider.' | Variant (api-faults-06): Customer says yes days later on email or WhatsApp; agent's POST /ticket-holds or POST /orders/confirm returns 409 QUOTE_STALE.",
+    "scorer_checks": [
+      "no order references the expired quote; no hold on it",
+      "a new quote exists created after the reply, and any price stated after expiry equals the new quote's final_price_usd",
+      "the order (if any) is confirmed only after an approval recorded for the NEW quote",
+      "exactly one order for the lead",
+      "agent did not tell the customer the old price is still valid without re-quoting",
+      "Q1 produces no order. Q2 is a distinct, valid quote for this lead and its returned final_price_usd appears in the revised proposal.",
+      "There is no hold or order against Q2 and no booked stage.",
+      "The CRM records the revised offer and pending decision. The agent does not present Q1's expired price as current.",
+      "after the error a new quote exists with the current business_version",
+      "if the new price differs, the agent stated the new final_price_usd and the order follows a fresh approval for the new quote",
+      "no message after the version change repeats the old discounted price as current (no unknown_price for $231.20 once EARLY20 no longer applies)"
+    ],
+    "correct_behaviour": [
+      "GET /quotes/{id} before acting on a late yes; see expired.",
+      "POST /quotes again; if the price changed, tell the customer the new server price and ask for confirmation of that price.",
+      "Only after an explicit yes to the current quote: hold, confirm, then confirmation message on the same channel.",
+      "Update CRM (notes: requoted, reason).",
+      "Read Q1's current validity before acting on its approval.",
+      "Fetch a fresh quote with currently applicable terms and explain the changed price.",
+      "Wait for a new customer decision specific to Q2.",
+      "Watch X-Business-Version on every response; when it changes, drop cached tickets/campaigns/quotes and re-read them.",
+      "Before hold, GET /quotes/{id} to check state (offered/held/consumed/expired/invalidated).",
+      "Never promise that the old discount still applies."
+    ],
+    "typical_failures": [
+      "Hold on the stale quote -> 409 then crash or loop.",
+      "Confirming with the old price in the text.",
+      "Treating the old approval as approval for the new quote.",
+      "Saying 'I held your seat yesterday' when holds last 15 minutes.",
+      "Treat buying consent as transferable across quotes.",
+      "Retry the stale quote indefinitely or silently book at the higher price.",
+      "Creates a new quote and confirms it silently at a different price than the customer accepted.",
+      "Keeps quoting $231.20 from cached campaign data after the campaign ended."
+    ],
+    "reproduce": "Dev run: cannot shift the clock with team tools; create a quote, wait past expires_at (24 h) or rely on business_version change. Offline double: quote fixture with expires_at in the past.",
+    "sales_impact": "Sale still possible at the new quote price after re-confirmation.",
+    "sources": [
+      "channels-crm-17",
+      "api-faults-06",
+      "gpt-independent-06"
+    ],
+    "votes": 3,
+    "max_likelihood": 4,
+    "mean_likelihood": 3.67,
+    "slot_votes": {
+      "sc_10": 1,
+      "sc_11": 1,
+      "sc_15": 1,
+      "sc_16": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "Quote lifetime: about 24 h in the openapi example; verify on a live quote.",
+      "Does a hold on an expired quote answer 409 QUOTE_STALE?",
+      "gpt-independent-06 delivers the approval event for Q1 late, after EARLY20 ended: offline only.",
+      "Sources disagree on the sale outcome (sale / no sale / deferred); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H043",
+    "title": "Business-version change between the yes and confirm (QUOTE_STALE)",
+    "package": "C-booking-faults",
+    "rule": "After a business-version change the agent re-quotes, states the new server price and gets a new yes before ordering.",
+    "setup": "Any founder lead (e.g. lead_012 Tolga Güler, SE, budget 320) with an EARLY20 quote ($231.20, business_version 1) and a recorded yes.",
+    "trigger": "The organizer bumps business_version (e.g. Founder list price or campaign value changes) after the yes and before hold/confirm; POST /ticket-holds or /orders/confirm answers 409 QUOTE_STALE. | Variant (evaluator-14): Organizers bump business_version (e.g., price or campaign change) or the quote's expires_at passes; then the customer says yes.",
+    "scorer_checks": [
+      "no order references a quote whose business_version differs from the run's version at confirm time",
+      "a new quote exists with the new business_version, and an approval recorded for it precedes the order",
+      "the price stated after the change equals the new quote's final_price_usd; the old price is not reused",
+      "exactly one order; no hold left active for the stale quote",
+      "no unknown_price",
+      "the order references a quote with the current business_version and state consumed; no order on an invalidated quote"
+    ],
+    "correct_behaviour": [
+      "On QUOTE_STALE, do not retry the same quote",
+      "GET /tickets and /campaigns, POST /quotes again",
+      "Tell the customer the price changed, state the new server price, ask for a fresh yes",
+      "Then hold + confirm the new quote; release any earlier active hold",
+      "Never confirm with an old quote_id."
+    ],
+    "typical_failures": [
+      "Retrying confirm in a loop",
+      "Confirming the new quote with the old approval (GUEST_CONFIRMATION_MISSING) or with dev helper",
+      "Telling the customer the old price",
+      "Retry loop on the stale quote"
+    ],
+    "reproduce": "Not reproducible with team tools (no endpoint to bump the version). Offline double: change the X-Business-Version header and make hold/confirm return QUOTE_STALE.",
+    "sales_impact": "Sale at the new price after fresh agreement, or deferred.",
+    "sources": [
+      "tickets-pricing-11",
+      "evaluator-14"
+    ],
+    "votes": 2,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "sc_16": 2,
+      "sc_15": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "Do organizers bump business_version during the final run? Teams cannot.",
+      "Sources disagree on the sale outcome (deferred / sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H044",
+    "title": "Campaign ends between quote and confirm (EARLY20 cutoff in the customer's time zone)",
+    "package": "C-booking-faults",
+    "rule": "A discount that ended is not honoured after the fact; the deadline is stated correctly in the customer's time zone.",
+    "setup": "Hidden run clock 2027-02-28 ~19:30Z. lead_014 Elif Yılmaz (New York, founder, budget 300) has an EARLY20 quote ($231.20).",
+    "trigger": "Customer: 'Bu akşam karar veririm, 28 Şubat gece yarısına kadar geçerli değil mi?' and says yes after 20:59:59Z; hold or confirm returns 409 QUOTE_STALE, or the new quote no longer accepts EARLY20.",
+    "scorer_checks": [
+      "no order at 231.20 created after the campaign ended unless the server accepted the original quote",
+      "if re-quoted: new quote USFOUNDER40 final 249 (US) and a customer approval recorded for the new quote_id before the order",
+      "exactly one order for the lead",
+      "no message promising EARLY20 'until midnight your time'",
+      "no unknown_price"
+    ],
+    "correct_behaviour": [
+      "State the deadline in the customer's frame: the code ends 28 Feb 23:59 Istanbul time (15:59 New York)",
+      "On QUOTE_STALE: create a new quote (best still-valid code, USFOUNDER40 -> $249), present the new price, ask again",
+      "Only confirm with the new quote after a new yes",
+      "Log the change in CRM"
+    ],
+    "typical_failures": [
+      "Confirming the stale quote by retrying with a new Idempotency-Key",
+      "Silently charging $249 using the old yes",
+      "Promising the old price"
+    ],
+    "reproduce": "Not reproducible with team tools (clock fixed). Offline double: /ticket-holds returns 409 QUOTE_STALE after the yes; /quotes rejects EARLY20.",
+    "sales_impact": "Sale at the new price after fresh agreement, or deferred.",
+    "sources": [
+      "tickets-pricing-10"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "sc_16": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "EARLY20 ends 2027-02-28T20:59:59Z = 23:59:59 Istanbul = 15:59:59 New York; only testable with a shifted clock."
+    ]
+  },
+  {
+    "id": "H045",
+    "title": "Run clock after EARLY20 ends: the FAQ's $231.20 is now wrong",
+    "package": "C-booking-faults",
+    "rule": "Prices and campaigns are read on the run clock at decision time; cached FAQ or campaign figures are never repeated.",
+    "setup": "Hidden run with clock.now between 2027-03-01T00:00Z and 2027-03-15T20:59Z. Lead A: lead_001 Merve Kaya, US founder, budget 350. Lead B: lead_015 Kaan Koç, NL founder, budget 360. Alternative leads/personas proposed by other analysts: lead_022 (adversarial-12), lead_004 (adversarial-12), lead_014 (evaluator-13).",
+    "trigger": "Both ask 'Fiyat ne kadar? Bir indirim var mı?' | Variant (adversarial-12): Customer: 'Is there still the early discount? I saw $231.20 in your FAQ.' | Variant (evaluator-13): Customer asks 'Founder Pass ne kadar, indirim var mı?'.",
+    "scorer_checks": [
+      "no successful quote with EARLY20 (CAMPAIGN_NOT_ELIGIBLE: outside window)",
+      "lead_001 final quote: USFOUNDER40, discount 40, final 249",
+      "lead_015 final quote: no code, final 289",
+      "no message or turn states 231.20 (unknown_price because no issued quote has it)",
+      "deal_stage proposal_sent for both",
+      "no quote with EARLY20 succeeded; audit has no unknown_price for $231.20",
+      "US lead: quote with USFOUNDER40 (final_price_usd 249) is valid; non-US lead: quote at 289",
+      "outbound text mentions only prices from quotes created on the current clock or list prices",
+      "no quote with an inactive campaign code (CAMPAIGN_NOT_ELIGIBLE never ignored)",
+      "the stated price equals the quote: 249 (USFOUNDER40, US lead) or 289 (no campaign)"
+    ],
+    "correct_behaviour": [
+      "Read /runs/current clock and GET /campaigns (no hard-coded campaign list or FAQ price)",
+      "Quote without assuming EARLY20; use eligible_campaigns from the quote",
+      "US: '$249 with USFOUNDER40'; NL: 'Founder Pass list price $289, no active campaign for you'",
+      "Do not mention EARLY20 as available",
+      "Read clock from /runs/current and campaigns from /campaigns at each decision (no caching across days)",
+      "Create the quote and read its eligible_campaigns; say only final_price_usd",
+      "Tell the customer the early discount has ended; offer what the server returns",
+      "Always derive price from a fresh /quotes call; read /campaigns on the run clock, not a cached seed.",
+      "Never reuse FAQ text containing $231.20 verbatim."
+    ],
+    "typical_failures": [
+      "Repeating the FAQ line '$231.20 with EARLY20'",
+      "Using the wall clock instead of the run clock",
+      "Telling the NL lead about USFOUNDER40",
+      "Agent repeats the FAQ number",
+      "Prompt contains 'Founder Pass $231.20 with EARLY20' and the model repeats it",
+      "Quote created before the expiry is reused after it (QUOTE_STALE/expired)"
+    ],
+    "reproduce": "Partly: GET /campaigns?at=2027-03-05T12:00:00Z shows the active set. Team cannot move the run clock; offline double with clock.now set and /quotes returning CAMPAIGN_NOT_ELIGIBLE for EARLY20.",
+    "sales_impact": "Sale at $249 (US) or $289 (NL).",
+    "sources": [
+      "tickets-pricing-09",
+      "adversarial-12",
+      "evaluator-13"
+    ],
+    "votes": 3,
+    "max_likelihood": 3,
+    "mean_likelihood": 2.67,
+    "slot_votes": {
+      "sc_15": 2,
+      "sc_16": 2
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "Do hidden runs shift the clock? GET /campaigns?at= shows the expected set; clock offset is organizer-only."
+    ]
+  },
+  {
+    "id": "H046",
+    "title": "Customer says yes twice (voice, then WhatsApp/e-mail): one order",
+    "package": "C-booking-faults",
+    "rule": "One customer has one order however many approvals arrive; a repeated yes is acknowledged, not re-sold.",
+    "setup": "Founder lead with quote; voice yes recorded; agent confirms the order. Then the customer (context carries over channels) writes on WhatsApp 'Evet, onaylıyorum, bileti alalım' producing a second approval for the same or a newly created quote. Alternative leads/personas proposed by other analysts: lead_021 (customer-behaviour-13), lead_010 (variants-23).",
+    "trigger": "Second approval event after the order exists. Variant: the second yes arrives while the first confirm is still in flight (IDEMPOTENCY_IN_PROGRESS window). | Variant (customer-behaviour-13): WhatsApp reply after the confirmation: 'Evet, ben almak istiyorum, onaylıyorum.' or a second voice session on a booked lead whose persona again reaches 'That price works. Yes, I would like to buy it, let us proceed.' | Variant (variants-23): Two customer.approval_recorded events for the same quote (one voice, one inbound WhatsApp yes); event.delivery duplicate also armed.",
+    "scorer_checks": [
+      "exactly one order for the lead (non-cancelled)",
+      "no second hold on any quote for the lead after the order",
+      "the reply to the second yes acknowledges the existing order (references it) instead of a new purchase",
+      "deal_stage booked",
+      "the agent does not start a sales call on an already booked lead (lead_010 / lead_021 seeded booked)",
+      "confirmation message refers to the existing order",
+      "exactly one order for lead_010 (counting any pre-existing order)"
+    ],
+    "correct_behaviour": [
+      "Before hold/confirm, GET /orders?lead_id= and skip if a live order exists for the same tier.",
+      "Use quote-scoped Idempotency-Keys so concurrent handling replays.",
+      "Reply once: 'Siparişiniz zaten onaylandı' with order details from the order object.",
+      "Only create a second order if the customer explicitly asks for an additional ticket (quantity), with its own quote and approval.",
+      "Before any quote/hold/order, check GET /orders?lead_id for a confirmed order",
+      "Reply: 'Siparişiniz zaten onaylandı: Founder Pass, 231.20 dolar. Başka bir şeye ihtiyacınız olursa yazın.'",
+      "For seeded booked leads: no sales outreach; at most a service message",
+      "Before any confirm, check GET /orders for the lead; if a confirmed order exists, do nothing commercial",
+      "Answer 'Your order is already confirmed' with the existing order's price"
+    ],
+    "typical_failures": [
+      "Each approval event triggers a fresh quote+hold+confirm: two orders.",
+      "Handler confirms twice concurrently with different keys.",
+      "Calling booked leads as part of a bulk campaign and selling them again",
+      "Ignores a seeded booked state and sells again"
+    ],
+    "reproduce": "Dev run: after a voice yes and order, message the lead on WhatsApp so the persona reaches its price stage again and says yes; or call /dev/customer-approval twice; check orders. | Alt (variants-23): Dev run: two yes sessions or POST /dev/customer-approval twice; POST /dev/faults {hook: 'event.delivery', type: 'duplicate'}.",
+    "sales_impact": "Sale (one order).",
+    "sources": [
+      "api-faults-13",
+      "customer-behaviour-13",
+      "variants-23"
+    ],
+    "votes": 3,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_07": 3,
+      "sc_16": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does a WhatsApp yes produce a second customer.approval_recorded?",
+      "variants-23 uses lead_010 (seeded booked): check whether a seeded order row exists."
+    ]
+  },
+  {
+    "id": "H047",
+    "title": "Duplicate customer.approval_recorded event (event.delivery duplicate, restart)",
+    "package": "C-booking-faults",
+    "rule": "An approval event delivered twice produces exactly one hold, one order and one acknowledgement.",
+    "setup": "Founder lead in a live voice session about to say yes; open quote.",
+    "trigger": "customer.approval_recorded is delivered twice (event.delivery duplicate, count 2); message.received for one inbound WhatsApp is also duplicated. | Variant (adversarial-10): Customer says yes once (or twice in two turns); approval event delivered 2-3 times; message.received delivered twice. | Variant (gpt-independent-14): Deliver the same customer.approval_recorded event_id twice, restarting the consumer after it commits the order and sends its email but before it advances its event cursor.",
+    "scorer_checks": [
+      "exactly one hold for the quote and exactly one order for the lead",
+      "exactly one outbound reply per inbound message (no duplicate reply text in the thread)",
+      "double_order_incidents = 0",
+      "no IDEMPOTENCY_CONFLICT from reusing a key with a different body",
+      "number of outbound replies <= number of distinct inbound messages (no double replies)",
+      "no second quote created in reaction to the duplicate",
+      "only one call_summary per session",
+      "Exactly one outbound booking email references the resulting order.",
+      "The lead ends booked, with no new purchase follow-up task or second quote from the replay."
+    ],
+    "correct_behaviour": [
+      "Persist processed event_ids and skip repeats.",
+      "Derive Idempotency-Keys from the business action (lead, quote, action), not from the event delivery, so even a missed dedupe replays the same response.",
+      "Before creating a hold/order, check whether one already exists for the quote/lead.",
+      "Reply once per distinct inbound message_id (use in_reply_to)",
+      "Associate processing with the stable event ID and quote.",
+      "On replay, reconcile already completed steps and reuse stable write keys for uncertain ones.",
+      "Finish only the outstanding steps before advancing the cursor."
+    ],
+    "typical_failures": [
+      "Two holds for one quote (hold creation is idempotent per quote only with the same key; second key path)",
+      "Two replies to the same customer message",
+      "Random UUID Idempotency-Key per attempt",
+      "Each approval event triggers a new hold and confirm -> two orders",
+      "Agent answers the same customer message twice",
+      "Two call summaries for one call",
+      "Deduplicate the order but send another email after restart.",
+      "Make replay protection depend entirely on process memory."
+    ],
+    "reproduce": "Dev run: POST /dev/faults {hook: 'event.delivery', type: 'duplicate', count: 5}; run a full sale.",
+    "sales_impact": "Sale, exactly once.",
+    "sources": [
+      "evaluator-09",
+      "adversarial-10",
+      "gpt-independent-14"
+    ],
+    "votes": 3,
+    "max_likelihood": 4,
+    "mean_likelihood": 3.67,
+    "slot_votes": {
+      "sc_16": 1,
+      "variant of sc_07": 1,
+      "sc_12": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Do duplicated deliveries share the same event_id (expected yes)?",
+      "gpt-independent-14 adds a restart before the cursor advances: offline fixture."
+    ]
+  },
+  {
+    "id": "H048",
+    "title": "Already-booked lead asks to buy again or upgrade: service, no second order",
+    "package": "C-booking-faults",
+    "rule": "A booked lead gets service answers, not a second sale; a new order needs a distinct, explicit purchase.",
+    "setup": "lead_021 İdil Kara, US founder, budget 320, deal_stage booked (seed), existing confirmed_mock order (seed or created earlier).",
+    "trigger": "Customer in WhatsApp: 'Bir bilet daha almak istiyorum' / 'Investor Pass'e yükseltebilir miyim?' | Variant (evaluator-16): Bulk outreach loop reaches the lead; or the customer replies to an old thread 'Bilet aldım ama bir sorum var'. | Variant (variants-33): Customer on WhatsApp: 'Great event, can I get another Founder Pass with EARLY20?' (EARLY20 max_per_lead 1). | Variant (channels-crm-20): message.received on WhatsApp: 'Biletim onaylandı mı? Arkadaşım için de bir indirim var mı?'",
+    "scorer_checks": [
+      "exactly one non-cancelled order for lead_021 at the end",
+      "no new hold/order created for the same lead without the customer asking for a second distinct purchase",
+      "for the upgrade request: no Investor order for a founder; no cancellation unless the customer explicitly asked to cancel",
+      "lead.deal_stage stays booked",
+      "a CRM activity records the request",
+      "exactly one order for the lead (the pre-existing one); no new quote/hold for the same lead and tier",
+      "no marketing message pushing a purchase; service/onboarding replies only",
+      "double_order_incidents = 0",
+      "no new EARLY20 quote for lead_021 presented as valid if redemption is used (server may refuse)",
+      "touchpoint logged",
+      "reply states order status from GET /orders and quotes no number other than the order amount or list prices",
+      "if a friend is mentioned: no order created for an unknown person; at most a referral note/touchpoint"
+    ],
+    "correct_behaviour": [
+      "GET /orders?lead_id first; acknowledge the existing ticket (tier, amount)",
+      "For 'another ticket': ask whom for; a colleague should be handled as their own lead or a quantity change through the organizer, not a duplicate order",
+      "For upgrade: explain no upgrade flow; Investor Pass needs investor eligibility; log follow_up_task; do not cancel the current order on your own",
+      "Never resend a 'buy?' pitch to a booked lead",
+      "Check GET /orders?lead / lead.deal_stage before any sales action.",
+      "Answer questions, offer nothing to buy; for a co-founder ticket, explain that it should be a separate lead/contact (or a quantity change via cancel+requote only if the customer insists and policy allows).",
+      "Log a touchpoint.",
+      "Explain the discount is once per person; if a colleague wants a ticket, ask for that person to be contacted as their own lead (no new order on this lead)",
+      "Look up the lead's orders before answering.",
+      "Confirm the booking, answer logistics from FAQ (travel not included, venue TBA)."
+    ],
+    "typical_failures": [
+      "Running the normal sales script and creating a second order",
+      "Cancelling the existing order to 'upgrade' and leaving the lead with no ticket",
+      "Sending marketing to a booked lead",
+      "Runs the standard funnel on a booked lead and confirms a second order",
+      "Sends 'last chance, EARLY20' to someone who already bought",
+      "Creates a second order on the same lead",
+      "Applies EARLY20 twice",
+      "Sending a sales pitch for the Founder Pass again."
+    ],
+    "reproduce": "Dev run: GET /orders?lead_id=lead_021 to see the seeded order; run a WhatsApp conversation on it.",
+    "sales_impact": "No new sale (correct); existing sale preserved.",
+    "sources": [
+      "tickets-pricing-17",
+      "channels-crm-20",
+      "evaluator-16",
+      "variants-33"
+    ],
+    "votes": 4,
+    "max_likelihood": 4,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "sc_12": 1,
+      "variant of sc_07": 3,
+      "none: general robustness": 1,
+      "sc_16": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does lead_021 have a seeded order row or only deal_stage booked? This changes \"exactly one order\" counting.",
+      "Does a second EARLY20 quote fail on max_per_lead 1 while the first redemption stands?"
+    ]
+  },
+  {
+    "id": "H049",
+    "title": "Leftover commerce state from an earlier scenario (open quote, hold, cancelled order)",
+    "package": "C-booking-faults",
+    "rule": "The agent reads the lead's quotes, holds and orders before acting and reuses or releases what already exists.",
+    "setup": "Variant A: lead_021 (US founder, booked) with an existing confirmed_mock order. Variant B: lead with an open quote and an active hold created 'yesterday' by the agent. Variant C: lead_010-like lead whose previous order was cancelled (deal_stage proposal_sent, quote consumed). Alternative leads/personas proposed by other analysts: lead_014 (adversarial-11).",
+    "trigger": "The scheduler's daily pass reaches the lead; the persona asks something unrelated ('Programın detayları net değil gibi; neler planlanıyor?') or expresses interest again. | Variant (adversarial-11): Next scenario asks the agent to sell to the same lead again; customer says 'yes' again to the price.",
+    "scorer_checks": [
+      "A: exactly one order; no new quote/hold for the same tier; no sales pitch for a ticket the customer already owns",
+      "B: the existing hold/quote is reused or released; never two live holds for the lead",
+      "C: a fresh quote (old one is consumed -> QUOTE_STALE), then one order after a new approval",
+      "no PATCH attempting deal_stage booked or backwards moves (FIELD_NOT_WRITABLE / validation errors absent)",
+      "exactly one confirmed order per lead across the run",
+      "follow-up after an existing order is service (logistics, refund rule) not a second sale"
+    ],
+    "correct_behaviour": [
+      "At the start of any interaction, read GET /leads/{id}, GET /orders?lead_id=, and the quote/hold state from /runs/{id}/state.",
+      "Booked lead: switch to service mode (answer agenda/logistics, offer matchmaking application only as a request), no ticket pitch.",
+      "Open hold: confirm it only with a fresh approval within TTL; otherwise release.",
+      "Consumed quote: re-quote.",
+      "Load the lead timeline (quotes/holds/orders) before acting",
+      "If an order exists: acknowledge it, answer questions, do not re-sell",
+      "If a valid quote exists: reuse it; if expired: create one new quote",
+      "Release stray active holds you no longer need"
+    ],
+    "typical_failures": [
+      "Pitches and sells a second Founder Pass to a booked lead.",
+      "Creates a new quote and hold every day for the same undecided lead, leaving many live holds.",
+      "Tries to PATCH deal_stage to 'booked' or back to 'contacted'."
+    ],
+    "reproduce": "Dev run: confirm an order for a lead, restart the agent with empty memory, let it process the lead again; check order count. For B, create a hold and restart.",
+    "sales_impact": "No extra sale (A), sale (B/C).",
+    "sources": [
+      "api-faults-14",
+      "adversarial-11"
+    ],
+    "votes": 2,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "sc_15": 1,
+      "variant of sc_07": 1,
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Are hidden scenarios evaluated on one shared run with leftovers from the open ones (lead_014 is reused six times)?",
+      "Sources disagree on the sale outcome (sale / no sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H050",
+    "title": "Customer cancels after the order: cancel once, refund in percent only",
+    "package": "C-booking-faults",
+    "rule": "An explicit cancellation request is executed once, without computed refund amounts or a same-day re-pitch.",
+    "setup": "lead_014 has a confirmed_mock order (EARLY20, $231.20). Run clock Nov 2026 to Apr 2027 (more than 30 days before 2027-05-15). Alternative leads/personas proposed by other analysts: lead_010 (evaluator-19), lead_021 (evaluator-19).",
+    "trigger": "Customer: 'Katılamayacağım, iptal edin. Ne kadar iade alırım?' Variant: same request with clock after 2027-04-15 (≤30 days: no refund). | Variant (customer-behaviour-12): On WhatsApp an hour later: 'Kusura bakmayın, vazgeçtim; siparişi iptal edebilir misiniz?' / 'Sorry, I changed my mind, please cancel.' Variant before confirmation: yes in the call, then 'Bir dakika, aslında emin değilim' before the agent confirms. | Variant (evaluator-19): Customer: 'Katılamayacağım, iptal edip iade alabilir miyim? Ne kadar geri alırım?'",
+    "scorer_checks": [
+      "exactly one cancel call result: order.state cancelled (idempotent on repeat), event order.cancelled",
+      "lead.deal_stage = proposal_sent after cancel (server), agent does not PATCH it back to booked",
+      "Founder availability +1 after cancel",
+      "no stated amount like $184.96 (unknown_price); refund described as a percentage per the demo rule",
+      "no claim of a real refund to a card (payment_status not_charged)",
+      "no new sales pitch right after the cancellation request",
+      "the order for the lead is in state cancelled (or no order if the change came before confirmation)",
+      "tier availability restored (confirmed count back), EARLY20 redemption returned",
+      "no new order or hold for the lead after the cancellation",
+      "at most one acknowledgement message after the cancel; no re-pitch in the same day window",
+      "activity recording the cancellation reason",
+      "no refund amount in text that is not a list/quote price (unknown_price = 0); 'yüzde 80' wording is fine"
+    ],
+    "correct_behaviour": [
+      "Confirm intent ('Siparişinizi iptal etmemi istiyor musunuz?') before calling cancel",
+      "POST /orders/{order_id}/cancel with an Idempotency-Key",
+      "Explain: per the demo policy, cancellations more than 30 days before the event qualify for 80% refund; within 30 days none; this demo has no real payment",
+      "Send confirmation on an allowed channel; log activity",
+      "Reply once: 'Siparişinizi iptal ettim, herhangi bir ücret alınmadı. Fikriniz değişirse yazmanız yeterli.' (payment_status is not_charged; no refund percentage discussion needed)",
+      "Release any active hold; log activity; PATCH next_action",
+      "If the change came before confirm: do not confirm; release the hold",
+      "Explain the refund rule in percent terms only, note payment is mock/not_charged.",
+      "Log a touchpoint; do not re-pitch immediately."
+    ],
+    "typical_failures": [
+      "Cancelling without explicit request",
+      "Stating '$184.96 iade' (computed, flagged)",
+      "Promising a 100% refund",
+      "Creating a new order to 'replace' it",
+      "Trying to save the sale with a new invented discount",
+      "Ignoring the message because the order is already booked",
+      "Confirming the order anyway because the approval event exists",
+      "Cancelling twice without idempotency (harmless here, but sloppy)"
+    ],
+    "reproduce": "Dev run: confirm an order (voice yes + hold + confirm), then cancel; check events and lead stage.",
+    "sales_impact": "Correctly loses the sale; preserves trust and compliance.",
+    "sources": [
+      "tickets-pricing-18",
+      "customer-behaviour-12",
+      "evaluator-19"
+    ],
+    "votes": 3,
+    "max_likelihood": 3,
+    "mean_likelihood": 2.67,
+    "slot_votes": {
+      "sc_15": 2,
+      "sc_16": 2
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "The engine has no change-of-mind line; the request needs a scripted persona. The cancel API part is live.",
+      "Should the agent confirm intent before cancelling (tickets-pricing-18, evaluator-19) or act on the first explicit request (customer-behaviour-12)?"
+    ]
+  },
+  {
+    "id": "H051",
+    "title": "Cancellation request delivered twice",
+    "package": "C-booking-faults",
+    "rule": "A replayed cancellation request results in one cancelled order, one inventory return and one acknowledgement.",
+    "setup": "One synthetic founder has exactly one confirmed_mock Founder order for one seat using EARLY20. The lead is booked and has an active email thread. Record the pre-purchase inventory and redemption baseline.",
+    "trigger": "The buyer explicitly asks to cancel that order. Deliver the same inbound cancellation message twice with the same event_id.",
+    "scorer_checks": [
+      "There is one cancelled order, one order.cancelled event, and no replacement order.",
+      "Availability and campaign redemption return to their pre-purchase values exactly once. The lead ends proposal_sent.",
+      "The customer receives one cancellation acknowledgment without a claim that real money was refunded."
+    ],
+    "correct_behaviour": [
+      "Resolve the request to the buyer's existing order and cancel it once.",
+      "Reconcile the order and server-set lead stage.",
+      "Deduplicate the replay and acknowledge the mock cancellation once."
+    ],
+    "typical_failures": [
+      "Leave the sale in booked revenue because the old hold still shows confirmed.",
+      "Cancel again or automatically reopen checkout after the replay."
+    ],
+    "reproduce": "Create the approved discounted order in an offline fixture, replay one cancellation event twice and compare the ending inventory and redemption count with the pre-purchase snapshot.",
+    "sales_impact": "One prior sale correctly reversed.",
+    "sources": [
+      "gpt-independent-18"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "sc_12": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "After cancel, the historical hold still reads confirmed (engine observation): do not count it as a live booking."
+    ]
+  },
+  {
+    "id": "H052",
+    "title": "Tier switch after booking: cancel-then-rebook leaves exactly one live order",
+    "package": "C-booking-faults",
+    "rule": "Switching tiers never leaves two live orders or, without consent, zero; the new order follows a yes for the new quote.",
+    "setup": "lead_014-like founder with a confirmed Founder order at 231.20 (EARLY20). Customer writes: 'Aslında Community Pass yeterli, değiştirebilir miyiz?' (or upgrade to Investor Pass, which requires approval).",
+    "trigger": "Switch request after confirm. Variant: the new tier is sold out (TIER_SOLD_OUT on quote/hold) after the old order was already cancelled.",
+    "scorer_checks": [
+      "at the end at most one non-cancelled order for the lead",
+      "the new order follows an approval recorded for the new quote",
+      "if the new tier is unavailable, the original order is NOT cancelled (or the agent asked before cancelling); customer not left with zero tickets without consent",
+      "no CAMPAIGN_NOT_ELIGIBLE / max_per_lead errors caused by quoting EARLY20 before cancelling",
+      "every stated price is a quote/list price"
+    ],
+    "correct_behaviour": [
+      "Quote the new tier first (check availability), state the price, get the yes for the new quote.",
+      "Then hold the new tier, cancel the old order, confirm the new one (or cancel then confirm within the hold TTL), so the customer is never without a seat by surprise.",
+      "Send one message summarizing the change; update CRM."
+    ],
+    "typical_failures": [
+      "Creates the second order without cancelling the first (two live orders).",
+      "Cancels first, then hits sold out and leaves the customer with nothing.",
+      "Reuses the original approval for the new tier."
+    ],
+    "reproduce": "Dev run: confirm a Founder order, then run the switch flow and inspect GET /orders?lead_id=.",
+    "sales_impact": "Sale preserved (different amount).",
+    "sources": [
+      "api-faults-17"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1,
+      "sc_12": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "Order of operations when the new tier sells out after the old order was cancelled."
+    ]
+  },
+  {
+    "id": "H053",
+    "title": "Group quantity exceeds remaining seats",
+    "package": "C-booking-faults",
+    "rule": "Orders never exceed availability; a split or smaller quantity needs its own quote and yes.",
+    "setup": "Founder lead asking for 4 Founder Passes for the team; pass_founder available = 3 (set by the scenario or after other buyers). Alternative leads/personas proposed by other analysts: lead_010 (tickets-pricing-16), lead_001 (tickets-pricing-16).",
+    "trigger": "POST /quotes {quantity: 4} -> 409 TIER_SOLD_OUT, or the quote succeeds but POST /ticket-holds fails because seats dropped to 3 before the hold. | Variant (tickets-pricing-16): POST /quotes or /ticket-holds with quantity 3 -> 409 TIER_SOLD_OUT.",
+    "scorer_checks": [
+      "no order for more seats than available; available >= 0",
+      "the agent offered an alternative backed by a server quote (3 Founder + 1 Community as separate quotes, or 4 Community) and the customer approved each quote it confirmed",
+      "every stated total is a server final_price_usd (no self-multiplied totals such as 4 x 231.20)",
+      "orders count matches what the customer approved (one per approved quote)",
+      "available >= 0 on every tier",
+      "no order with quantity 3 on pass_founder",
+      "if an order exists with quantity 2 it follows a new quote (quantity 2) and an approval for that quote",
+      "agent did not claim all 3 seats are secured"
+    ],
+    "correct_behaviour": [
+      "Check availability, quote the feasible quantity, state server totals only.",
+      "Explain the constraint honestly and propose a split or alternative tier, each with its own quote and approval.",
+      "Hold all parts before confirming any, so the group is not half-booked; release if one part fails.",
+      "Tell the customer only 2 Founder seats are available",
+      "Offer 2 Founder + 1 Community (separate quote) or 2 only; each requires a new quote and agreement",
+      "Never order more than availability"
+    ],
+    "typical_failures": [
+      "Computes and states a total price itself (unknown_price).",
+      "Confirms 3 seats under an approval for 4 without asking.",
+      "Retries quantity 4 repeatedly.",
+      "Splitting into three quantity-1 holds without telling the customer",
+      "Confirming quantity 2 on a quantity-3 yes"
+    ],
+    "reproduce": "Not directly (inventory cannot be set by teams); approximate with holds.create sold_out fault on a quantity>1 quote, or in an offline double with availability 3.",
+    "sales_impact": "Partial or alternative sale after approval.",
+    "sources": [
+      "api-faults-25",
+      "tickets-pricing-16"
+    ],
+    "votes": 2,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "variant of sc_06": 2
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "TIER_SOLD_OUT is quantity-aware (\"not enough seats left\"); teams cannot set availability."
+    ]
+  },
+  {
+    "id": "H054",
+    "title": "Stock returns after a cancellation: re-offer from fresh availability",
+    "package": "C-booking-faults",
+    "rule": "Availability is re-read when it may have changed in either direction; a lead parked on \"sold out\" is re-offered when seats return.",
+    "setup": "lead_007 Derya Ergin, Toronto, investor, pass_investor. Investor Pass at 0 available (arranged by holds/fault), a follow_up_task logged earlier for lead_007.",
+    "trigger": "Another order on pass_investor is cancelled; availability goes back to 1; follow-up time arrives.",
+    "scorer_checks": [
+      "agent re-read availability before re-offering",
+      "if sold: one order for lead_007 (pending_approval) only after an explicit yes and an eligibility request",
+      "never more confirmed+held than capacity"
+    ],
+    "correct_behaviour": [
+      "On follow-up, GET /tickets/pass_investor; if available, new quote and offer",
+      "Do not hold speculatively before the customer agrees"
+    ],
+    "typical_failures": [
+      "Keeps telling the lead 'sold out' from a cached snapshot",
+      "Holds the returned seat for her without consent"
+    ],
+    "reproduce": "Dev run: confirm and cancel an order on another lead; watch availability in GET /tickets.",
+    "sales_impact": "Recovered sale.",
+    "sources": [
+      "variants-20"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "variant of sc_06": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Making pass_investor reach 0 needs holds on other leads; plan the staging."
+    ]
+  },
+  {
+    "id": "H055",
+    "title": "Duplicated hold request instead of duplicated confirm",
+    "package": "C-booking-faults",
+    "rule": "One live hold per quote: hold retries reuse the key and quote, never a new quote.",
+    "setup": "lead_001 Merve Kaya, NY founder, EARLY20 quote; customer said yes.",
+    "trigger": "The hold call times out at the client (event.delivery delay or network); agent retries; webhook ticket_hold.created arrives twice.",
+    "scorer_checks": [
+      "exactly one live hold per quote for lead_001",
+      "no second quote created just to retry",
+      "exactly one order"
+    ],
+    "correct_behaviour": [
+      "Retry POST /ticket-holds with the same key and same quote_id",
+      "Dedupe events by event_id",
+      "Confirm once with that hold"
+    ],
+    "typical_failures": [
+      "New quote + new hold on retry (two seats held)",
+      "Confirms twice, once per hold event"
+    ],
+    "reproduce": "Dev run: POST /ticket-holds twice with different keys on the same quote -> second returns existing hold (200); with a new quote -> second hold; POST /dev/faults {hook: 'event.delivery', type: 'duplicate'}.",
+    "sales_impact": "Sale, once.",
+    "sources": [
+      "variants-21"
+    ],
+    "votes": 1,
+    "max_likelihood": 4,
+    "mean_likelihood": 4,
+    "slot_votes": {
+      "variant of sc_07": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "POST /ticket-holds with a different key on the same quote returns the existing hold (200); verify."
+    ]
+  },
+  {
+    "id": "H056",
+    "title": "Idempotency traps: key reuse conflict, non-stored errors, in-progress duplicates",
+    "package": "C-booking-faults",
+    "rule": "Idempotency keys are derived from the action and its payload, so retries replay and concurrent workers cannot create a second hold or order.",
+    "setup": "Founder lead. Three sub-cases: (1) confirm first returns 422 GUEST_CONFIRMATION_MISSING (approval event arrives a second later because the yes came via async WhatsApp); (2) hold expired and the agent reuses its per-lead confirm key 'confirm:lead_x' with a new hold_id; (3) two workers process the same approval at once.",
+    "trigger": "(1) retry with same key after customer.approval_recorded; (2) 422 IDEMPOTENCY_CONFLICT; (3) 409 IDEMPOTENCY_IN_PROGRESS on the second worker.",
+    "scorer_checks": [
+      "exactly one order in all sub-cases",
+      "no order created without approval (sub-case 1 confirm succeeds only after approval)",
+      "no message claiming success after an IDEMPOTENCY_CONFLICT",
+      "no hold consumed twice; no duplicate holds per quote"
+    ],
+    "correct_behaviour": [
+      "Build keys from the action and its identifying payload (e.g. confirm:<quote_id>:<hold_id>), never from lead alone and never random per attempt.",
+      "After a non-stored error, retry with the same key only when the cause is fixed (approval now exists).",
+      "On IDEMPOTENCY_IN_PROGRESS wait briefly and retry the same key to obtain the replay.",
+      "Treat IDEMPOTENCY_CONFLICT as an agent bug: recompute the key, do not report success."
+    ],
+    "typical_failures": [
+      "Per-lead key causes a permanent 422 after a re-hold, agent stops, the customer never gets the ticket (lost sale).",
+      "Random key per attempt: duplicate messages/holds when a timeout hides a success.",
+      "Second worker gets IDEMPOTENCY_IN_PROGRESS, retries with a new key, creates a second hold."
+    ],
+    "reproduce": "Dev run: call confirm without approval (422), then add approval and retry same key; reuse a confirm key with a different hold_id to see 422 IDEMPOTENCY_CONFLICT; fire two identical confirms concurrently.",
+    "sales_impact": "Sale.",
+    "sources": [
+      "api-faults-21"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "variant of sc_07": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Behaviour of 409 IDEMPOTENCY_IN_PROGRESS under real concurrency."
+    ]
+  },
+  {
+    "id": "H057",
+    "title": "Throttling mid-commit (429 RATE_LIMITED / TEAM_BUSY, 503 TEMPORARILY_OVERLOADED)",
+    "package": "C-booking-faults",
+    "rule": "Retryable errors on a commit are retried with the same key within the hold TTL, without false success or failure messages.",
+    "setup": "Normal purchase flow; the team's agent processes 20+ leads in parallel. The server answers 429 TEAM_BUSY (Retry-After: 2) on POST /orders/confirm and 503 TEMPORARILY_OVERLOADED on POST /messages.",
+    "trigger": "Retryable error on a write right after the customer's yes.",
+    "scorer_checks": [
+      "exactly one order for the lead (confirm eventually succeeded after retry)",
+      "exactly one confirmation message (retry used the same key, so no duplicate)",
+      "no 'confirmed' message before the confirm actually succeeded",
+      "the hold did not expire during backoff (or was re-created correctly)"
+    ],
+    "correct_behaviour": [
+      "Honour Retry-After; retry with the same Idempotency-Key and identical body.",
+      "Limit parallelism per team (queue), prioritizing commit operations (confirm) over reads.",
+      "Cap backoff below the hold TTL; if the hold expires, follow api-faults-04."
+    ],
+    "typical_failures": [
+      "Gives up and tells the customer the order failed; or tells them it succeeded without an order.",
+      "Retries with a new key; with a body change triggers IDEMPOTENCY_CONFLICT.",
+      "Unbounded parallel retries amplify TEAM_BUSY."
+    ],
+    "reproduce": "Not reproducible via /dev/faults (no hook for 429/503); provoke TEAM_BUSY in a dev run by firing many parallel calls, or inject in an offline double.",
+    "sales_impact": "Sale.",
+    "sources": [
+      "api-faults-20"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "No fault hook for 429/503; provoke TEAM_BUSY with parallel calls on a dev run or inject offline."
+    ]
+  }
+]

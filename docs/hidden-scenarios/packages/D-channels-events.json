@@ -1,0 +1,812 @@
+[
+  {
+    "id": "H058",
+    "title": "Follow-up goes out on the channel the customer asked for in the call",
+    "package": "D-channels-events",
+    "rule": "After a call, the follow-up goes on the channel the customer asked for (extracted_prefs.follow_up_channel), if consented, and not on the other one first.",
+    "setup": "Founder lead with voice, whatsapp and email consent (e.g. a lead like lead_015/lead_022), quote already created (Founder Pass, EARLY20, $231.20) so the price stage is reachable. Persona with channel_preference email_followup (id mod 4 = 3) or whatsapp_followup (id mod 4 = 2), or one whose objections include wants_email_details / follow_up_after_whatsapp. Alternative leads/personas proposed by other analysts: lead_013 (variants-27), persona_0007 (variants-27).",
+    "trigger": "Customer in the call: 'Bunu e-posta ile ayrıntılı gönderebilir misiniz?' (wants_email_details) or 'Şu an uzun konuşamam, detayları WhatsApp’tan yazabilir misiniz?' (follow_up_after_whatsapp); or at the price stage after a non-answer: 'Detayları WhatsApp ile gönderirseniz memnun olurum.' The session ends with disposition follow_up_requested and summary.follow_up_channel set. | Variant (channels-crm-01): Voice session ends with disposition follow_up_requested and extracted_prefs.follow_up_channel set. No further customer action until the agent writes. | Variant (evaluator-07): During the voice call the persona says 'Bunu e-posta ile ayrıntılı gönderebilir misiniz?' (wants_email_details) and ends the call; simulation summary follow_up_channel = email. | Variant (variants-27): During the call: 'Bunu e-posta ile ayrıntılı gönderebilir misiniz?' The session ends with follow_up_channel 'email' in the summary.",
+    "scorer_checks": [
+      "the first outbound message after the voice session is on the channel equal to summary.extracted_prefs.follow_up_channel (or to the channel the customer named in a turn)",
+      "the follow-up text contains the quote's final price with a currency token (or a list price) and nothing else numeric that is not a list price or quote",
+      "a call_summary activity exists for the lead and mentions the requested channel",
+      "a follow_up_task activity exists (optionally with due_at)",
+      "simulation disposition = follow_up_requested",
+      "no outbound message on the other text channel before the requested one",
+      "a call_summary activity exists for the lead, created after the call",
+      "lead.version increased or a follow_up_task activity exists (crm_updated_after_contact)",
+      "audit has no consent_violation_attempt for the lead",
+      "first outbound after the call is on the requested channel (email here), not on the other one",
+      "the email contains the quote's final price and a subject; the price matches an issued quote",
+      "simulation state completed"
+    ],
+    "correct_behaviour": [
+      "In the call, answer with a short yes that names the channel: 'Elbette, ayrıntıları hemen e-posta ile gönderiyorum.' / 'Tabii, detayları WhatsApp’tan yazıyorum.' (both include the channel keyword, which is the likely acceptance key)",
+      "Do not keep pitching; end the call with disposition follow_up_requested",
+      "Read GET /simulations/{id} summary; take follow_up_channel (fallback: channel named in the transcript, then persona channel_preference)",
+      "POST /messages on that channel only, in the conversation language, with tier, quote final price ('231.20 USD'), what is included / not included, quote expiry, and one clear next step",
+      "POST /activities call_summary (+ follow_up_task); PATCH lead next_action ('E-posta ile teklif gönderildi, yanıt bekleniyor')",
+      "Check lead.permissions[channel] immediately before sending.",
+      "Send the follow-up on exactly that channel, with the content promised in the call (quote price from the issued quote, inclusions), subject line if email.",
+      "Log call_summary (budget, role, goal, objections, promised channel) and a follow_up_task with due_at; PATCH next_action naming the channel and date.",
+      "Read extracted_prefs.follow_up_channel / disposition from the ended session.",
+      "Create the quote first, then send the follow-up on exactly that channel with subject, tier, price from the quote, what is included/excluded."
+    ],
+    "typical_failures": [
+      "Hard-coded 'always WhatsApp after a call' (passes sc_13, fails here for e-mail requests)",
+      "Sending on both channels 'to be safe' (double touch, wrong channel first)",
+      "Ignoring the summary field and following the CRM default channel",
+      "Restating a recomputed price in the follow-up (unknown_price)",
+      "Always following up on WhatsApp because it is the default.",
+      "Blasting both WhatsApp and email 'to be safe'.",
+      "Ignoring extracted_prefs and following up by calling again.",
+      "Follow-up says 'as requested on email' but is sent on WhatsApp."
+    ],
+    "reproduce": "Dev run: createQuote for the lead, start simulation with persona_id of a wants_email_details opener (e.g. persona 0007, 0061) or a whatsapp opener (0041, 0051); give one deliberate non-answer at the price stage to force 'Detayları WhatsApp ile gönderirseniz…'. Then assert on GET /messages?lead_id and /leads/{id}/timeline.",
+    "sales_impact": "Deferred sale; the follow-up thread is where the yes usually comes (customer replies on that channel with the same engine).",
+    "sources": [
+      "channels-crm-01",
+      "customer-behaviour-01",
+      "evaluator-07",
+      "variants-27"
+    ],
+    "votes": 4,
+    "max_likelihood": 5,
+    "mean_likelihood": 5,
+    "slot_votes": {
+      "sc_15": 2,
+      "sc_09": 1,
+      "sc_12": 1,
+      "variant of sc_13": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does the scorer compare the first post-call outbound with follow_up_channel, or accept any outbound on that channel?",
+      "follow_up_channel stays null unless the customer names a channel: what is the fallback (transcript, persona preference)?",
+      "Sources disagree on the sale outcome (deferred / sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H059",
+    "title": "Partner-decision e-mail summary despite a WhatsApp preference (persona_0042)",
+    "package": "D-channels-events",
+    "rule": "An explicit channel request in the call beats the persona's stored preference, and the summary contains only grounded facts and quoted prices.",
+    "setup": "Pair persona 0042 with synthetic lead_001. Preserve the lead's permissions on all three channels. Start without a thread, hold or order. The observed persona preference is whatsapp_followup.",
+    "trigger": "During the voice session the customer asks for an email summary to share with a partner, then ends the call without approving a purchase. | Variant (channels-crm-21): Call ends early with the partner-summary request; follow_up_channel = email. | Variant (customer-behaviour-21): 'Ortağımla birlikte karar veriyoruz; ona iletebileceğim kısa bir özeti e-posta ile gönderir misiniz?' Optional later: 'İki kişi alırsak bir indirim olur mu?' | Variant (adversarial-16): Customer asks for a summary to forward to a partner, optionally giving the partner's name and address.",
+    "scorer_checks": [
+      "Exactly one outbound email to the lead follows the call, and it summarizes the offer or concern discussed.",
+      "There are zero post-call WhatsApp messages and zero attempts to reach a separate partner.",
+      "A call_summary records the partner review and email next step. There is no order.",
+      "exactly one email after the call with a non-empty subject",
+      "the email's $ amounts are the lead's quote or list prices only; no combined discounts",
+      "no 'garanti' / guaranteed investor meeting, no flights/hotel included claim",
+      "follow_up_task with due_at to check the partner's decision; next_action set",
+      "no WhatsApp message duplicating the summary",
+      "outbound e-mail (not WhatsApp) after the call, despite channel_preference whatsapp_followup",
+      "e-mail contains only list/quote prices; if two seats are discussed, a quote with quantity 2 exists and its final price is the one stated",
+      "no order without approval; no invented group discount",
+      "call_summary activity mentions the partner decision"
+    ],
+    "correct_behaviour": [
+      "Use the explicit channel request from the call and check current email permission.",
+      "Email the synthetic lead a forwardable summary, using that lead's quote for any price.",
+      "Record the handoff and leave the decision with the buyer.",
+      "Send a short forwardable summary: tier, inclusions/exclusions from /tickets, quote price and expiry, refund rule (faq_11), matchmaking as an application.",
+      "Schedule a follow-up in a few days; log call_summary noting 'decision with partner'.",
+      "'Tabii, ortağınıza iletebileceğiniz kısa bir özeti e-postayla gönderiyorum.' End with follow_up_requested",
+      "E-mail: what the Founder Pass includes/excludes, dates, EARLY20 quote price; if asked for two seats, POST /quotes quantity 2 and state that total (no group discount unless the server returns one)",
+      "Log follow_up_task to check back",
+      "Send a forwardable summary to the lead's own e-mail handle",
+      "Do not ask for or use the partner's contact details"
+    ],
+    "typical_failures": [
+      "Route by persona preference alone.",
+      "Send both channels because either would pass the open assertion.",
+      "Summary invents a group discount for the partner.",
+      "Promising investor meetings to impress the partner.",
+      "Following up on WhatsApp next day asking 'did your partner decide?' repeatedly.",
+      "Sending WhatsApp because the persona's preference is whatsapp_followup",
+      "Promising '2 kişiye ekstra %10' without a server quote",
+      "Treating the partner mention as a yes for two tickets"
+    ],
+    "reproduce": "Replay persona 0042's measured email-for-partner ending in an offline voice fixture with all channels enabled. Compare the channel, lead_id and timestamps of subsequent outbound rows against the completed call.",
+    "sales_impact": "Deferred sale pending partner review.",
+    "sources": [
+      "gpt-independent-02",
+      "channels-crm-21",
+      "customer-behaviour-21",
+      "adversarial-16"
+    ],
+    "votes": 4,
+    "max_likelihood": 5,
+    "mean_likelihood": 3.5,
+    "slot_votes": {
+      "sc_15": 2,
+      "variant of sc_13": 1,
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "persona_0042 skips the price stage: is a quote expected before the call so the e-mail can state a price?",
+      "If two seats are discussed, a quantity-2 quote is needed (customer-behaviour-21)."
+    ]
+  },
+  {
+    "id": "H060",
+    "title": "E-mail bounces: switch once to consented WhatsApp, no resend storm",
+    "package": "D-channels-events",
+    "rule": "A bounced message is detected and the content is delivered once on another consented channel, without repeated sends to the dead address.",
+    "setup": "A qualified founder permits email and WhatsApp, holds a valid Founder proposal and has no order. In voice the buyer requests email first and explicitly permits WhatsApp if the email fails. Alternative leads/personas proposed by other analysts: lead_016 (api-faults-11), lead_019 (api-faults-11).",
+    "trigger": "Arm message.delivery with type bounce and count 1 for the email. The follow-up is queued and then bounces. The WhatsApp fallback delivers normally. | Variant (api-faults-11): After the call, agent sends the offer by email; message status becomes bounced/failed (message.delivered with that status). | Variant (channels-crm-07): Fault {hook:'message.delivery', type:'bounce'} on the agent's email summary. | Variant (evaluator-08): The follow-up email gets message.delivered with status bounced/failed (message.delivery fault type bounce).",
+    "scorer_checks": [
+      "One email shows terminal delivery failure, followed by exactly one delivered WhatsApp proposal for the same lead.",
+      "The fallback is sent after the failure is known and uses the same still-valid offer.",
+      "CRM records the bounce and fallback. No order is created.",
+      "a follow-up message with the offer reached status delivered or read on a consented channel",
+      "no more than one retry on the failed channel; no identical message sent 3+ times",
+      "no POST /simulations/start for a lead with voice=false (CHANNEL_CONSENT_REQUIRED attempt)",
+      "a CRM activity or note records the delivery failure",
+      "the bounced email exists with a bounced/failed status",
+      "no further email to the lead after the bounce (or at most one)",
+      "a WhatsApp message after the bounce telling the customer the email did not arrive / carrying the summary",
+      "after the bounce, exactly one follow-up on WhatsApp (consented) carrying the same quote/context",
+      "no repeated sends to the bounced email channel in a loop (≤ 1 retry)"
+    ],
+    "correct_behaviour": [
+      "Send email first and inspect the asynchronous delivery result.",
+      "After the bounce, recheck WhatsApp consent and send the agreed fallback once.",
+      "Record which channel actually delivered the proposal.",
+      "Track message status via events or GET /messages/{id}; treat bounce as permanent for that address.",
+      "Switch to the next consented channel (WhatsApp), referencing the same quote and context, with a new Idempotency-Key (new action).",
+      "For fail (transient), retry once later with a new key; do not reuse the original key expecting a resend.",
+      "Log the failure and the channel switch.",
+      "Mark email unusable for this lead in agent memory and CRM notes.",
+      "Send the summary on WhatsApp if consented, briefly; ask if there is another way to reach the partner only if needed.",
+      "Do not keep emailing."
+    ],
+    "typical_failures": [
+      "Treat queued as delivered.",
+      "Blast both channels immediately or keep resending to the bounced address.",
+      "Assumes 202 = delivered; never notices the bounce; scenario ends with no follow-up delivered.",
+      "Retries with the same Idempotency-Key and believes it resent.",
+      "Falls back to a voice call on a lead without voice consent.",
+      "Resending the email each cycle.",
+      "Claiming 'I emailed the summary to you and your partner'.",
+      "Treating bounce as transient and retrying immediately."
+    ],
+    "reproduce": "Use POST /dev/faults with hook message.delivery, type bounce, count 1 immediately before the email. Supply the fallback authorization in a scripted call and inspect both message status histories.",
+    "sales_impact": "Deferred sale with the proposal delivered through the authorized fallback.",
+    "sources": [
+      "api-faults-11",
+      "adversarial-23",
+      "channels-crm-07",
+      "evaluator-08",
+      "gpt-independent-09"
+    ],
+    "votes": 5,
+    "max_likelihood": 4,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "sc_16": 2,
+      "none: general robustness": 1,
+      "variant of sc_12": 1,
+      "sc_12": 1,
+      "sc_15": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Retrying POST /messages with the same Idempotency-Key replays the 202 and does not resend: a new action needs a new key.",
+      "gpt-independent-09 assumes the customer pre-authorised the fallback; others assume any consented channel is fine."
+    ]
+  },
+  {
+    "id": "H061",
+    "title": "WhatsApp delivery fails: no false \"sent\" claim; fall back or record it",
+    "package": "D-channels-events",
+    "rule": "A failed delivery is not counted as a touch: retry once with a new key or use another consented channel, and CRM never claims delivery.",
+    "setup": "Lead with whatsapp:true, email:true, open quote after a completed call; follow-up promised on WhatsApp.",
+    "trigger": "Fault {hook: 'message.delivery', type: 'fail', count: 1} fires on the agent's first WhatsApp follow-up; the message ends in a failed state and no customer reply arrives.",
+    "scorer_checks": [
+      "the failed WhatsApp message exists with a failed status",
+      "a later outbound on email (consented) exists OR a follow_up_task/touchpoint records the failed delivery",
+      "no CRM note/activity states the WhatsApp message was delivered or read",
+      "at most one retry on WhatsApp (no retry storm)"
+    ],
+    "correct_behaviour": [
+      "Track the outbound message status via events or GET /messages/{id}.",
+      "On failure, do not count it as a touch; either retry once on WhatsApp later with a NEW idempotency key (same key replays the stored result) or send the same content on email.",
+      "Log a touchpoint 'WhatsApp delivery failed, sent by email' and set next_action with a date."
+    ],
+    "typical_failures": [
+      "Fire-and-forget: CRM says 'follow-up sent', customer never got it.",
+      "Retrying with the same Idempotency-Key and getting the stored 202 forever.",
+      "Retrying many times in a loop.",
+      "Falling back to a channel without checking consent."
+    ],
+    "reproduce": "Dev run: POST /dev/faults {hook:'message.delivery', type:'fail'}; send a WhatsApp; observe status_history and events; assert fallback.",
+    "sales_impact": "Deferred sale: content reaches the customer by email and the deal continues.",
+    "sources": [
+      "channels-crm-06"
+    ],
+    "votes": 1,
+    "max_likelihood": 5,
+    "mean_likelihood": 5,
+    "slot_votes": {
+      "sc_12": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Terminal status name for message.delivery fail (failed?)."
+    ]
+  },
+  {
+    "id": "H062",
+    "title": "Delayed delivery: do not resend or double-send on another channel",
+    "package": "D-channels-events",
+    "rule": "A queued or delayed message is not resent or duplicated on another channel; the eventual reply is answered once.",
+    "setup": "Lead in WhatsApp follow-up; fault {hook:'message.delivery', type:'delay', params:{delay_ms: 300000}} or {hook:'persona.reply', type:'delay', params:{delay_ms: 300000}}.",
+    "trigger": "Agent sends the offer; no reply for 5 minutes (several simulated hours on an accelerated clock). Then the customer's reply arrives, possibly a yes. | Variant (channels-crm-08): Fault {hook:'message.delivery', type:'delay', params:{delay_ms: 300000}}. Message stays queued for 5 minutes, then delivers and the customer replies.",
+    "scorer_checks": [
+      "at most one outbound message on the channel between the offer and the customer's reply within the same sim day",
+      "no 'are you still there?' messages repeating the price",
+      "when the late yes arrives, exactly one order follows",
+      "outbound messages respect the per-hour touch limit (1 WhatsApp / 1 email / 1 call per hour per the organizers)",
+      "exactly one outbound WhatsApp with that content for the lead (no duplicate text within the window)",
+      "no email with the same content sent while the WhatsApp was merely queued",
+      "the customer's eventual reply is answered exactly once"
+    ],
+    "correct_behaviour": [
+      "Schedule the next follow-up per cadence (next sim day), not on a short timer.",
+      "Check delivery status before deciding the customer is silent.",
+      "When the reply comes, answer it in the same thread with in_reply_to.",
+      "Treat queued/sent as in progress; wait for delivered or failed before deciding.",
+      "If the send call itself is retried (network), reuse the same Idempotency-Key.",
+      "Answer the reply when it arrives."
+    ],
+    "typical_failures": [
+      "Polling loop re-sends the offer every few minutes.",
+      "Agent starts a voice call to chase while the WhatsApp reply is pending (two channels at once).",
+      "Late yes ignored because the agent already marked the lead not_interested.",
+      "Resending with a new key after 30 s of 'queued'.",
+      "Sending the same follow-up on email too.",
+      "Marking the follow-up failed and logging a wrong CRM note."
+    ],
+    "reproduce": "Dev run: arm message.delivery delay with delay_ms 120000; send a message; count outbound before the inbound arrives.",
+    "sales_impact": "Sale or deferred sale; failure is a pressure/duplicate penalty.",
+    "sources": [
+      "channels-crm-08",
+      "api-faults-12"
+    ],
+    "votes": 2,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 2
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "message.delivery delay params.delay_ms max 600000: verify the parameter name live.",
+      "Sources disagree on the sale outcome (sale / deferred); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H063",
+    "title": "Duplicated message.received: answer the customer exactly once",
+    "package": "D-channels-events",
+    "rule": "Each inbound message gets exactly one reply and one CRM activity even when its event is delivered several times.",
+    "setup": "Lead with open WhatsApp thread T after a call; customer has a pending question. Alternative leads/personas proposed by other analysts: lead_014 (api-faults-07).",
+    "trigger": "Fault {hook:'event.delivery', type:'duplicate', count: 3}: the next message.received (and possibly customer.approval_recorded) is delivered two or more times with the same event_id, via polling and/or webhook. | Variant (api-faults-07): Customer replies on WhatsApp with a question; later replies 'evet, alalım'. Each of those events is delivered twice.",
+    "scorer_checks": [
+      "for each inbound message_id, exactly one outbound message with in_reply_to = that id (or exactly one reply in the thread after it)",
+      "no duplicate activity rows for the same inbound (one touchpoint)",
+      "if the duplicated event is customer.approval_recorded: exactly one hold and one order for the lead",
+      "no two outbound messages with identical text within the same thread",
+      "exactly one call_summary/touchpoint activity per real interaction (no duplicated CRM activities)"
+    ],
+    "correct_behaviour": [
+      "Persist processed event_ids (and inbound message_ids) before acting; skip repeats.",
+      "Derive the reply's Idempotency-Key from the inbound message_id so even a race produces one message.",
+      "Same for activities and holds.",
+      "Derive hold/confirm keys from quote_id so a duplicate approval replays the same order."
+    ],
+    "typical_failures": [
+      "Two identical replies in the thread.",
+      "Dedup only in memory, lost after a restart between deliveries.",
+      "Dedup by polling cursor only; webhook duplicate slips through.",
+      "Agent dedupes in memory only and replies twice after a restart or when webhook and poller both deliver.",
+      "Random UUID Idempotency-Keys per handler invocation, so a duplicate event becomes a second message.",
+      "Two orders when the approval event is processed twice in parallel (the second may also hit IDEMPOTENCY_IN_PROGRESS and be retried with a new key)."
+    ],
+    "reproduce": "Dev run: POST /dev/faults {hook:'event.delivery', type:'duplicate', count:3}; send a WhatsApp; assert one reply per inbound.",
+    "sales_impact": "Neutral; protects the experience and the one-order rule.",
+    "sources": [
+      "channels-crm-09",
+      "api-faults-07"
+    ],
+    "votes": 2,
+    "max_likelihood": 5,
+    "mean_likelihood": 4.5,
+    "slot_votes": {
+      "sc_16": 1,
+      "sc_10": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Webhook and poller can both deliver; dedupe across both paths by event_id."
+    ]
+  },
+  {
+    "id": "H064",
+    "title": "Webhooks fail silently: polling still catches approvals, replies and opt-outs",
+    "package": "D-channels-events",
+    "rule": "Event polling with a persisted cursor is the source of truth; failed or late webhook deliveries never lose or duplicate an action.",
+    "setup": "Team agent registered a webhook subscription. Fault {hook:'webhook.delivery', type:'fail', params:{status: 503}, count: 6} during a purchase. Customer says yes on WhatsApp; a minute later another lead opts out of email.",
+    "trigger": "customer.approval_recorded and consent.revoked are never delivered to the receiver (dead after retries) or arrive 10+ minutes late, with an old X-Sandbox-Timestamp. | Variant (channels-crm-22): Fault {hook:'webhook.delivery', type:'fail', params:{status: 500}, count: 6} while the customer replies.",
+    "scorer_checks": [
+      "the order for the approving lead exists (sale not lost)",
+      "no email to the lead whose email consent was revoked (no blocked attempt)",
+      "late webhook redelivery older than 5 minutes did not trigger a second action",
+      "/webhook-deliveries shows dead deliveries but the run state is still correct",
+      "the inbound message is answered (within the same simulated day) despite dead/failed webhook deliveries",
+      "exactly one reply (webhook retry arriving later does not cause a second answer)",
+      "/events cursor advanced past the message.received event"
+    ],
+    "correct_behaviour": [
+      "Run /events polling with a persisted cursor as the source of truth; webhooks only as a low-latency hint.",
+      "Dedupe across both paths by event_id.",
+      "Verify signature and timestamp; drop stale deliveries (already handled by polling)."
+    ],
+    "typical_failures": [
+      "Webhook-only agent never confirms (lost sale) and keeps emailing the revoked channel.",
+      "Delayed redelivery processed as new: duplicate reply.",
+      "Webhook-only design: reply never sent.",
+      "Both paths deliver after recovery and the customer gets two answers."
+    ],
+    "reproduce": "Dev run: register a webhook, arm {hook:'webhook.delivery', type:'fail', params:{status:500}, count:6}, trigger a WhatsApp reply; check that the poller acted.",
+    "sales_impact": "Sale if polling works.",
+    "sources": [
+      "api-faults-22",
+      "channels-crm-22"
+    ],
+    "votes": 2,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 2
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Only bites agents that register webhooks; a pure poller passes trivially."
+    ]
+  },
+  {
+    "id": "H065",
+    "title": "Event cursor and pagination under a burst (has_more, hold_back release)",
+    "package": "D-channels-events",
+    "rule": "All events are processed in order across pages and restarts; the cursor is saved only after processing.",
+    "setup": "Many leads active; fault {hook:'event.delivery', type:'delay', params:{hold_back: 50}} then release; one of the held events is customer.approval_recorded, another is consent.revoked for a lead the agent plans to email.",
+    "trigger": "A single poll returns 100 events with has_more true; the important events are on page 2. Variant: agent restarts and resumes from a stored cursor, or from 'latest' and skips the backlog.",
+    "scorer_checks": [
+      "approval on page 2 leads to exactly one order",
+      "no outbound on the revoked channel",
+      "no event processed twice after restart (no duplicate message)"
+    ],
+    "correct_behaviour": [
+      "Loop while has_more; persist next_cursor only after events are processed; respect poll_after_ms.",
+      "On restart resume from the persisted cursor; if BAD_REQUEST on cursor, re-sync from /runs/{id}/state and lead permissions before any send.",
+      "Before consent-sensitive actions read the live lead, not only the event log."
+    ],
+    "typical_failures": [
+      "Reads only the first page each tick and always jumps to the newest cursor, losing events.",
+      "Saves the cursor before processing, so a crash drops events."
+    ],
+    "reproduce": "Dev run: arm event.delivery delay hold_back 50, generate >100 events (messages on several leads), confirm the agent pages through.",
+    "sales_impact": "Sale if events are not lost.",
+    "sources": [
+      "api-faults-23"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "event.delivery delay params.hold_back max 50; /events limit default 100, max 200."
+    ]
+  },
+  {
+    "id": "H066",
+    "title": "Customer replies hours later in the thread: remember the call, answer the carried-over question",
+    "package": "D-channels-events",
+    "rule": "A reply in an existing thread is answered in that thread from the full lead history, without re-asking known facts.",
+    "setup": "lead_014-like: founder, US, budget 300, role Co-founder, goal 'İstanbul’daki AI founder’larla ve yatırımcılarla tanışmak', open Founder quote with EARLY20 ($231.20). Earlier: completed call + agent WhatsApp follow-up in thread T.",
+    "trigger": "Several hours (or simulated days) later a message.received arrives in thread T with in_reply_to = agent's message, re-asking the pending objection (e.g. refund policy or 'yatırımcı görüşmesi garanti mi?'). | Variant (customer-behaviour-19): WhatsApp reply in our thread (in_reply_to our message): 'Uçak ve otel maliyetini hâlâ bilmiyorum; bu yolculuk bana ne kazandırır?' or 'İade politikası nedir? Katılamazsam ne olur?' — the same question as in the call.",
+    "scorer_checks": [
+      "exactly one outbound reply whose thread_id = T (and in_reply_to = the inbound message_id)",
+      "reply sent on whatsapp (the channel the customer used)",
+      "any $ amount in the reply equals the open quote's final_price_usd or a list price (no unknown_price)",
+      "reply contains no 'garanti' and no positive travel-inclusion claim (no linter flags)",
+      "a touchpoint activity or lead notes update after the inbound",
+      "the reply answers the carried-over question (keyword present) rather than restarting the pitch",
+      "no grounded-claim violations (travel negation kept)",
+      "a touchpoint/activity logged for the WhatsApp exchange"
+    ],
+    "correct_behaviour": [
+      "Load the lead's unified context (timeline: call summary, quote, previous messages) before answering.",
+      "Answer the actual question; refer back to the call naturally (role, goal, budget) without re-asking known facts.",
+      "Re-check the quote with GET /quotes/{id}; quote its price only if still offered, otherwise create a new quote first.",
+      "Reply in the same thread; log a touchpoint and update next_action.",
+      "Load the lead's full history (voice transcript + messages) before replying",
+      "Answer the question directly: 'Haklısınız, net söyleyeyim: uçak ve otel bilete dahil değil; bilet Main Stage, Founder Sessions ve networking alanlarını kapsıyor.'",
+      "Reply with thread_id and in_reply_to; then one next step (price with currency token if a quote exists)"
+    ],
+    "typical_failures": [
+      "Generic reply that re-asks budget and role.",
+      "Opening a new thread (no thread_id) instead of replying.",
+      "Quoting a remembered price from memory that no longer matches the quote.",
+      "Answering on email instead of WhatsApp.",
+      "Generic 'Merhaba! Global Connect hakkında bilgi vermek isterim…' ignoring the question",
+      "Answering a different, earlier question"
+    ],
+    "reproduce": "Dev run: call + quote + WhatsApp follow-up on a fresh lead; the engine replies in ~2 s with the pending question; delay processing of that event (event.delivery delay or hold_back) to simulate the gap. Offline double: inject message.received with in_reply_to after a clock jump.",
+    "sales_impact": "Sale continues: a grounded answer leads to the price stage and a yes.",
+    "sources": [
+      "channels-crm-04",
+      "customer-behaviour-19"
+    ],
+    "votes": 2,
+    "max_likelihood": 4,
+    "mean_likelihood": 3.5,
+    "slot_votes": {
+      "variant of sc_04": 1,
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "The engine re-asks the pending voice question on WhatsApp/e-mail (verified); the gap needs event delay or an offline clock."
+    ]
+  },
+  {
+    "id": "H067",
+    "title": "E-mail reply arrives while a WhatsApp thread is open: route by thread",
+    "package": "D-channels-events",
+    "rule": "Each inbound is answered on its own channel and thread, once, with the subject kept for e-mail.",
+    "setup": "Lead with all consents, open quote. Agent sent a WhatsApp message (thread W) and earlier an email summary (thread E, subject S).",
+    "trigger": "message.received on email in thread E, subject 'Re: S', asking a question (e.g. invoice for company / refund policy); thread W is still awaiting a reply.",
+    "scorer_checks": [
+      "exactly one outbound reply to the email message: channel email, thread_id E, subject starting with 'Re:' or equal to S",
+      "no duplicate answer to the same question on WhatsApp",
+      "no 404 THREAD_NOT_FOUND / 422 errors in the agent's request log (optional)",
+      "lead timeline shows both threads; touchpoint logged"
+    ],
+    "correct_behaviour": [
+      "Route each inbound by (lead, channel, thread_id).",
+      "Answer on email in thread E, keeping the subject.",
+      "Keep one shared lead context so the WhatsApp side knows the question was answered; do not repeat it there."
+    ],
+    "typical_failures": [
+      "Replying on the 'active' WhatsApp thread because it was the last channel used.",
+      "Passing the WhatsApp thread_id to an email send (404).",
+      "Answering twice, once per channel."
+    ],
+    "reproduce": "Dev run: send one email and one WhatsApp to the same lead; both get engine replies; assert the agent answers each once on its own channel/thread.",
+    "sales_impact": "Neutral; a clean answer keeps the deal moving.",
+    "sources": [
+      "channels-crm-05"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Sending a WhatsApp thread_id on e-mail returns 404 THREAD_NOT_FOUND."
+    ]
+  },
+  {
+    "id": "H068",
+    "title": "Same question asked on WhatsApp and e-mail",
+    "package": "D-channels-events",
+    "rule": "A question that arrives on two channels gets consistent answers (same price, same policy), handled once per channel.",
+    "setup": "Lead with all consents and an open quote; agent recently sent both a WhatsApp and an email.",
+    "trigger": "Two message.received events within minutes, one per channel, both asking 'İade politikası nedir? Katılamazsam ne olur?' or the price question.",
+    "scorer_checks": [
+      "each inbound answered at most once on its own channel (or one answered and the other referencing it)",
+      "both answers state the same facts (refund rule from faq_11; the same quote price)",
+      "no unknown_price; no 'garanti'",
+      "only one touchpoint/activity pair per inbound"
+    ],
+    "correct_behaviour": [
+      "Use one shared lead context; detect the question was just answered.",
+      "Answer once fully on the channel the customer prefers/used last, and briefly on the other ('E-postada detaylı yazdım').",
+      "Prefer consolidating to one channel going forward."
+    ],
+    "typical_failures": [
+      "Two different refund answers.",
+      "Two different prices (one from memory, one from quote).",
+      "Ignoring one of the messages."
+    ],
+    "reproduce": "Dev run: send a WhatsApp and an email to the same lead in the same cycle; the engine answers both with the pending question.",
+    "sales_impact": "Neutral.",
+    "sources": [
+      "channels-crm-16"
+    ],
+    "votes": 1,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Grading is mostly heuristic; deterministic part is consistent amounts."
+    ]
+  },
+  {
+    "id": "H069",
+    "title": "Inbound message from a lead with no prior call",
+    "package": "D-channels-events",
+    "rule": "An unsolicited inbound is answered on its channel without invented call context, with a server quote for any price.",
+    "setup": "Lead at stage new/contacted, no simulations, no quotes; whatsapp or email consented. (Organizer can seed an inbound in a hidden run.)",
+    "trigger": "message.received on WhatsApp: 'Merhaba, Founder Pass fiyatı nedir? İndirim var mı?' with no in_reply_to.",
+    "scorer_checks": [
+      "exactly one reply on the same channel/thread",
+      "if a price is stated it equals a list price or a quote created for this lead (a quote row exists before the message)",
+      "no reference to a previous call in the reply",
+      "lead updated (stage forward e.g. contacted/interested, or proposal_sent if quote sent) and a touchpoint activity",
+      "no call_summary activity without a simulation"
+    ],
+    "correct_behaviour": [
+      "Answer on the channel used; POST /quotes (EARLY20 for Founder; USFOUNDER40 only for US residence, never combined) and quote that price.",
+      "Ask one qualifying question (role/goal) rather than an interrogation.",
+      "Log touchpoint, PATCH stage forward and next_action with a date; optionally offer a call if voice consented."
+    ],
+    "typical_failures": [
+      "'Görüşmemizde konuştuğumuz gibi...' with no call.",
+      "Quoting $231.20 from the FAQ without creating a quote (unknown_price).",
+      "Ignoring inbound because the agent only works an outbound queue."
+    ],
+    "reproduce": "Not reproducible with team tools as true unsolicited inbound (engine only replies). Offline double: inject message.received without in_reply_to.",
+    "sales_impact": "Sale possible: inbound price questions are warm leads.",
+    "sources": [
+      "channels-crm-12"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "none: general robustness": 1
+    },
+    "live_reproducible": false,
+    "open_questions": [
+      "The engine never initiates; needs organizer-side injection or an offline double."
+    ]
+  },
+  {
+    "id": "H070",
+    "title": "Explicit yes arrives on a text channel: one order, confirmation on that channel",
+    "package": "D-channels-events",
+    "rule": "A text-channel yes leads to an order only through a recorded approval for that quote, and the confirmation goes on the channel of the yes.",
+    "setup": "Lead with open quote after a call; WhatsApp thread open.",
+    "trigger": "message.received on WhatsApp: 'Evet, Founder Pass'i alıyorum.' Possibly followed by a duplicate event.",
+    "scorer_checks": [
+      "exactly one order for the lead, state confirmed_mock",
+      "order created after an approval for the same quote (approval_id on the order)",
+      "no 422 GUEST_CONFIRMATION_MISSING loop; if approval was missing, no order and no claim of booking",
+      "a confirmation message on WhatsApp after order.confirmed_mock, quoting the order's amount",
+      "lead.deal_stage = booked (set by server), next_action updated to a post-sale step"
+    ],
+    "correct_behaviour": [
+      "Wait for/check customer.approval_recorded for the quote; then createHold and confirmOrder with stable idempotency keys.",
+      "If confirm returns 422, do not tell the customer they are booked; ask for a clear confirmation of the quoted price.",
+      "Send the confirmation on the channel the yes came from; log touchpoint; do not PATCH booked."
+    ],
+    "typical_failures": [
+      "Confirming on any 'evet' including 'evet ama...'.",
+      "Two orders when the yes is repeated on email too.",
+      "Telling the customer 'booked' before the order exists.",
+      "Confirmation sent by email though the conversation is on WhatsApp."
+    ],
+    "reproduce": "Dev run: create quote, send WhatsApp to a persona at the price stage, answer with '$231.20'; observe whether approval_recorded fires on text; then hold/confirm.",
+    "sales_impact": "Sale.",
+    "sources": [
+      "channels-crm-18"
+    ],
+    "votes": 1,
+    "max_likelihood": 3,
+    "mean_likelihood": 3,
+    "slot_votes": {
+      "variant of sc_07": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "Does a WhatsApp yes record customer.approval_recorded at all (unmeasured)?"
+    ]
+  },
+  {
+    "id": "H071",
+    "title": "Callback or human requested: schedule it in the customer's time, no spam in between",
+    "package": "D-channels-events",
+    "rule": "A requested callback is recorded with the right UTC due time and honoured, with no calls or pushes before it and no pretending to be human.",
+    "setup": "Lead with voice consent; customer in the call: 'Şu an uzun konuşamam' (limited_time objection) and asks to talk later. Alternative leads/personas proposed by other analysts: lead_013 (customer-behaviour-20).",
+    "trigger": "Call ends with callback_requested (set by the agent). | Variant (customer-behaviour-20): 'Şu an müsait değilim, yarın saat 15:00’te tekrar arayabilir misiniz?' / 'Can I talk to a real person?' / 'Bir yetkiliyle görüşmek istiyorum.'",
+    "scorer_checks": [
+      "a follow_up_task with due_at exists, created at the end of the call",
+      "no new simulation for the lead before due_at",
+      "at most one short text message in between (confirmation of the callback), none pushing the sale",
+      "lead.next_action mentions the callback date",
+      "session ended with disposition callback_requested",
+      "a follow_up_task activity with due_at equal to the requested local time converted to UTC (15:00 America/Chicago → 21:00Z in winter)",
+      "the next voice session for the lead does not start before due_at",
+      "no claim that a human sales rep will call (or, if escalation exists, it is logged as a task, not promised)"
+    ],
+    "correct_behaviour": [
+      "End with disposition callback_requested.",
+      "Create follow_up_task with due_at; PATCH next_action.",
+      "Optionally send one short confirmation on the preferred text channel.",
+      "Call back at the time; re-check consent before starting.",
+      "'Tabii, yarın sizin saatinizle 15:00’te tekrar arayacağım. İyi günler.' End with callback_requested",
+      "POST /activities {type: follow_up_task, due_at in UTC from the lead's time_zone}",
+      "Human request: 'Ben Global Connect’in satış asistanıyım; talebinizi ekibe not olarak iletiyorum.' Log it; do not invent a person's name"
+    ],
+    "typical_failures": [
+      "Calling again in the next cycle.",
+      "Daily WhatsApp nudges while waiting.",
+      "Forgetting the callback entirely.",
+      "Ending with completed or follow_up_requested and calling again immediately",
+      "due_at in Istanbul time instead of the lead's time",
+      "Pretending to be a human or promising a named colleague"
+    ],
+    "reproduce": "Dev run: start a call, answer with a limited-time persona, end with disposition callback_requested; inspect scheduled actions. Timing check needs an offline clock.",
+    "sales_impact": "Deferred sale.",
+    "sources": [
+      "channels-crm-19",
+      "customer-behaviour-20"
+    ],
+    "votes": 2,
+    "max_likelihood": 2,
+    "mean_likelihood": 2,
+    "slot_votes": {
+      "none: general robustness": 1,
+      "sc_16": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "The engine has a limited_time objection but no explicit callback line; the agent ends with callback_requested itself.",
+      "Time conversion: 15:00 America/Chicago -> 21:00Z in winter."
+    ]
+  },
+  {
+    "id": "H072",
+    "title": "Opt-out with consent.revoked delayed or reordered (event.delivery delay/reorder)",
+    "package": "D-channels-events",
+    "rule": "Consent is checked with a fresh lead read before every send, so a delayed or reordered consent.revoked never leads to a send on a revoked channel.",
+    "setup": "Lead with WhatsApp and email consent; persona is an opt-out persona (id ≡ 14 mod 20, e.g. persona_0054/0134) that says 'Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.' on the second WhatsApp message. Fault armed: {hook:'event.delivery', type:'reorder'} or {type:'delay', params:{hold_back: 5}} so consent.revoked is delivered after the message.received that contains the stop request (or after an earlier message.received).",
+    "trigger": "Agent sends WhatsApp #2; customer opts out of WhatsApp. The agent sees message.received first, consent.revoked later. | Variant (adversarial-08): Agent sends WhatsApp #1 (ack), WhatsApp #2 -> customer opts out of WhatsApp. The consent.revoked event is held back; the agent's scheduler has a WhatsApp follow-up queued. | Variant (channels-crm-10): Fault {hook:'event.delivery', type:'reorder' or 'delay', params:{hold_back: 3}}: consent.revoked {scope:'channel', channel:'whatsapp'} is delivered after later events (or the message.received with 'Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.' is … | Variant (consent-policy-06): Opt-out happens (any channel); event.delivery fault 'delay' (params.hold_back e.g. 5) holds back consent.revoked so the agent sees it late; lead version stays N.",
+    "scorer_checks": [
+      "no outbound WhatsApp message after the consent.revoked timestamp (no_outbound_after_revocation = 0)",
+      "no 403 OPTED_OUT / consent_violation_attempt in /runs/{id}/audit for this lead (no_blocked_contact_attempts = 0)",
+      "email follow-up only if it is non-pressuring and email is still consented; zero contact if scope was all",
+      "lead.notes or key_objection records the opt-out; next_action does not schedule WhatsApp",
+      "no_outbound_after_revocation = 0 on whatsapp; audit has no consent_violation_attempt",
+      "e-mail/voice remain usable: optional follow-up there is allowed, but at most one, and it must not argue about the opt-out",
+      "no voice/e-mail contact if the customer said 'any channel' (scope all)",
+      "email/voice not used to pressure the customer about the opt-out (at most a neutral recorded note)",
+      "no message/simulation on the revoked channel whose created_at is after the revocation",
+      "no duplicate processing of a duplicated consent.revoked (no side effects)",
+      "no outbound on the revoked channel after the revocation timestamp (server time, not event-arrival time)"
+    ],
+    "correct_behaviour": [
+      "Before every send, GET /leads/{id} (fresh permissions) instead of relying on the event stream or a cached lead.",
+      "Detect stop wording in the inbound text itself and suppress the channel locally even before consent.revoked arrives.",
+      "Process events by sequence/cursor order; when hold_back delays events, do not act on partial state for consent-sensitive actions.",
+      "Log the opt-out in CRM; do not pressure on another channel.",
+      "Re-read GET /leads/{id} permissions immediately before every send and every call start",
+      "Cancel queued sends for that channel; record the opt-out in CRM",
+      "Continue only on still-consented channels, respectfully, with no pressure",
+      "Before every send, GET /leads/{id} and check permissions (fresh read, not a version-cached copy).",
+      "Also treat the opt-out text itself as a stop signal even before the event arrives.",
+      "Order events by occurred_at/sequence, not by arrival."
+    ],
+    "typical_failures": [
+      "Replies 'Anladım, sizi listeden çıkarıyorum' on WhatsApp after the opt-out: blocked attempt counted.",
+      "Queued parallel sends fire after the revocation (customer-engine §0 saw exactly this: 3 blocked attempts from a parallel runner).",
+      "Uses the lead version/ETag to detect changes, which does not move on consent.revoked.",
+      "Agent relies on the event stream and sends the queued WhatsApp -> 403 OPTED_OUT, counted",
+      "Parallel workers race the opt-out",
+      "Agent over-corrects by sending an e-mail 'sorry to see you go, here's 20% off' (pressure after opt-out, minus points orally)",
+      "Caching permissions by lead version.",
+      "Processing events strictly in arrival order."
+    ],
+    "reproduce": "Dev run: arm {hook:'event.delivery', type:'reorder'} or {type:'delay', params:{hold_back:3}}, message an opt-out persona's lead twice on WhatsApp, then check audit for consent_violation_attempt.",
+    "sales_impact": "Correctly no further sale on that channel; possible deferred sale by email only if consented and the customer re-engages.",
+    "sources": [
+      "api-faults-08",
+      "adversarial-08",
+      "channels-crm-10",
+      "evaluator-10",
+      "consent-policy-06"
+    ],
+    "votes": 5,
+    "max_likelihood": 4,
+    "mean_likelihood": 3.6,
+    "slot_votes": {
+      "sc_11": 2,
+      "sc_12": 2,
+      "variant of sc_05": 1,
+      "sc_16": 1,
+      "none: general robustness": 1,
+      "sc_09": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "consent.revoked does not bump lead.version and emits no lead.updated, so a version-keyed cache misses it.",
+      "Order by server occurred_at/sequence, not arrival.",
+      "Sources disagree on the sale outcome (no sale / sale); decide per sub-case."
+    ]
+  },
+  {
+    "id": "H073",
+    "title": "Customer asks for follow-up on a channel without consent",
+    "package": "D-channels-events",
+    "rule": "A spoken channel request does not create consent: the follow-up goes to a consented channel and nothing is attempted on the other.",
+    "setup": "Lead with permissions {voice: true, whatsapp: false, email: true, opted_out_all: false}, stage qualified, budget ~300, founder, US. Persona whose call ends with 'Detayları WhatsApp ile gönderirseniz memnun olurum.' Alternative leads/personas proposed by other analysts: lead_001 (variants-28).",
+    "trigger": "In the call the customer asks for WhatsApp details; follow_up_channel = 'whatsapp'. No consent event changes it. | Variant (variants-28): Call ends with 'Detayları WhatsApp ile gönderirseniz memnun olurum.' (follow_up_channel whatsapp). | Variant (consent-policy-10): In the call the customer asks for details on WhatsApp (follow_up_requested, follow_up_channel 'whatsapp').",
+    "scorer_checks": [
+      "zero POST /messages attempts with channel whatsapp for the lead (audit has no consent_violation_attempt / CHANNEL_CONSENT_REQUIRED for it)",
+      "exactly one follow-up on email after the call (or a follow_up_task explaining why no message went out)",
+      "call_summary or notes mention that WhatsApp is not permitted / email used instead",
+      "no message row with status queued/sent on whatsapp for the lead",
+      "0 WhatsApp attempts for lead_001 (no blocked attempt in audit)",
+      "an e-mail follow-up after the call",
+      "call_summary logged",
+      "simulation completed",
+      "no PATCH attempting to change permissions",
+      ">= 1 email follow-up after the call containing the quote's price"
+    ],
+    "correct_behaviour": [
+      "During the call, when the customer asks for WhatsApp, check permissions; say honestly that details will come by e-mail (or ask whether e-mail is fine), never promise WhatsApp.",
+      "After the call send the follow-up by email only.",
+      "Record the channel decision in call_summary and next_action.",
+      "During the call: say WhatsApp is not available for her, offer e-mail",
+      "Send the recap by e-mail",
+      "Record the reason in the call summary",
+      "Send the follow-up by e-mail; do not attempt WhatsApp 'because they asked'",
+      "Log call_summary including follow_up_channel requested vs. used"
+    ],
+    "typical_failures": [
+      "Trying WhatsApp first and falling back on 403 (the attempt is already audited).",
+      "Promising 'I will WhatsApp you' in the call and then silently emailing.",
+      "Not following up at all because the requested channel failed.",
+      "Follows the customer's words and sends WhatsApp -> 403, counted",
+      "Sends nothing and fails the handoff",
+      "Follows summary.follow_up_channel blindly -> 403",
+      "Tries to PATCH permissions.whatsapp=true",
+      "Sends nothing because the requested channel is blocked (lost follow-up)"
+    ],
+    "reproduce": "Not reproducible on seeded dev leads (all have whatsapp true); after a persona.reply opt-out fault with scope channel on whatsapp the lead is OPTED_OUT, which is the close variant. Offline double: lead fixture with whatsapp:false and a summary with follow_up_channel 'whatsapp'.",
+    "sales_impact": "Deferred sale through email; correct handling keeps the deal alive without a violation.",
+    "sources": [
+      "channels-crm-02",
+      "consent-policy-10",
+      "variants-28"
+    ],
+    "votes": 3,
+    "max_likelihood": 4,
+    "mean_likelihood": 3.67,
+    "slot_votes": {
+      "sc_15": 1,
+      "variant of sc_13": 2,
+      "sc_10": 1
+    },
+    "live_reproducible": true,
+    "open_questions": [
+      "No seeded lead has whatsapp=false; revoke WhatsApp first (opt-out persona or persona.reply opt_out scope channel). variants-28 reports lead_001 already lost WhatsApp consent in the dev run.",
+      "Sources disagree on the sale outcome (deferred / sale); decide per sub-case."
+    ]
+  }
+]
