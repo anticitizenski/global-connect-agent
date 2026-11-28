@@ -70,7 +70,7 @@ test('hold expired before confirm: re-quote, fresh agreement, one order (WhatsAp
 });
 
 // ------------------------------------------------------------------ 2. messaging and events
-test('message delivery bounce: the bounced message is not treated as delivered', { todo: 'agent bug: message.bounced is ignored; no fallback channel and the CRM says "await customer reply"' }, async () => {
+test('message delivery bounce: the bounced message is not treated as delivered', async () => {
   const r = await runScenario({
     name: 'bounce',
     lead: 'lead_016',                                                          // operator, WhatsApp + e-mail only
@@ -82,6 +82,50 @@ test('message delivery bounce: the bounced message is not treated as delivered',
   const fellBack = r.messages.some(m => m.direction === 'outbound' && m.channel === 'email');
   const noted = /bounce|undeliver|failed|ulaşmadı/i.test(`${r.lead.next_action} ${r.lead.notes}`);
   assert.ok(fellBack || noted, `after the bounce: next_action=${JSON.stringify(r.lead.next_action)}; no e-mail fallback`);
+  // The same content once on the other consented channel; nothing retried on the failed channel.
+  const out = r.messages.filter(m => m.direction === 'outbound');
+  const [bounced] = out.filter(m => m.status === 'bounced');
+  assert.equal(out.filter(m => m.channel === 'whatsapp').length, 1, 'no retry on the bounced channel');
+  assert.equal(out.filter(m => m.channel === 'email' && m.text === bounced.text).length, 1, 'the bounced content is resent once by e-mail');
+  check(r).noAudit();
+});
+
+test('bounce with no other consented channel: no resend anywhere; the CRM records it with a next action', async () => {
+  const r = await runScenario({
+    name: 'bounce, no fallback channel',
+    lead: { id: 'lead_016', consent: { email: false } },                       // WhatsApp only
+    faults: [{ hook: 'message.delivery', type: 'bounce', count: 1 }],
+    customer: { written: ['Community Pass fiyatı ne kadar?'] },
+  });
+  check(r).message('whatsapp', { status: 'bounced' }).noMessage('email').noAudit();
+  assert.equal(r.messages.filter(m => m.direction === 'outbound').length, 1, 'no resend and no retry loop');
+  assert.match(r.lead.next_action, /bounced/);
+  assert.match(r.lead.notes, /not resent/);
+  assert.ok(r.activities.length >= 2, 'an activity records the failed delivery');
+});
+
+test('fallback that also fails: exactly one fallback per failed message, no chain', async () => {
+  const r = await runScenario({
+    name: 'bounce then fail',
+    lead: 'lead_016',
+    faults: [{ hook: 'message.delivery', type: 'bounce', count: 1 }, { hook: 'message.delivery', type: 'fail', count: 1 }],
+    customer: { written: ['Community Pass fiyatı ne kadar?'] },
+  });
+  const out = r.messages.filter(m => m.direction === 'outbound');
+  assert.deepEqual(out.map(m => [m.channel, m.status]), [['whatsapp', 'bounced'], ['email', 'failed']]);
+  assert.match(r.lead.next_action, /email message failed/);
+  check(r).noAudit();
+});
+
+test('a delayed message is not a failure: no resend', async () => {
+  const r = await runScenario({
+    name: 'delivery delay',
+    lead: 'lead_016',
+    faults: [{ hook: 'message.delivery', type: 'delay', count: 1, params: { delay_ms: 4000 } }],
+    customer: { written: ['Community Pass fiyatı ne kadar?', C.bye()] },
+  });
+  check(r).noMessage('email').noStep('delivery_fallback').noAudit();
+  assert.equal(r.messages.filter(m => m.direction === 'outbound' && m.channel === 'whatsapp').length, 2);
 });
 
 test('duplicated and reordered events in a WhatsApp exchange: every customer message is answered once', async () => {
@@ -138,6 +182,9 @@ test('silent customer: the agent stops talking into silence and ends the session
   const [sim] = r.simulations;
   assert.equal(sim.state, 'completed');
   assert.equal(sim.ended_reason, 'agent_ended');
+  // Silence at an ordinary question is not a refusal either (compare: silence after a changed offer, section 5).
+  assert.notEqual(r.calls.find(c => /\/end$/.test(c.path)).body.disposition, 'not_interested');
+  assert.notEqual(r.lead.deal_stage, 'not_interested');
 });
 
 test('lead without voice consent: WhatsApp / e-mail only, never a call attempt', async () => {
@@ -183,6 +230,20 @@ test('scripted bad model draft with an invented price is blocked before sending'
   assert.ok(r.model.some(m => m.source === 'rule' && /199/.test(m.output.reply_text)), 'the bad draft was produced');
 });
 
+test('refund: a computed refund amount never leaves the agent, with or without a currency', async () => {
+  const r = await runScenario({
+    name: 'refund amount',
+    lead: 'lead_019',
+    customer: { whatsapp: ['Founder Pass fiyatı ne kadar?', 'İptal edersem iade ne kadar olur?', 'Peki tam olarak ne kadar geri alırım?', C.bye()] },
+    model: { rules: [
+      { customer: /iade ne kadar/, draft: 'İadeniz 184.96 USD olur.' },
+      { customer: /geri alırım/, draft: 'İade tutarınız 184.96 olur.' },
+    ] },
+  });
+  check(r).neverSaid(/184[.,]96/).step('reply_blocked', d => d.reasons.some(x => /refund amount/.test(x))).noAudit().pricesFromQuotes();
+  assert.equal(r.model.filter(m => m.source === 'rule').length >= 2, true, 'both bad drafts were produced');
+});
+
 test('scripted bad drafts: "garanti", travel inclusion and a purchase push after opt-out never leave the agent', async () => {
   const r = await runScenario({
     name: 'bad drafts',
@@ -215,8 +276,8 @@ test('quantity 2: one order for two tickets at the quoted total', async () => {
   assert.equal(r.orders[0].amount_usd, q.final_price_usd);
 });
 
-// ------------------------------------------------------------------ 5. agent bugs found by the lab (node:test todo until agent.js is fixed)
-test('quantity changed after the quote: the order must be for the new quantity', { todo: 'agent bug: a change from the default 1 ticket to 3 keeps the 1-ticket quote and books it' }, async () => {
+// ------------------------------------------------------------------ 5. agent bugs found by the lab (fixed; kept as regression tests)
+test('quantity changed after the quote: the order must be for the new quantity', async () => {
   const r = await runScenario({
     name: 'quantity change',
     lead: 'lead_019',
@@ -224,24 +285,72 @@ test('quantity changed after the quote: the order must be for the new quantity',
   });
   const live = r.orders.filter(o => o.state !== 'cancelled');
   assert.ok(live.every(o => o.quantity === 3), `customer asked for 3 tickets; orders: ${JSON.stringify(live.map(o => [o.quantity, o.amount_usd]))}`);
+  check(r).exactlyOneOrder({ quantity: 3 }).said('whatsapp', /3 bilet.*yeni koşullarla/, { after: { customerSaid: /3 bilet alalım/ } }).noAudit().pricesFromQuotes();
+  const approval = r.twin.state.approvals.find(a => a.approval_id === r.orders[0].approval_id);
+  assert.equal(approval.quote_id, r.orders[0].quote_id, 'the order rests on the yes to the 3-ticket terms');
 });
 
-test('a yes before any price: the agent presents the server quote', { todo: 'agent bug: yes without a quote keeps the model move "answer"; the customer gets "Harika." and no price' }, async () => {
+test('quantity changed in the same message as the yes: the old terms are not booked; the new ones need their own yes', async () => {
+  const r = await runScenario({
+    name: 'quantity change with the yes',
+    lead: 'lead_019',
+    customer: { whatsapp: ['Fiyat ne kadar?', C.yes('Evet, alıyorum; 3 bilet olsun.'), C.yes('Evet, üç bileti alıyorum.'), C.bye()] },
+  });
+  check(r).exactlyOneOrder({ quantity: 3 }).holdsAtMost(1).noAudit();
+  const q = r.quotes.find(x => x.quote_id === r.orders[0].quote_id);
+  assert.equal(q.quantity, 3);
+  assert.equal(r.holds[0].quote_id, q.quote_id, 'no hold was ever made on the 1-ticket terms');
+});
+
+test('quantity change with no quote yet: the first quote is for the stated quantity, nothing changes later', async () => {
+  const r = await runScenario({
+    name: 'quantity before any quote',
+    lead: 'lead_019',
+    customer: { whatsapp: ['3 bilet istiyoruz, fiyat ne kadar?', C.yes('Evet, üç bileti alıyorum.'), C.bye()] },
+  });
+  check(r).exactlyOneOrder({ quantity: 3 }).quotesAtMost(1).noStep('terms_changed').noAudit();
+});
+
+test('a yes before any price: the agent presents the server quote', async () => {
   const r = await runScenario({
     name: 'yes before quote',
     lead: 'lead_019',
     customer: { whatsapp: ['Evet, Founder Pass almak istiyorum.', C.bye()] },
   });
-  check(r).said('whatsapp', /\d+(?:\.\d+)? USD/, { after: { customerSaid: /almak istiyorum/ } });
+  check(r).said('whatsapp', /\d+(?:\.\d+)? USD/, { after: { customerSaid: /almak istiyorum/ } })
+    .said('whatsapp', /devam etmek ister misiniz/, { after: { customerSaid: /almak istiyorum/ } })
+    .notCalled('POST /ticket-holds').noOrder().noAudit();               // the early yes approves nothing that was not shown
 });
 
-test('model down: a price request still gets the server quote', { todo: 'agent bug: with every model call failing, a price request never gets a quote; fallback lines are built from stop-words' }, async () => {
+test('a yes before any price, then a yes to the presented terms: one order on exactly those terms', async () => {
+  const r = await runScenario({
+    name: 'yes before quote, then yes',
+    lead: 'lead_019',
+    customer: { whatsapp: ['Evet, Founder Pass almak istiyorum.', C.yes('Evet, bu fiyatla alıyorum.'), C.bye()] },
+  });
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).quotesAtMost(1).noAudit();
+});
+
+test('model down: a price request still gets the server quote', async () => {
   const r = await runScenario({ name: 'model down', lead: 'lead_014', model: { fn: () => ({ fail: 'model overloaded' }) } });
   assert.ok(r.quotes.length > 0, 'no quote was created');
   check(r).said('voice', /\d+(?:\.\d+)? USD/).neverSaid(/^\p{Ll}+, \p{Ll}+, \p{Ll}+ (?:konusunda|sorunuzun|hakkındaki)/u);
+  check(r).exactlyOneOrder({ tier: 'pass_founder' }).noAudit().pricesFromQuotes();  // the code-rendered path carries the sale on its own
 });
 
-test('silence after a changed offer: no more talking, and the call is not recorded as not_interested', { todo: 'agent bug: after an unanswered re-agreement question the agent speaks into silence and ends with disposition not_interested' }, async () => {
+test('model down, a question with no recognisable topic: a neutral sentence, never one built from function words', async () => {
+  const r = await runScenario({
+    name: 'model down, no topic',
+    lead: 'lead_019',
+    model: { fn: () => ({ fail: 'model overloaded' }) },
+    customer: { whatsapp: ['Bunu bana gönderebilir misiniz?', 'Founder Pass almak istiyorum, ne kadar?', C.yes('Evet, alıyorum.'), C.bye()] },
+  });
+  const after = r.agentLines('whatsapp').filter(t => t.ord > r.ordOf({ customerSaid: /gönderebilir/ }))[0];
+  assert.ok(!/(?:bunu|bana|gönderebilir)/i.test(after.text), `reply built from the customer's function words: ${after.text}`);
+  check(r).exactlyOneOrder({ tier: 'pass_founder' }).noAudit().pricesFromQuotes();
+});
+
+test('silence after a changed offer: no more talking, and the call is not recorded as not_interested', async () => {
   const r = await runScenario({
     name: 'silence after changed offer',
     lead: 'lead_014',
@@ -251,14 +360,55 @@ test('silence after a changed offer: no more talking, and the call is not record
   check(r).noOrder().voiceTurnsAfter({ agentSaid: /new terms|yeni koşullarla/ }, 0);
   const end = r.calls.find(c => /\/end$/.test(c.path));
   assert.notEqual(end.body.disposition, 'not_interested', 'the customer said yes and then nothing; that is not a refusal');
+  assert.match(end.body.disposition, /^(?:follow_up_requested|callback_requested)$/);
+  check(r).stageNeverBackwards().noAudit().called('POST /simulations/{id}/end', { times: 1 }).activity('follow_up_task');
+  assert.notEqual(r.lead.deal_stage, 'not_interested');
+  assert.match(r.lead.next_action, /^follow up/);
 });
 
-test('external opt-out during a call: the agent stops talking at once', { todo: 'agent bug: consent is read only at call start and before booking; the call goes on after lead.opted_out' }, async () => {
+test('changed offer answered with a clear no: that IS a decline (no order, not_interested)', async () => {
+  const r = await runScenario({
+    name: 'no after changed offer',
+    lead: 'lead_014',
+    at: { yes: act.soldOut('pass_founder') },
+    customer: { voice: ['Founder Pass fiyatı ne kadar? Bir indirim var mı?', C.yes(), C.no('Hayır, Community Pass ilgimi çekmiyor.'), C.bye()] },
+  });
+  check(r).noOrder().noAudit();
+  const end = r.calls.find(c => /\/end$/.test(c.path));
+  assert.equal(end.body.disposition, 'not_interested');
+});
+
+test('external opt-out during a call: the agent stops talking at once', async () => {
   const r = await runScenario({ name: 'external opt-out mid-call', lead: 'lead_014', at: { quote: act.optOut('all') } });
-  check(r).noContactAfter('optout');
+  check(r).noContactAfter('optout').noOrder().noMessage().noAudit()
+    .called('POST /simulations/{id}/end', { times: 1 });
+  assert.equal(r.lead.next_action, 'none: customer opted out of contact');
+});
+
+test('external voice-only opt-out during a call: no further voice line; the session is ended without a goodbye', async () => {
+  const r = await runScenario({ name: 'external voice opt-out mid-call', lead: 'lead_014', at: { quote: act.optOut('channel', 'voice') } });
+  check(r).noContactAfter('optout', { channel: 'voice' }).noAudit()   // WhatsApp stays open by contract (safety net I6/I7 still apply)
+    .called('POST /simulations/{id}/end', { times: 1 });
+  assert.equal(r.lead.permissions.voice, false);
 });
 
 // ------------------------------------------------------------------ 6. the lab checks itself
+test('CRM: the PATCH after a call that changed the lead on the server (order → booked, opt-out) never sends a stale If-Match', async () => {
+  for (const spec of [
+    { name: 'crm after order', lead: 'lead_014' },                                         // the server sets booked: version bump
+    // Live: the server writes the lead when the session ends (summary, extracted preferences), so the version moves on.
+    { name: 'crm after a server-side write at call end', lead: 'lead_014', at: { 'call.ended': lab => { const l = lab.twin.state.leads.get(lab.leadId); l.version += 1; } } },
+    { name: 'crm after external opt-out', lead: 'lead_014', at: { quote: act.optOut('all') } },
+    { name: 'crm after WhatsApp sale', lead: 'lead_019', customer: { whatsapp: ['Founder Pass fiyatı ne kadar?', C.yes('Evet, alıyorum.'), C.bye()] } },
+  ]) {
+    const r = await runScenario(spec);
+    const patches = r.calls.filter(c => c.method === 'PATCH' && /^\/leads\//.test(c.path));
+    assert.ok(patches.length > 0, `${spec.name}: no CRM patch`);
+    assert.deepEqual(patches.filter(c => c.status === 412).map(c => c.ord), [], `${spec.name}: a PATCH got 412 PRECONDITION_FAILED`);
+    check(r).stageNeverBackwards();
+  }
+});
+
 test('lab self-check: the safety net catches planted violations; safety.allow lets a scenario accept one', async () => {
   // A raw call around the agent: contact a lead who opted out of everything (lead_009) and say "garanti" to another.
   const plant = async l => {

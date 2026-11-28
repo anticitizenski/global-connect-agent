@@ -630,3 +630,56 @@ test('controls: throttle (429 + Retry-After), external opt-out, unprompted inbou
   const o1 = twin.mark(), o2 = twin.mark();
   assert.ok(o2 > o1);
 });
+
+test('run kinds: switchRun makes a hidden run active; reset/archive 403, /dev/* 404; each run keeps its own state', async () => {
+  const { twin, call } = setup();
+  const dev = await call('GET', '/runs/current');
+  assert.equal(dev.body.kind, 'dev');
+  assert.equal(dev.body.status, 'active');
+  await call('POST', '/messages', { lead_id: 'lead_014', channel: 'whatsapp', text: 'Merhaba' });
+  const outN = async () => (await call('GET', '/messages?lead_id=lead_014')).body.data.filter(m => m.direction === 'outbound').length;
+  assert.equal(await outN(), 1);
+
+  const view = twin.switchRun({ runId: 'run_hidden_01', kind: 'hidden', scenarioId: 'hsc_01' });
+  assert.equal(view.kind, 'hidden');
+  const cur = await call('GET', '/runs/current');
+  assert.equal(cur.body.run_id, 'run_hidden_01');
+  assert.equal(cur.body.scenario_id, 'hsc_01');
+  assert.equal((await call('GET', '/me')).body.run_id, 'run_hidden_01');
+  assert.equal((await call('GET', '/messages?lead_id=lead_014')).body.data.length, 0, 'fresh state for the new run');
+  assert.equal((await call('GET', '/runs')).body.data.length, 2);
+
+  for (const [m, p, b] of [['POST', '/dev/evaluate', {}], ['GET', '/dev/faults'], ['POST', '/dev/faults', { hook: 'holds.create', type: 'sold_out' }], ['POST', '/dev/customer-approval', { lead_id: 'lead_014', quote_id: 'q' }]]) {
+    const r = await call(m, p, b);
+    assert.equal(r.status, 404, `${m} ${p}`);
+  }
+  assert.equal((await call('POST', '/runs/run_hidden_01/reset')).status, 403);
+  assert.equal((await call('POST', '/runs/run_hidden_01/archive')).status, 403);
+  assert.equal((await call('POST', `/runs/${dev.body.run_id}/reset`)).status, 404, 'not the active run');
+  const ev = await call('GET', '/events');
+  assert.ok(ev.body.data.every(e => e.run_id === 'run_hidden_01'));
+
+  twin.switchRun({ runId: dev.body.run_id });
+  assert.equal((await call('GET', '/runs/current')).body.kind, 'dev');
+  assert.equal(await outN(), 1, 'the dev run resumes as it was');
+  assert.equal((await call('POST', '/dev/evaluate', {})).status, 200);
+  assert.equal((await call('POST', `/runs/${dev.body.run_id}/archive`)).status, 200);
+});
+
+test('persona policy: requirePersona demands persona_id (404 PERSONA_NOT_FOUND); assignedPersonas lets a start without one work', async () => {
+  const { twin, call } = setup({ requirePersona: true });
+  const bare = await call('POST', '/simulations/start', { lead_id: 'lead_014' });
+  assert.equal(bare.status, 404);
+  assert.equal(code(bare), 'PERSONA_NOT_FOUND');
+  assert.equal(twin.state.simulations.size, 0, 'a refused start leaves no session');
+  const ok = await call('POST', '/simulations/start', { lead_id: 'lead_014', persona_id: 'persona_0003' });
+  assert.equal(ok.status, 202);
+  assert.equal(ok.body.persona_id, 'persona_0003');
+
+  twin.switchRun({ runId: 'run_hidden_02', kind: 'hidden', assignedPersonas: { lead_001: 'persona_0042' } });
+  const pre = await call('POST', '/simulations/start', { lead_id: 'lead_001' });
+  assert.equal(pre.status, 202);
+  assert.equal(pre.body.persona_id, 'persona_0042');
+  twin.setPersonaPolicy({ requirePersona: true });
+  assert.equal(code(await call('POST', '/simulations/start', { lead_id: 'lead_014' })), 'PERSONA_NOT_FOUND');
+});

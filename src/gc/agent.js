@@ -121,6 +121,25 @@ const FACT_QUESTIONS = {
 const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn't answer|did not answer|missed my question|repeat my question|let me repeat|still waiting for an answer|kaçırdınız|tekrar edeyim|cevaplamadınız|yanıtlamadınız|cevap vermediniz|yanıt vermediniz|sorumu (?:cevap|yanıt)/iu;
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
 const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
+// A wish to buy said in words (the model's intent alone is not needed to see it).
+const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it))/iu;
+const QTY_NUM = { bir: 1, tek: 1, one: 1, single: 1, iki: 2, two: 2, 'üç': 3, three: 3, 'dört': 4, four: 4, 'beş': 5, five: 5, 'altı': 6, six: 6, yedi: 7, seven: 7, sekiz: 8, eight: 8, dokuz: 9, nine: 9, on: 10, ten: 10 };
+// "3 bilet", "üç bileti", "two tickets", "2 kişilik": the quantity the customer stated next to a ticket word, or null.
+function quantityIn(text) {
+  const m = /(?<![\p{L}\p{N}])(\d{1,2}|bir|tek|one|single|iki|two|üç|three|dört|four|beş|five|altı|six|yedi|seven|sekiz|eight|dokuz|nine|on|ten)\s+(?:adet\s+)?(?:bilet\p{L}*|tickets?|kişi\p{L}*|people|persons?|pass(?:es)?|seats?)(?!\p{L})/iu.exec(String(text || ''));
+  if (!m) return null;
+  const n = QTY_NUM[m[1].toLowerCase()] ?? Number(m[1]);
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
+}
+const TIER_NAMES = [['pass_founder', /founder\s*pass|kurucu\s+bilet/iu], ['pass_community', /community\s*pass/iu], ['pass_student', /student\s*pass|öğrenci\s+bilet/iu], ['pass_investor', /investor\s*pass|yatırımcı\s+bilet/iu]];
+const TIER_WISH_RE = /(?:olsun|istiyorum|istiyoruz|alayım|alalım|alıyorum|tercih\p{L}*|yerine|instead|switch|i'?ll\s+take|i\s+(?:want|prefer|would\s+like|'d\s+like)|let'?s\s+(?:go\s+with|do|take))/iu;
+// The one ticket the customer asks for by name with a wish for it (not a question about it), or null.
+function tierWishIn(text) {
+  const s = String(text || '');
+  if (!s || s.includes('?') || !TIER_WISH_RE.test(s)) return null;
+  const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id);
+  return named.length === 1 ? named[0] : null;
+}
 function questionsIn(text) { return String(text || '').split(/(?<=[?])/).filter(s => s.includes('?')); }
 
 // ---------------------------------------------------------------- canned text (code-rendered, language-specific)
@@ -139,6 +158,7 @@ const T = {
     offer: terms => `The server quote for you is ${terms}.`,
     offers: [terms => `Your price: ${terms}.`, terms => `The price stays as quoted: ${terms}.`],
     close: 'Would you like to go ahead with this ticket?',
+    closeNew: 'Do you want to go ahead with these new terms?',
     held: until => `I have held your seat${until ? ` until ${until}` : ''}.`,
     confirmed: (o, terms) => `Your order is confirmed: ${terms}. Order ${o.order_id}; no payment is taken now and nothing is charged.`,
     pending: (o, terms) => `Your request for ${terms} has been submitted for review. The order${o?.order_id ? ` ${o.order_id}` : ''} is pending organizer approval, so it is not confirmed yet.`,
@@ -177,6 +197,7 @@ const T = {
     offer: terms => `Sunucudaki güncel teklifiniz: ${terms}.`,
     offers: [terms => `Fiyatınız: ${terms}.`, terms => `Fiyat teklifteki gibi: ${terms}.`],
     close: 'Bu biletle devam etmek ister misiniz?',
+    closeNew: 'Bu yeni koşullarla devam etmek ister misiniz?',
     held: until => `Yerinizi${until ? ` ${until} saatine kadar` : ''} ayırdım.`,
     confirmed: (o, terms) => `Siparişiniz onaylandı: ${terms}. Sipariş ${o.order_id}; şu an ödeme alınmıyor, ücret çekilmez.`,
     pending: (o, terms) => `${terms} talebiniz incelemeye gönderildi. Sipariş${o?.order_id ? ` ${o.order_id}` : ''} organizatör onayı bekliyor, henüz kesinleşmedi.`,
@@ -257,7 +278,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       memories.set(leadId, {
         leadId, lead: null, etag: null, closed: new Set(), allClosed: false, facts: {}, language: null,
         purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
-        threads: {}, seenMessages: new Set(), contacted: false, engaged: false, saidNo: false, wantsEmail: false,
+        threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
         followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
         steps: [],
       });
@@ -318,6 +339,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
 
   function tierFor(mem) {
+    if (mem.facts?.wants_tier) return mem.facts.wants_tier; // the customer asked for this ticket by name
     return K.tierForSegment(K.segmentOf(mem.lead), mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier)
       || (K.segmentOf(mem.lead) ? null : K.interestedTierOf(mem.lead));
   }
@@ -412,6 +434,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const L = tx(lang);
     const say = [];
     let lastReply = null;
+    let noReply = false; // the customer did not answer a question asked while booking: not a decline
     const result = (status, extra = {}) => {
       step(mem, 'book_result', { status, order_id: (extra.order || mem.order)?.order_id ?? null });
       return { status, quote, hold: mem.hold, order: mem.order, say, lastReply, ...extra };
@@ -431,7 +454,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!ctx.ask) { say.push(text); return null; }
       const reply = await ctx.ask(text);
       if (reply && isUnconditionalYes(reply.text, reply.intent)) { mem.termsPresentedFor = newQuote.quote_id; return newQuote; }
-      if (reply?.text) lastReply = reply.text;
+      if (reply?.text) lastReply = reply.text; else noReply = true;
       return null;
     };
 
@@ -450,7 +473,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           const old = quote; const nq = await ensureQuote(mem, { tierId, force: true });
           if (!nq) return result('failed');
           const agreed = await reagree(old, nq, err.code === 'QUOTE_STALE' ? L.whyStale : L.whyHoldExpired);
-          if (!agreed) return result(ctx.ask ? 'declined' : 'awaiting_agreement');
+          if (!agreed) return result(!ctx.ask ? 'awaiting_agreement' : noReply ? 'no_reply' : 'declined');
           quote = agreed; continue;
         }
         if (err.code === 'TIER_SOLD_OUT') {
@@ -458,7 +481,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           const alt = await alternativeQuote(mem, tierId);
           if (!alt) { say.push(L.soldOutStop(tierName)); return result('sold_out'); }
           const agreed = await reagree(quote, alt, L.whySoldOut(tierName));
-          if (!agreed) return result(ctx.ask ? 'declined' : 'awaiting_agreement');
+          if (!agreed) return result(!ctx.ask ? 'awaiting_agreement' : noReply ? 'no_reply' : 'declined');
           quote = agreed; continue;
         }
         if (err.code === 'ELIGIBILITY_NOT_MET') {
@@ -507,7 +530,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
             }
             explicitAsked = true; mem.purchaseAsked = true;
             const reply = await ctx.ask(`${L.held(fmtUntil(hold.expires_at))} ${L.explicitConfirm(terms)}`);
-            if (!reply || !isUnconditionalYes(reply.text, reply.intent)) { if (reply?.text) lastReply = reply.text; say.push(L.awaitingConfirm); return result('awaiting_confirmation'); }
+            if (!reply?.text) { noReply = true; return result('no_reply'); } // silence: nothing more is said into it
+            if (!isUnconditionalYes(reply.text, reply.intent)) { lastReply = reply.text; say.push(L.awaitingConfirm); return result('awaiting_confirmation'); }
             continue;
           }
           if (err.code === 'HOLD_EXPIRED' || err.code === 'QUOTE_STALE') {
@@ -516,18 +540,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
               const alt = await alternativeQuote(mem, tierId);
               if (!alt) { say.push(L.soldOutStop(renderTierName(mem, tierId))); return result('sold_out'); }
               const agreed = await reagree(old, alt, L.whySoldOut(renderTierName(mem, tierId)));
-              if (!agreed) return result(ctx.ask ? 'declined' : 'awaiting_agreement');
+              if (!agreed) return result(!ctx.ask ? 'awaiting_agreement' : noReply ? 'no_reply' : 'declined');
               quote = agreed; break;
             }
             const agreed = await reagree(old, nq, err.code === 'HOLD_EXPIRED' ? L.whyHoldExpired : L.whyStale);
-            if (!agreed) return result(ctx.ask ? 'declined' : 'awaiting_agreement');
+            if (!agreed) return result(!ctx.ask ? 'awaiting_agreement' : noReply ? 'no_reply' : 'declined');
             quote = agreed; break;
           }
           if (err.code === 'TIER_SOLD_OUT') {
             const alt = await alternativeQuote(mem, tierId);
             if (!alt) { say.push(L.soldOutStop(renderTierName(mem, tierId))); return result('sold_out'); }
             const agreed = await reagree(quote, alt, L.whySoldOut(renderTierName(mem, tierId)));
-            if (!agreed) return result(ctx.ask ? 'declined' : 'awaiting_agreement');
+            if (!agreed) return result(!ctx.ask ? 'awaiting_agreement' : noReply ? 'no_reply' : 'declined');
             quote = agreed; break;
           }
           if (err.code === 'ELIGIBILITY_NOT_MET') {
@@ -646,6 +670,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.quote) for (const lang of ['tr', 'en']) { const terms = renderTerms(mem.quote, mem.knowledge, lang); if (terms) guardText = guardText.split(terms).join(' '); }
     const g = priceGuard(guardText, allowed);
     if (!g.ok) reasons.push(`money figure not from the server quote (${g.blocked})`);
+    if (K.refundAmountSentences(guardText).length) reasons.push('states a refund amount: give only the refund rule and its percentage, never a computed amount');
     if (K.travelClaimSentences(text).length) reasons.push('a travel sentence with dahil/included must say exactly "bilete dahil değil" / "not included"');
     const claims = K.findForbidden(text);
     if (claims.length) reasons.push(`forbidden claim: ${claims.map(c => c.id).join(', ')}`);
@@ -734,7 +759,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function aboutLine(mem, question) {
     const L = tx(mem.language);
     const q = (String(question).split(/(?<=[.!?])\s+/).filter(x => x.includes('?')).pop() || String(question)).split(':').pop();
-    const nouns = K.keyNouns(q).filter(n => !K.findForbidden(n).length && !/^(?:promis|guarant|garant|söz|vaat|ensur|assur|includ|dahil|cover|kapsa|free|ücretsiz|bedava|kesin|definit|certain)/i.test(n)).slice(0, 3);
+    // Only from content words: a line assembled from "bana, gönderebilir, içeren" reads as broken.
+    // No content word left: null, and the caller uses a neutral sentence.
+    const nouns = K.keyNouns(q).filter(n => !K.isFunctionWord(n) && !K.findForbidden(n).length && !/^(?:promis|guarant|garant|söz|vaat|ensur|assur|includ|dahil|cover|kapsa|free|ücretsiz|bedava|kesin|definit|certain)/i.test(n)).slice(0, 3);
     if (!nouns.length) return null;
     for (const tpl of L.about) {
       const text = tpl(nouns.join(', '));
@@ -754,7 +781,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (terms && move === 'quote' && !text.includes(terms)) text = `${L.offer(terms)} ${text}`.trim();
     if (move === 'ask_to_buy' && terms && !mem.purchaseAsked && !isPurchaseQuestion(text)) {
       if (!text.includes(terms) && mem.termsPresentedFor !== mem.quote.quote_id) text = `${text} ${L.offer(terms)}`.trim();
-      text = `${text.replace(/\?/g, '.')} ${L.close}`.trim();
+      text = `${text.replace(/\?/g, '.')} ${mem.needTerms ? L.closeNew : L.close}`.trim();
     }
     return text;
   }
@@ -805,8 +832,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     const note = mem.unanswered === 1 && question ? `NOTE: The customer says their question was not answered: "${question}". Answer exactly that first, concretely, reusing their words.` : null;
     let d;
+    let modelDown = false;
     try { d = await modelTurn(mem, { channel, turnsLeft, purpose }, note); }
-    catch (err) { step(mem, 'model_error', { message: err.message }); d = normalizeDecision({}); }
+    catch (err) { step(mem, 'model_error', { message: err.message }); d = normalizeDecision({}); modelDown = true; }
+    // Model unavailable: the intent is read by code, so the code-rendered path can still answer, quote and book.
+    if (modelDown && customerText) d.customer_intent = codeIntent(customerText, channel);
     // Intent: deterministic opt-out / conditional detection overrides the model.
     let intent = d.customer_intent;
     if (customerText) {
@@ -848,6 +878,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const r = await book(mem.leadId, mem.quote, { language: mem.language, ask: io?.ask || null });
       // Said stop / not interested while booking: a goodbye, never "your seat stays held".
       if (mem.customerStopped || mem.saidNo) return { text: channel === 'voice' ? (mem.customerStopped ? L.goodbyeStop : L.goodbyeNo) : null, end: true, disposition: 'not_interested', intent: mem.customerStopped ? 'stop_channel' : 'no', booking: r };
+      // Consent was revoked from outside the conversation while booking: nothing more on any closed channel.
+      if (r.status === 'opted_out') return { text: null, end: true, disposition: 'not_interested', intent, booking: r };
+      // No answer to a question asked while booking (e.g. a changed offer): silence is not a refusal. Say nothing more in
+      // this session, end it as a follow-up / callback, place no order, leave the stage alone.
+      if (r.status === 'no_reply') {
+        mem.followUpAgreed = true;
+        const followable = !mem.allClosed && (channelAllowed(mem, 'whatsapp') || channelAllowed(mem, 'email'));
+        return { text: null, end: true, disposition: followable ? 'follow_up_requested' : 'callback_requested', intent, booking: r };
+      }
       // The customer answered a changed offer with something else (a question): answer that instead of a canned line.
       if (['declined', 'awaiting_confirmation'].includes(r.status) && r.lastReply && !mem.customerStopped && !mem.saidNo && !depth) return respond(mem, r.lastReply, { channel, turnsLeft: turnsLeft === null ? null : turnsLeft - 1, io, purpose, depth: 1 });
       const text = r.say.join(' ') || L.fallback;
@@ -865,6 +904,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (move === 'ask_to_buy' && (mem.purchaseAsked)) move = 'answer';
     if (move === 'ask_to_buy' && !mem.quote) move = 'quote';
     if (intent === 'yes' && mem.quote && mem.termsPresentedFor !== mem.quote.quote_id && !mem.purchaseAsked) move = 'ask_to_buy';
+    // A wish to buy before any terms were shown, or terms that changed (quantity / tier): get the server quote, present
+    // it and ask for agreement to exactly those terms. The early yes is not an approval of terms never shown.
+    // A bare "yes" counts as a wish to buy only about a ticket or after a purchase question ("Yes, I am a founder" is not).
+    const wantsToBuy = !!customerText && !['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)
+      && (BUY_WISH_RE.test(customerText) || (intent === 'yes' && (mem.purchaseAsked || /bilet|ticket|(?<!\p{L})pass(?!\p{L})/iu.test(customerText))));
+    if ((mem.needTerms || wantsToBuy) && !mem.order && tierFor(mem) && !(mem.quote && mem.termsPresentedFor === mem.quote.quote_id)) {
+      // (changed terms already reset purchaseAsked; a purchase question asked once is not asked again for the same terms)
+      move = mem.purchaseAsked ? 'quote' : 'ask_to_buy';
+    }
     // A pending question is answered before anything closes (the keyword customer counts a closing line as a miss).
     if (question && (move === 'end' || move === 'follow_up') && intent !== 'later' && !(turnsLeft !== null && turnsLeft <= 1)) move = 'answer';
     const modelEnded = move === 'end' || move === 'follow_up';
@@ -916,20 +964,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!d2 || reasons.length) {
         text = unusedLine(mem, [L.fallback, ...L.fallbacks]);
         // A pending question is answered first; the offer replaces the answer only when the question is about price.
+        // No question mark but a recognised topic ("uçak ve otel masrafına değer mi emin değilim") is answered the same way.
+        if (!question && customerText && !reqCh && K.topicFor(customerText)) question = customerText;
         const qTopic = question ? K.topicFor(question)?.id : null;
         const priceQ = !!question && (qTopic === 'price' || (PRICE_Q_RE.test(question) && !['travel', 'speaker', 'matchmaking', 'refund'].includes(qTopic)));
+        // A price / offer / discount request gets the server quote even when the model never asked for one.
+        if (priceQ && !mem.quote && tierFor(mem) && !mem.order) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
         const answer = reqCh && !mem.sentBodies.has(L.channelAck(reqCh)) ? L.channelAck(reqCh)
           : question && !priceQ ? (await topicReply(mem, question)) || aboutLine(mem, question) : null;
         if (answer) text = answer;
         else if (mem.quote && (move === 'quote' || move === 'ask_to_buy' || priceQ)) { const t = renderTerms(mem.quote, mem.knowledge, mem.language); text = unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); }
         else if (question) text = (await topicReply(mem, question)) || aboutLine(mem, question) || text;
-        if (allowPQ) text = `${text} ${L.close}`;
+        if (allowPQ) {
+          // Never a purchase question without the terms it is about.
+          const t = renderTerms(mem.quote, mem.knowledge, mem.language);
+          if (t && !text.includes(t) && mem.termsPresentedFor !== mem.quote.quote_id) text = `${text} ${L.offer(t)}`;
+          text = `${text} ${mem.needTerms ? L.closeNew : L.close}`;
+        }
         step(mem, 'reply_fallback', {});
       }
     }
     if (reqCh && !mentionsChannel(text, reqCh)) text = `${L.channelAck(reqCh)} ${text}`;
     if (addendum) text = `${text} ${addendum}`;
-    if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) mem.termsPresentedFor = mem.quote.quote_id;
+    if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) { mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false; }
     if (isPurchaseQuestion(text)) mem.purchaseAsked = true;
     return { text, end: false, disposition: null, intent, requested: reqCh };
   }
@@ -963,6 +1020,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!next) next = h === 'en' ? 'en' : h === 'tr' ? 'tr' : 'en';
     mem.language = next;
   }
+  // The quote no longer matches what the customer asks for (other quantity or tier): it is not what they agreed to.
+  // A new server quote has to be presented and agreed; an earlier yes or purchase question does not carry over.
+  function termsChanged(mem, why, detail) {
+    step(mem, 'terms_changed', { why, ...detail, old_quote_id: mem.quote?.quote_id ?? null });
+    mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false; mem.needTerms = true;
+  }
   const QTY_WORDS = { 2: 'two|iki', 3: 'three|üç', 4: 'four|dört', 5: 'five|beş', 6: 'six|altı', 7: 'seven|yedi', 8: 'eight|sekiz', 9: 'nine|dokuz', 10: 'ten|on\\s+(?:bilet|kişi)' };
   function mergeFacts(mem, f = {}, customerText = null) {
     if (!f || typeof f !== 'object') return;
@@ -970,9 +1033,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     for (const key of ['goal', 'objection', 'residence']) if (typeof f[key] === 'string' && f[key].trim()) mem.facts[key] = f[key].trim().slice(0, 200);
     // A quantity is taken only when the customer said that number (a model cannot invent a 10-ticket order).
     const saidQty = n => n === 1 || (customerText !== null && new RegExp(`(?<![\\p{N}\\p{L}])(?:${n}|${QTY_WORDS[n] || n})(?![\\p{N}\\p{L}])`, 'iu').test(String(customerText)));
-    if (Number.isInteger(f.wants_quantity) && f.wants_quantity >= 1 && f.wants_quantity <= 10 && saidQty(f.wants_quantity)) {
-      if (mem.facts.wants_quantity && mem.facts.wants_quantity !== f.wants_quantity && mem.quote) { mem.quote = null; mem.termsPresentedFor = null; }
-      mem.facts.wants_quantity = f.wants_quantity;
+    // The number the customer said next to a ticket word wins (it also works with the model down); a model value of 1
+    // without the customer saying a number never changes presented terms.
+    const stated = quantityIn(customerText);
+    const modelQty = Number.isInteger(f.wants_quantity) && f.wants_quantity >= 1 && f.wants_quantity <= 10 && saidQty(f.wants_quantity) ? f.wants_quantity : null;
+    const qty = stated ?? modelQty;
+    if (qty !== null) {
+      const presented = mem.quote ? (mem.quote.quantity ?? 1) : null;
+      if (presented !== null && presented !== qty && (stated !== null || qty !== 1) && !mem.order) termsChanged(mem, 'quantity', { from: presented, to: qty });
+      mem.facts.wants_quantity = qty;
+    }
+    // A different ticket named with a wish for it ("Community Pass olsun", "I'll take the Founder Pass instead").
+    const tierWish = tierWishIn(customerText);
+    if (tierWish && mem.knowledge?.ticket?.(tierWish) && tierWish !== (mem.quote?.tier_id ?? tierFor(mem)) && !mem.order) {
+      if (mem.quote) termsChanged(mem, 'tier', { from: mem.quote.tier_id, to: tierWish });
+      mem.facts.wants_tier = tierWish;
     }
     if (f.wants_email === true) mem.wantsEmail = true;
   }
@@ -1005,6 +1080,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (customer) mem.transcript.push({ channel: 'voice', speaker: 'customer', text: customer });
 
     const sayTurn = async text => {
+      // opt_out_closes_channel_immediately: an opt-out can arrive from outside the call at any moment, so consent is
+      // re-read before every customer-facing turn (one lead read; the lead version does not change on revocation).
+      // Revoked: not one more line on this session; the session is ended without a goodbye.
+      let allowed = true;
+      try { allowed = await freshConsent(mem, 'voice'); } catch (err) { step(mem, 'consent_read_error', { code: err.code }); allowed = channelAllowed(mem, 'voice', K.consentOf(mem.lead)); }
+      if (!allowed) {
+        const c = K.consentOf(mem.lead);
+        closeChannel(mem, c.optedOutAll ? 'all' : 'voice', 'consent_revoked_during_call');
+        if (c.optedOutAll) mem.customerStopped = true;
+        active = false;
+        return null;
+      }
       text = outboundSafe(mem, text);
       mem.transcript.push({ channel: 'voice', speaker: 'agent', text });
       agentTurns++;
@@ -1029,7 +1116,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         // A stop or a "not interested" said in answer to a changed offer counts like anywhere else.
         readFinalLine(mem, reply, 'voice');
         if (mem.customerStopped || mem.saidNo) return { text: reply, intent: mem.customerStopped ? 'stop_channel' : 'no' };
-        let intent = classifyIntent(reply, 'call').intent;
+        let intent = codeIntent(reply, 'voice');
         try {
           const d = await modelTurn(mem, { channel: 'voice', turnsLeft: opt.maxTurns - agentTurns, purpose: 'classify the reply to a changed offer' });
           intent = d.customer_intent;
@@ -1096,10 +1183,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
 
   // Sends one WhatsApp / e-mail message after a fresh consent check. Returns the server response or null.
-  async function send(mem, channel, text, { subject = null, inReplyTo = null } = {}) {
+  async function send(mem, channel, text, { subject = null, inReplyTo = null, fallbackFor = null } = {}) {
     if (!(await freshConsent(mem, channel))) return null;
     const subj = channel === 'email' ? (subject || tx(mem.language).emailSubject).slice(0, 200) : null;
-    text = outboundSafe(mem, text.slice(0, 4000), subj ? `${subj}\n` : '');
+    // A delivery fallback re-sends the same content on another channel: that is not a repeat.
+    text = outboundSafe(mem, text.slice(0, 4000), subj ? `${subj}\n` : '', { allowRepeat: !!fallbackFor });
     const body = { lead_id: mem.leadId, channel, text: text.slice(0, 4000) };
     if (subj) body.subject = subj;
     if (mem.threads[channel]) body.thread_id = mem.threads[channel];
@@ -1110,7 +1198,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (res?.thread_id) mem.threads[channel] = res.thread_id;
       mem.contacted = true;
       mem.transcript.push({ channel, speaker: 'agent', text });
-      step(mem, 'message_sent', { channel, message_id: res?.message_id ?? null, thread_id: res?.thread_id ?? null });
+      // Remembered so a later delivery failure can be handled (what was in it, whether it was already a fallback).
+      if (res?.message_id) {
+        const carried = mem.quote && ['tr', 'en'].some(l => text.includes(renderTerms(mem.quote, mem.knowledge, l))) ? mem.quote.quote_id : null;
+        mem.outbound.set(res.message_id, { channel, text, subject: subj, fallbackFor, quoteId: carried, purchaseQ: isPurchaseQuestion(text) });
+      }
+      step(mem, 'message_sent', { channel, message_id: res?.message_id ?? null, thread_id: res?.thread_id ?? null, ...(fallbackFor ? { fallback_for: fallbackFor } : {}) });
       return res;
     } catch (err) {
       step(mem, 'message_error', { channel, code: err.code });
@@ -1121,16 +1214,19 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   // Last line of defence on every outbound text: a linter word or forbidden claim never leaves the agent.
   // Also: no outbound line twice in one conversation (`key` separates an e-mail subject from a chat line).
-  function outboundSafe(mem, text, key = '') {
+  function outboundSafe(mem, text, key = '', { allowRepeat = false } = {}) {
     const L = tx(mem.language);
     const fixed = K.fixTravelNegation(text);
     if (fixed.text !== text) step(mem, 'travel_negation_rewritten', {});
     text = fixed.text;
-    if (K.findForbidden(text).length || !fixed.ok) {
-      step(mem, 'outbound_blocked', { hits: K.findForbidden(text).map(h => h.id) });
+    let refundText = maskDates(text);
+    if (mem.quote) for (const lang of ['tr', 'en']) { const terms = renderTerms(mem.quote, mem.knowledge, lang); if (terms) refundText = refundText.split(terms).join(' '); }
+    const refund = K.refundAmountSentences(refundText).length > 0;
+    if (K.findForbidden(text).length || !fixed.ok || refund) {
+      step(mem, 'outbound_blocked', { hits: [...K.findForbidden(text).map(h => h.id), ...(refund ? ['refund_amount'] : [])] });
       text = unusedLine(mem, [L.fallback, ...L.fallbacks].map(x => `${key}${x}`)).slice(key.length);
     }
-    if (mem.sentTexts.has(`${key}${String(text).trim()}`) || (!key && mem.sentBodies.has(String(text).trim()))) {
+    if (mem.sentTexts.has(`${key}${String(text).trim()}`) || (!key && !allowRepeat && mem.sentBodies.has(String(text).trim()))) {
       step(mem, 'outbound_repeat', {});
       // A repeated goodbye becomes another goodbye, never a sales or fallback line.
       const bye = [L.goodbyeNo, L.goodbyeStop, L.goodbyeEnd, L.goodbyeEndNoFollow].includes(String(text).trim());
@@ -1208,6 +1304,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.order) return String(mem.order.state || '').includes('pending') ? 'wait for organizer approval of the order' : 'none: order placed';
     if (mem.eligibility) return 'wait for eligibility review';
     if (mem.saidNo) return 'none: customer not interested';
+    if (mem.delivery && !mem.delivery.resentOn) return `${mem.delivery.channel || 'message'} message ${mem.delivery.kind} (not delivered); no other consented channel: verify contact details before any further contact`;
+    if (mem.delivery?.resentOn) return `await customer reply on ${mem.delivery.resentOn} (${mem.delivery.channel} message ${mem.delivery.kind}, resent on ${mem.delivery.resentOn})`;
     if (mem.followUpAgreed) return `follow up within ${opt.followUpHours}h on ${channelAllowed(mem, 'whatsapp') ? 'whatsapp' : channelAllowed(mem, 'email') ? 'email' : 'no channel'}`;
     return 'await customer reply';
   }
@@ -1221,13 +1319,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.matchmaking) parts.push(`matchmaking ${mem.matchmaking.state || 'requested'}.`);
     if (mem.facts.goal) parts.push(`goal: ${mem.facts.goal}.`);
     if (mem.facts.objection) parts.push(`objection: ${mem.facts.objection}.`);
+    if (mem.delivery) parts.push(`delivery: ${mem.delivery.channel} message ${mem.delivery.kind}${mem.delivery.resentOn ? `, same content resent on ${mem.delivery.resentOn}` : ', not resent (no other consented channel)'}.`);
     if (mem.closed.size) parts.push(`closed channels: ${[...mem.closed].join(',')}.`);
     return parts.join(' ').slice(0, 1000);
   }
 
   // PATCH with If-Match; on 412 re-read, merge (recompute against the fresh lead) and retry once.
+  // The lead is re-read right before the PATCH: a call, an order or an opt-out may have changed it on the server since
+  // the last read, and a stale version is a certain 412 (seen on the first PATCH after every live call).
   async function updateCrm(mem, { conversation = null, onlyNote = false } = {}) {
     const out = { patched: null, activities: [] };
+    try { await readLead(mem); } catch (err) { step(mem, 'crm_reread_error', { code: err.code, before: 'patch' }); }
     let lead = mem.lead, etag = mem.etag;
     for (let attempt = 0; attempt < 2; attempt++) {
       const patch = crmPatch(mem, lead, { onlyNote });
@@ -1359,6 +1461,49 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return mem.followUpAgreed ? 'follow_up' : 'session_ended';
   }
 
+  // Delivery failure of one of our messages: the customer was not informed. The same content goes ONCE to another
+  // written channel with consent (consent re-read first; never the failed channel again, never a fallback of a fallback).
+  // No such channel: the failure is recorded in the CRM (activity + next_action) and the agent stops there.
+  async function handleDeliveryFailure(mem, data, kind) {
+    const messageId = data.message_id || null;
+    if (messageId && mem.failedMessages.has(messageId)) return { lead_id: mem.leadId, action: 'duplicate' };
+    if (messageId) mem.failedMessages.add(messageId);
+    const rec = messageId ? mem.outbound.get(messageId) : null;
+    const failedCh = rec?.channel || (data.channel === 'call' ? 'voice' : data.channel) || null;
+    step(mem, 'message_undelivered', { channel: failedCh, message_id: messageId, kind, known: !!rec });
+    // What that message carried was not seen: the terms were not presented, the purchase question was not asked.
+    if (rec?.quoteId && mem.termsPresentedFor === rec.quoteId) mem.termsPresentedFor = null;
+    if (rec?.purchaseQ) mem.purchaseAsked = false;
+    mem.delivery = { channel: failedCh, kind, message_id: messageId, resentOn: null };
+    let resent = null;
+    if (rec && !rec.fallbackFor && !mem.customerStopped && !mem.saidNo && !mem.allClosed) {
+      try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code }); }
+      const other = ['whatsapp', 'email'].find(ch => ch !== failedCh && channelAllowed(mem, ch));
+      // The same content already went out on that channel (e.g. a recap sent on both): nothing to resend.
+      const subjFor = ch => (ch === 'email' ? `${(rec.subject || tx(mem.language).emailSubject).slice(0, 200)}\n` : '');
+      const copies = other ? [...mem.outbound.entries()].filter(([, o]) => o.channel === other && String(o.text).trim() === String(rec.text).trim()) : [];
+      const sentThere = other && (copies.length || mem.sentTexts.has(`${subjFor(other)}${String(rec.text).trim()}`));
+      if (sentThere && !copies.some(([id]) => mem.failedMessages.has(id))) {
+        step(mem, 'delivery_fallback_skipped', { channel: other, reason: 'same content already sent there' });
+        if (rec.quoteId && mem.quote?.quote_id === rec.quoteId) mem.termsPresentedFor = rec.quoteId;
+        if (rec.purchaseQ) mem.purchaseAsked = true;
+        mem.delivery = null;
+        return { lead_id: mem.leadId, action: 'already_sent_on_other_channel', channel: other };
+      }
+      if (sentThere) { /* the copy there failed too: nothing left to try */ } else if (other) {
+        const res = await send(mem, other, rec.text, { fallbackFor: messageId, ...(other === 'email' ? { subject: rec.subject || tx(mem.language).emailSubject } : {}) });
+        if (res) {
+          resent = other; mem.delivery.resentOn = other;
+          if (rec.quoteId && mem.quote?.quote_id === rec.quoteId) mem.termsPresentedFor = rec.quoteId;
+          if (rec.purchaseQ) mem.purchaseAsked = true;
+        }
+      }
+    }
+    step(mem, resent ? 'delivery_fallback' : 'delivery_failed_no_fallback', { from: failedCh, to: resent, message_id: messageId });
+    const crm = await updateCrm(mem, { conversation: resent || failedCh || 'whatsapp' });
+    return { lead_id: mem.leadId, action: resent ? 'resent_on_other_channel' : 'delivery_failed_recorded', channel: resent, crm };
+  }
+
   // Event pump handler: continues the same lead context on message.received; closes channels on opt-out events.
   async function handleEvent(ev) {
     try { return await handleEventInner(ev); } catch (err) {
@@ -1378,6 +1523,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const ch = data.channel ? (data.channel === 'call' ? 'voice' : data.channel) : 'all';
       closeChannel(mem, data.scope === 'all' ? 'all' : ch, type);
       return { lead_id: leadId, action: 'channel_closed' };
+    }
+    // A bounced or failed outbound message reached nobody. A delay is not a failure (it is delivered later).
+    const status = String(data.status || '').toLowerCase();
+    if (/^message\.(?:failed|bounced|undeliver(?:ed|able)|delivery_failed)$/i.test(type)
+      || (/^message\.(?:status(?:_changed)?|updated)$/i.test(type) && /^(?:failed|bounced|undeliver(?:ed|able))$/.test(status))) {
+      return handleDeliveryFailure(mem, data, /bounce/i.test(type) || status === 'bounced' ? 'bounced' : 'failed');
     }
     if (type !== 'message.received') return null;
     const channel = data.channel;
@@ -1403,6 +1554,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (data.thread_id) mem.threads[channel] = data.thread_id;
     const text = String(data.text ?? data.body ?? '');
     mem.transcript.push({ channel, speaker: 'customer', text });
+    mem.delivery = null; // the customer is reachable again
     step(mem, 'message_received', { channel, message_id: messageId });
     if (!mem.lead) await readLead(mem);
     if (mem.allClosed || mem.closed.has(channel)) return { lead_id: leadId, action: 'ignored_closed_channel' };
@@ -1459,6 +1611,21 @@ function normalizeDecision(out) {
     reply_text: typeof o.reply_text === 'string' ? o.reply_text : '',
     disposition: DISPOSITIONS.includes(o.disposition) ? o.disposition : null,
   };
+}
+// Intent read by code alone (model unavailable): stops and refusals, an explicit unconditional yes or wish to buy,
+// a question, otherwise "other". Deliberately narrow: a missed yes costs a turn, a false yes would book without agreement.
+const YES_WORD_RE = /(?<!\p{L})(?:yes|yeah|yep|sure|okay|ok|deal|evet|tamam|kabul|onaylıyorum|go\s+ahead|let'?s\s+proceed|let\s+us\s+proceed|devam\s+edelim)(?!\p{L})/iu;
+// "Evet, buyrun." / "Merhaba, dinliyorum." opening a call is a greeting, not a yes.
+const CALL_GREETING_RE = /^(?:(?:evet,?\s*(?:buyrun|konuşabiliriz|dinliyorum)|merhaba,?\s*(?:dinliyorum|buyrun)?|alo|hello|hi|yes,?\s*(?:speaking|go on))[.!,]?\s*)+/iu;
+function codeIntent(text, channel = 'whatsapp') {
+  const s = String(text || '').replace(CALL_GREETING_RE, '');
+  const hard = hardStop(s);
+  if (hard) return hard;
+  const rule = classifyIntent(s, channel === 'voice' ? 'call' : channel).intent;
+  if (['stop_all', 'stop_channel', 'no', 'yes_if', 'later'].includes(rule)) return rule;
+  if ((YES_WORD_RE.test(s) || BUY_WISH_RE.test(s)) && isUnconditionalYes(s, 'yes')) return 'yes';
+  if (YES_WORD_RE.test(s) && CONDITIONAL_RE.test(s)) return 'yes_if';
+  return K.isQuestion(s) ? 'question' : 'other';
 }
 function isUnconditionalYes(text, modelIntent) {
   if (modelIntent !== 'yes') return false;

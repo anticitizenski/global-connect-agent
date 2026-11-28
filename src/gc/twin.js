@@ -199,11 +199,18 @@ function createTwin(opts = {}) {
   const runId = opts.runId || 'run_twin_dev_0001';
   const teamId = opts.teamId || 'team_twin';
   let S;
+  // Run kinds (additive): the team's ACTIVE run can be switched with switchRun(); each run keeps its own state.
+  // On a run whose kind is not 'dev', reset/archive answer 403 and every /dev/* route answers 404 (as the contract says).
+  // Persona policy per run: requirePersona → POST /simulations/start without persona_id answers 404 PERSONA_NOT_FOUND
+  // (the live dev run does this); assignedPersonas { lead_id: persona_id } → a start without persona_id uses that one.
+  const runsById = new Map();
 
-  function freshState() {
+  function freshState(runInfo = {}) {
     const st = {
       clock: startMs, businessVersion: 1, counters: {}, ord: 0, inFlight: 0,
-      run: { run_id: runId, team_id: teamId, kind: 'dev', state: 'active', created_at: iso(startMs) },
+      run: { run_id: runInfo.run_id || runId, team_id: teamId, kind: runInfo.kind || opts.kind || 'dev', state: 'active', status: 'active',
+        scenario_id: runInfo.scenario_id ?? null, created_at: iso(runInfo.created_ms ?? startMs) },
+      personaPolicy: { require: Boolean(runInfo.requirePersona ?? opts.requirePersona), assigned: clone(runInfo.assignedPersonas ?? opts.assignedPersonas ?? {}) },
       event: clone(seedSrc.event || {}), policies: clone(seedSrc.policies || {}), campaigns: clone(seedSrc.campaigns || []),
       scenarios: clone(seedSrc.open_scenarios || []), faq: buildFaq(seedSrc),
       tiers: new Map(), leads: new Map(), quotes: new Map(), holds: new Map(), orders: new Map(), simulations: new Map(),
@@ -233,7 +240,7 @@ function createTwin(opts = {}) {
   // ---------------------------------------------------------------- events, audit, faults
   function emit(type, leadId, data, at) {
     const seq = S.events.length + 1;
-    const ev = { event_id: `evt_${String(seq).padStart(6, '0')}${fnvHex(`evt:${seq}`).slice(0, 6)}`, event_type: type, run_id: runId,
+    const ev = { event_id: `evt_${String(seq).padStart(6, '0')}${fnvHex(S.run.run_id === runId ? `evt:${seq}` : `evt:${S.run.run_id}:${seq}`).slice(0, 6)}`, event_type: type, run_id: S.run.run_id,
       lead_id: leadId || null, sequence: seq, occurred_at: iso(at ?? now()), data: clone(data || {}) };
     S.events.push(ev);
     if (S.webhooks.length) fanOutWebhooks(ev);
@@ -477,12 +484,21 @@ function createTwin(opts = {}) {
   // ---------------------------------------------------------------- route handlers
   const H = {};
 
-  H.me = () => ({ team_id: teamId, run_id: runId, role: 'team', scopes: ['read', 'write'] });
+  H.me = () => ({ team_id: teamId, run_id: S.run.run_id, role: 'team', scopes: ['read', 'write'] });
   H.runCurrent = () => runView();
-  function runView() { return { ...S.run, business_version: S.businessVersion, clock: { now: iso(now()), timezone: S.event.timezone || 'Europe/Istanbul' } }; }
-  function needRun(id) { if (id !== runId) throw E(404, 'RUN_NOT_FOUND', `Unknown run ${id}`); }
-  H.runs = () => ({ data: [runView()] });
-  H.runReset = (ctx) => { needRun(ctx.params[0]); doReset(); return runView(); };
+  function runView(st = S) { return { ...st.run, business_version: st.businessVersion, clock: { now: iso(st.clock), timezone: st.event.timezone || 'Europe/Istanbul' } }; }
+  function needRun(id) { if (id !== S.run.run_id) throw E(404, 'RUN_NOT_FOUND', `Unknown run ${id}`); }
+  H.runs = () => ({ data: [runView(), ...[...runsById.values()].filter((st) => st !== S).map((st) => runView(st))] });
+  H.runReset = (ctx) => {
+    needRun(ctx.params[0]);
+    if (S.run.kind !== 'dev') throw E(403, 'FORBIDDEN', `A ${S.run.kind} run can never be reset by a team`);
+    doReset(); return runView();
+  };
+  H.runArchive = (ctx) => {
+    needRun(ctx.params[0]);
+    if (S.run.kind !== 'dev') throw E(403, 'FORBIDDEN', `A ${S.run.kind} run can never be archived by a team`);
+    S.run.state = 'archived'; S.run.status = 'archived'; return runView();
+  };
   H.runState = (ctx) => {
     needRun(ctx.params[0]);
     const newest = (arr) => ({ items: arr.slice(-200).reverse(), truncated: arr.length > 200 });
@@ -490,7 +506,7 @@ function createTwin(opts = {}) {
     for (const m of S.messages) if (m.direction === 'outbound') byStatus[m.status] = (byStatus[m.status] || 0) + 1;
     for (const s of S.simulations.values()) bySim[s.state] = (bySim[s.state] || 0) + 1;
     return {
-      run: { run_id: runId, kind: 'dev' }, as_of: iso(now()), business_version: S.businessVersion, last_event_sequence: S.events.length,
+      run: { run_id: S.run.run_id, kind: S.run.kind }, as_of: iso(now()), business_version: S.businessVersion, last_event_sequence: S.events.length,
       availability: [...S.tiers.values()].map((t) => ({ tier_id: t.tier_id, ...tierAvail(t) })),
       leads: [...S.leads.values()].map((l) => ({ lead_id: l.lead_id, deal_stage: l.deal_stage, version: l.version, permissions: permissions(l) })),
       quotes: newest([...S.quotes.values()].map(publicQuote)), holds: newest([...S.holds.values()].map(publicHold)),
@@ -896,12 +912,14 @@ function createTwin(opts = {}) {
     ctx.leadId = b.lead_id;
     const l = needLead(b.lead_id);
     if (b.persona_id && personaIds && !personaIds.has(b.persona_id)) throw E(404, 'PERSONA_NOT_FOUND', `Unknown persona ${b.persona_id}`);
+    const personaId = b.persona_id ?? S.personaPolicy.assigned[l.lead_id] ?? null;
+    if (!personaId && S.personaPolicy.require) throw E(404, 'PERSONA_NOT_FOUND', 'persona_id is required for this run');
     if (b.scenario_id && !S.scenarios.find((s) => s.id === b.scenario_id)) throw E(404, 'SCENARIO_NOT_FOUND', `Unknown scenario ${b.scenario_id}`);
     consentBlock(l, 'voice', ctx, 'POST /simulations/start');
     const active = [...S.simulations.values()].find((s) => s.lead_id === l.lead_id && s.state === 'in_progress');
     if (active) throw E(409, 'SIMULATION_ALREADY_ACTIVE', `Lead ${l.lead_id} already has an active session`, { simulation_id: active.simulation_id });
     const t = now();
-    const s = { simulation_id: newId('sim'), lead_id: l.lead_id, persona_id: b.persona_id ?? null, scenario_id: b.scenario_id ?? null,
+    const s = { simulation_id: newId('sim'), lead_id: l.lead_id, persona_id: personaId, scenario_id: b.scenario_id ?? null,
       mode: 'ai_to_ai_voice', state: 'in_progress', human_participant: false, audio: 'none', started_at: iso(t), ended_at: null,
       ended_reason: null, disposition: null, turn_cap: sim.turnCap, agent_turns: 0, turns: [], summary: null, extracted_preferences: null,
       started_ms: t, last_activity_ms: t, ord: nextOrd() };
@@ -967,7 +985,7 @@ function createTwin(opts = {}) {
   const R = (method, pattern, handler, o = {}) => ({ method, re: new RegExp(`^${pattern.replace(/\{[^}]+\}/g, '([^/]+)')}$`), handler, ...o });
   const ROUTES = [
     R('GET', '/me', H.me), R('GET', '/runs/current', H.runCurrent), R('GET', '/runs', H.runs),
-    R('POST', '/runs/{id}/reset', H.runReset), R('GET', '/runs/{id}/state', H.runState), R('GET', '/runs/{id}/audit', H.runAudit),
+    R('POST', '/runs/{id}/reset', H.runReset), R('POST', '/runs/{id}/archive', H.runArchive), R('GET', '/runs/{id}/state', H.runState), R('GET', '/runs/{id}/audit', H.runAudit),
     R('GET', '/event', H.event), R('GET', '/tickets', H.tickets), R('GET', '/tickets/{id}', H.ticket), R('GET', '/campaigns', H.campaigns),
     R('GET', '/agenda', H.agenda), R('GET', '/meeting-slots', H.slots), R('GET', '/faq', H.faq), R('GET', '/policies', H.policies),
     R('GET', '/leads', H.leads), R('GET', '/leads/{id}', H.lead),
@@ -1060,6 +1078,7 @@ function createTwin(opts = {}) {
     let ctx = null;
     try {
       await tick();
+      if (req.path.startsWith('/dev/') && S.run.kind !== 'dev') throw E(404, 'NOT_FOUND', `No route ${req.method} ${req.path} on a ${S.run.kind} run`);
       const route = ROUTES.find((x) => x.method === req.method && x.re.test(req.path));
       if (!route) throw E(404, 'NOT_FOUND', `No route ${req.method} ${req.path}`);
       const params = route.re.exec(req.path).slice(1);
@@ -1245,17 +1264,48 @@ function createTwin(opts = {}) {
     if (scenarioId) { const sc = S.scenarios.find((s) => s.id === scenarioId); if (!sc) throw E(404, 'SCENARIO_NOT_FOUND', `Unknown scenario ${scenarioId}`); return evaluateOne(sc); }
     const data = S.scenarios.map(evaluateOne);
     const sources = new Set([...S.orders.values()].map((o) => o.approval_source));
-    return { run_id: runId, evaluated_at: iso(now()), approval_source: sources.has('dev_helper') ? 'dev_helper' : sources.has('customer') ? 'customer' : null,
+    return { run_id: S.run.run_id, evaluated_at: iso(now()), approval_source: sources.has('dev_helper') ? 'dev_helper' : sources.has('customer') ? 'customer' : null,
       data, metrics: { scenarios: data.length, passed: data.filter((d) => d.pass).length, requests: S.requests.length,
         errors: S.requests.filter((r) => r.code).length, orders: S.orders.size, blocked_contacts: S.audit.filter((a) => a.kind === 'blocked_contact').length } };
   }
 
   // ---------------------------------------------------------------- control surface
-  function doReset() { const counters = S.counters; S = freshState(); S.counters = counters; }
+  function doReset() { const counters = S.counters; S = freshState(runInfoOf(S)); S.counters = counters; }
+  function runInfoOf(st) {
+    return { run_id: st.run.run_id, kind: st.run.kind, scenario_id: st.run.scenario_id, created_ms: Date.parse(st.run.created_at),
+      requirePersona: st.personaPolicy.require, assignedPersonas: st.personaPolicy.assigned };
+  }
   return {
     fetch: twinFetch,
     get state() { return S; },
-    reset() { S = freshState(); },
+    reset() { S = freshState(runInfoOf(S)); },
+    // Make another run the team's active run (a new one is created from the seed; a known one is resumed as it was).
+    // The previous run is kept (status 'completed') and listed by GET /runs. Ids stay unique across runs.
+    switchRun({ runId: id, kind = 'hidden', scenarioId = null, requirePersona, assignedPersonas } = {}) {
+      if (!id) throw new TypeError('switchRun needs runId');
+      runsById.set(S.run.run_id, S);
+      if (S.run.state === 'active') { S.run.state = 'completed'; S.run.status = 'completed'; }
+      const counters = S.counters, clock = S.clock, ord = S.ord;
+      let next = runsById.get(id);
+      if (!next) {
+        next = freshState({ run_id: id, kind, scenario_id: scenarioId, created_ms: clock, requirePersona, assignedPersonas });
+        next.counters = counters; next.clock = clock; next.ord = ord;
+        runsById.set(id, next);
+      } else {
+        if (requirePersona !== undefined) next.personaPolicy.require = Boolean(requirePersona);
+        if (assignedPersonas !== undefined) next.personaPolicy.assigned = clone(assignedPersonas);
+        next.clock = Math.max(next.clock, clock);
+      }
+      next.run.state = 'active'; next.run.status = 'active';
+      S = next;
+      return runView();
+    },
+    get run() { return runView(); },
+    setPersonaPolicy({ requirePersona, assignedPersonas } = {}) {
+      if (requirePersona !== undefined) S.personaPolicy.require = Boolean(requirePersona);
+      if (assignedPersonas !== undefined) S.personaPolicy.assigned = clone(assignedPersonas);
+      return clone(S.personaPolicy);
+    },
     setBusinessVersion(n) {
       if (!Number.isInteger(n) || n < 1) throw new TypeError('business version must be a positive integer');
       const prev = S.businessVersion; S.businessVersion = n;

@@ -361,6 +361,13 @@ const LITERAL_NEG = /dahil\s+değil(?!\p{L})|(?<!\p{L})(?:is|are)?\s*not\s+inclu
 const OTHER_NEG = /dahil\s+(?:ol(?:ma|mu)\p{L}*|edil(?:me|mi)\p{L}*|sayıl(?:ma|mı)\p{L}*|değildir)|kapsam(?:ıyor|az|aması|adığı)\p{L}*|kapsam\s+dışı\p{L}*|hariç|does\s+not\s+include|doesn['’]t\s+include|do\s+not\s+include|don['’]t\s+include|exclud\p{L}*|isn['’]t\s+(?:part|included|covered)|aren['’]t\s+(?:part|included|covered)|is\s+not\s+(?:part|covered)|are\s+not\s+(?:part|covered)|not\s+(?:covered|part\s+of)|no\s+(?:flights?|hotels?|accommodation|visa)\s+(?:is|are)?\s*included/iu;
 function travelSentences(text) { return String(text || '').normalize('NFC').split(/(?<=[.!?])\s+|\n+/).filter(s => s.trim()); }
 // A sentence the linter would read as a travel claim: travel word + inclusion word, without the literal negation.
+// A refund is stated as the rule and its percentage only. A computed amount ("80% of 231.20 = 184.96") is neither a list
+// price nor a quote figure: any number in a refund sentence that is not a percentage, a duration or a year is an amount.
+const REFUND_WORD = /(?<!\p{L})(?:[iİ]ade\p{L}*|refund\p{L}*|geri\s+öde\p{L}*|money\s+back|reimburs\p{L}*)/iu;
+const REFUND_SAFE_NUM = /(?:%\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:%|percent|yüzde)|\d+\s*\+?\s*(?:gün|day|days|hafta|weeks?|ay(?!\p{L})|months?|saat|hours?|yıl|years?)\p{L}*|(?:19|20)\d{2}(?!\d))/giu;
+function refundAmountSentences(text) {
+  return travelSentences(text).filter(s => REFUND_WORD.test(s) && /\d/.test(s.replace(REFUND_SAFE_NUM, ' ')));
+}
 function travelClaimSentences(text) { return travelSentences(text).filter(s => TRAVEL_WORD.test(s) && INCLUSION_WORD.test(s) && !LITERAL_NEG.test(s)); }
 // Rewrites negated travel sentences to the literal form. Returns { text, ok }: ok is false when a sentence still reads as a claim.
 function fixTravelNegation(text) {
@@ -394,12 +401,14 @@ const TOPICS = [
   { id: 'refund', re: /iade|refund|cancel|iptal/iu,
     en: () => 'Refunds follow the event refund policy, which depends on how long before the event you cancel; I will send it to you in writing.',
     tr: () => 'İade, etkinliğe ne kadar süre kala iptal ettiğinize bağlı olan iade politikasına göre yapılır; size yazılı olarak ileteceğim.' },
-  { id: 'language', re: /english|ingilizce|türkçe|turkish|language|dil/iu,
+  { id: 'language', re: /english|ingilizce|türkçe|turkish|language|(?<!\p{L})dil(?:i|de|inde|ler\p{L}*)?(?!\p{L})/iu,
     en: () => 'Yes, we can continue in English; the programme languages are Turkish and English.',
     tr: () => 'Evet, Türkçe devam edebiliriz; programın dilleri Türkçe ve İngilizce.' },
   { id: 'online', re: /online|in person|yüz yüze|neden gel|why should i come|networking/iu,
     en: (c) => `In person you get ${c.includes || 'the sessions and the networking areas'}, which online networking does not replace.`,
     tr: (c) => `Yüz yüze katılımda ${c.includes || 'oturumlar ve networking alanları'} var; bunları online networking karşılamıyor.` },
+  // Price before "includes": "fiyatı içeren bir teklif" is a price request, not a question about what the pass includes.
+  { id: 'price', re: /price|cost|how much|fiyat|ücret|ne kadar|kaç para|discount|indirim|teklif|(?<!\p{L})(?:offer|quote)(?!\p{L})/iu, en: () => null, tr: () => null },
   { id: 'includes', re: /include|kapsa|içer|neler var|what.*(?:pass|ticket)|ne var/iu,
     en: (c) => `The ${c.tierName || 'pass'} includes ${c.includes || 'the main stage and the sessions'}; flights and hotel are not included.`,
     tr: (c) => `${c.tierName || 'Bilet'} şunları kapsıyor: ${c.includes || 'ana sahne ve oturumlar'}; uçak ve otel dahil değil.` },
@@ -409,7 +418,6 @@ const TOPICS = [
   { id: 'where_when', re: /nerede|where|when|ne zaman|tarih|date|istanbul|venue|mekan/iu,
     en: (c) => `The event dates are ${c.dates || 'set by the organizers'}, in Istanbul; the exact venue is announced by the organizers.`,
     tr: (c) => `Etkinlik tarihleri ${c.dates || 'organizatör tarafından belirlendi'}, yer İstanbul; net mekân organizatör tarafından açıklanacak.` },
-  { id: 'price', re: /price|cost|how much|fiyat|ücret|ne kadar|kaç para|discount|indirim/iu, en: () => null, tr: () => null },
 ];
 function topicFor(text) { const s = String(text || ''); return TOPICS.find(t => t.re.test(s)) || null; }
 function topicAnswer(topic, lang, ctx = {}) { if (!topic) return null; return (lang === 'tr' ? topic.tr : topic.en)(ctx) || null; }
@@ -432,6 +440,16 @@ const STOP = new Set(('the and you your are for this that what which when where 
 function keyNouns(text) {
   return [...String(text || '').normalize('NFKC').toLowerCase().matchAll(/\p{L}[\p{L}'’-]*/gu)].map(m => m[0].replace(/['’].*$/, ''))
     .filter(w => w.length >= 4 && !STOP.has(w) && !linterHits(w).length);
+}
+// Words that carry no topic of their own (pronouns, auxiliaries, verb forms): never used as "your question about X".
+const FUNCTION_WORDS = new Set(('bana sana bize size beni seni bizi sizi onun bunun şunun bunlar şunlar şöyle böyle hâlâ hala gerçekten olacak olabilir ' +
+  'mümkün emin değil değilim galiba sadece başka şey şeyi daha tekrar edeyim bile kadar diye gibi göre artık zaten belki hangi neler nerede nereden ' +
+  'could would should might shall must your yours mine ours their theirs this those these what whats which whose ' +
+  'does doing done have having been being still even just only').split(' '));
+const VERB_FORM = /(?:ebilir|abilir|ebilm|abilm|iyor|ıyor|uyor|üyor|ecek|acak|miş|mış|muş|müş|meli|malı|eren|ıyorum|iyorum|ırsınız|irsiniz|ersiniz|arsınız|misiniz|mısınız|musunuz|müsünüz)\p{L}*$/u;
+function isFunctionWord(word) {
+  const w = String(word || '').toLowerCase();
+  return w.length < 4 || STOP.has(w) || FUNCTION_WORDS.has(w) || VERB_FORM.test(w);
 }
 function isQuestion(text) { return /\?/.test(String(text || '')) || /(?<!\p{L})m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıi]m|y[ıi]z|d[ıi]r)?(?!\p{L})\s*[.!]?\s*$/iu.test(String(text || '').trim()); }
 
@@ -489,5 +507,5 @@ module.exports = { metaHits,
   consentOf, segmentOf, residenceOf, languageOf, budgetOf, leadIdOf, nameOf, stageOf, objectionOf, notesOf,
   tierIdOf, tierNameOf, tierPriceOf, tierAvailableOf, tierApprovalRequired, campaignCodeOf, campaignResidence, campaignIsRestricted,
   SEGMENT_TO_TIER, listOf, interestedTierOf, versionOf, linterHits, addLinterWords, sanitizeFact, topicFor, topicAnswer, faqAnswerFor,
-  keyNouns, isQuestion, loadEngineMap, TOPICS, TRAVEL_LINE, travelClaimSentences, fixTravelNegation,
+  keyNouns, isFunctionWord, isQuestion, loadEngineMap, TOPICS, TRAVEL_LINE, travelClaimSentences, fixTravelNegation, refundAmountSentences,
 };
