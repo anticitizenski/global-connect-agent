@@ -659,3 +659,101 @@ test('E.lang.f a short line switches the reply language on that same turn ("How 
   const r2 = await runScenario({ name: 'lang short back', lead: 'lead_014', customer: { voice: ['Okay, that makes sense. I want to meet investors, but is that guaranteed?', 'Thanks. Ne kadar?', C.bye()] } });
   assert.equal(H.languageOf(H.replyTo(r2, /Ne kadar/, 'voice').text), 'tr', H.replyTo(r2, /Ne kadar/, 'voice').text);
 });
+
+// ================================================================ 28.11 arena + live: three customer lines (regressions)
+// 1. A clear yes with a side remark about the contact channel (arena, catalogue:H001): booked, the remark honoured.
+// 2. "Teşekkürler, şu an için karar vermeyeceğim." (live e-mail): a deferral, never a refusal; the lead stays open.
+// 3. "Kısa bir yazılı özet göndereceğim." (live): a promised message only when this turn makes it true.
+const ARENA_YES = 'Evet, söylediğiniz fiyattan kendim için bir Founder Pass alıyorum. Siparişi oluşturabilirsiniz. Aramaya gerek yok, WhatsApp’tan devam edelim.';
+const LIVE_DEFER = 'Teşekkürler, şu an için karar vermeyeceğim.';
+const LIVE_PROMISE = 'Kısa bir yazılı özet göndereceğim.';
+const PROMISE_RE = /özet göndereceğim|size (?:yazılı olarak )?döneceğim|haber vereceğiz|haber vereceğim|summary|get back to you/i;
+const A = require('../src/gc/agent');
+const G = require('../src/gc/guard');
+
+test('E.side.a arena line: an unconditional yes with "Aramaya gerek yok" beside it books one order on WhatsApp', async () => {
+  const r = await runScenario({ name: 'side remark yes', lead: 'lead_019', customer: { whatsapp: [PRICE_Q, C.yes(ARENA_YES), C.bye()] } });
+  check(r).exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).stage('booked').neverSaid(/henüz onaylanmadı/).pricesFromQuotes().noAudit();
+  H.noUnapprovedConfirm(r);
+});
+
+test('E.side.b the closed channel is honoured locally; the server consent is not touched (no opt-out written)', async () => {
+  const r = await runScenario({ name: 'side remark no-call', lead: { id: 'lead_019', consent: { voice: true } },
+    customer: { voice: [PRICE_Q, C.bye()], whatsapp: [C.yes(ARENA_YES), C.bye()] } });
+  check(r).exactlyOneOrder({ tier: 'pass_founder' }).step('channel_closed', s => s.channel === 'voice' && s.why === 'customer_no_need').noAudit();
+  assert.ok(!r.events.some(e => e.type === 'lead.opted_out'), 'no opt-out event: the remark is a preference, not a revocation');
+});
+
+test('E.side.c the rule: purchase conditions keep a yes conditional, side remarks do not', () => {
+  for (const s of [ARENA_YES, 'Yes, book it. No need to call, e-mail is fine.', 'Evet, alıyorum, teşekkürler.', 'Yes, I will take it. Thanks, have a nice day.']) {
+    assert.equal(A.isUnconditionalYes(s, 'yes'), true, s);
+  }
+  for (const s of ['Evet, ama ortağıma sormam lazım', 'Yes, if the fee is included', 'Tamam, düşüneceğim', "Yes, email me that quote, we'll decide tomorrow",
+    'Yes, but call me first.', 'Yes, book it if you call me first.', 'Evet, alıyorum ama önce arayın.']) assert.equal(A.isUnconditionalYes(s, 'yes'), false, s);
+});
+
+test('E.defer.a live e-mail line read as "no" by the model: intent later, follow-up task, the lead stays open', async () => {
+  const r = await runScenario({ name: 'live deferral', lead: { id: 'lead_019', consent: { whatsapp: 'revoked' } },
+    customer: { email: [PRICE_Q, LIVE_DEFER] },
+    model: { rules: [{ customer: /karar vermeyeceğim/, draft: { customer_intent: 'no', next_move: 'end', reply_text: 'Anlıyorum, iyi günler.' } }] } });
+  assert.ok(r.model.some(m => m.source === 'rule'), 'the model read it as a no');
+  check(r).noOrder().stage('proposal_sent').step('deferral_not_refusal').noAudit();
+  H.followUpTask(r);
+});
+
+test('E.defer.b an actual refusal beside the same politeness stays a refusal', async () => {
+  const r = await runScenario({ name: 'live refusal', lead: { id: 'lead_019', consent: { whatsapp: 'revoked' } },
+    customer: { email: [PRICE_Q, 'Teşekkürler, ilgilenmiyorum.'] } });
+  check(r).noOrder().stage('not_interested').noStep('deferral_not_refusal');
+});
+
+test('E.defer.c shared deferral / refusal / stop lines: the agent intent reader agrees with the signal reader', () => {
+  const D = require('./helpers/deferral-lines');
+  for (const l of D.DEFERRALS) assert.equal(A.codeIntent(l, 'email'), 'later', l);
+  for (const l of D.REFUSALS) assert.equal(A.codeIntent(l, 'email'), 'no', l);
+  for (const l of D.STOPS) assert.match(A.codeIntent(l, 'email'), /^stop_/, l);
+});
+
+test('E.promise.a voice-only lead: "I will send a written summary" is dropped (nothing could send it)', async () => {
+  const r = await runScenario({ name: 'promise voice only', lead: { id: 'lead_022', consent: { whatsapp: false, email: false } },
+    customer: { voice: [PRICE_Q, 'Tamam, anladım.', C.bye()] },
+    model: { rules: [{ customer: /anladım/, draft: { customer_intent: 'other', next_move: 'answer', reply_text: `Rica ederim. ${LIVE_PROMISE}` } }] } });
+  assert.ok(r.model.some(m => m.source === 'rule'), 'the promising draft was produced');
+  check(r).neverSaid(PROMISE_RE).noMessage('whatsapp').noMessage('email').noAudit();
+});
+
+test('E.promise.b pending order on WhatsApp: "we will let you know here once approved" is dropped (no task, no handler)', async () => {
+  const r = await runScenario({ name: 'promise pending order', lead: 'lead_019', world: { tiers: { pass_founder: { approval_required: true } } },
+    customer: { whatsapp: [PRICE_Q, C.yes('Evet, söylediğiniz fiyattan alıyorum.'), 'Teşekkürler. Etkinlikte networking alanı var mı?', C.bye()] },
+    model: { rules: [{ customer: /networking/, draft: { customer_intent: 'question', next_move: 'answer', reply_text: 'Evet, networking alanları var. Founder Pass siparişiniz incelemede; onaylanırsa size buradan, WhatsApp üzerinden haber vereceğiz.' } }] } });
+  assert.ok(r.model.some(m => m.source === 'rule'), 'the promising draft was produced');
+  check(r).exactlyOneOrder({ tier: 'pass_founder', state: 'pending_approval' }).neverSaid(/haber vereceğiz/).said('whatsapp', /networking/)
+    .step('reply_blocked', d => (d.reasons || []).some(x => /\[promise\]/.test(x))).noAudit();
+});
+
+test('E.promise.c a promise on a written channel without an order is kept: the same turn writes a follow-up task', async () => {
+  const r = await runScenario({ name: 'promise kept by task', lead: 'lead_019',
+    customer: { whatsapp: ['Konuşmacılar ne zaman açıklanacak?', C.bye()] },
+    model: { rules: [{ customer: /Konuşmacılar/, draft: { customer_intent: 'question', next_move: 'answer', reply_text: 'Konuşmacılar henüz açıklanmadı. Açıklandığında size yazılı olarak döneceğim.' } }] } });
+  check(r).said('whatsapp', /döneceğim/).step('promise_scheduled').noAudit();
+  H.followUpTask(r);
+  const promisedAt = r.ordOf({ agentSaid: /döneceğim/ });
+  assert.ok(r.steps.some(s => s.step === 'activity' && s.detail?.type === 'follow_up_task' && s.ord > promisedAt), 'the task is written in the turn that made the promise');
+});
+
+test('E.promise.d after a call the "short written summary" goodbye is kept by the recap the code sends', async () => {
+  const r = await runScenario({ name: 'promise kept by recap', lead: 'lead_022', customer: { voice: [PRICE_Q, 'Tamam, teşekkürler.', C.bye()] },
+    model: { rules: [{ customer: /teşekkürler/, draft: { customer_intent: 'other', next_move: 'end', reply_text: `Vakit ayırdığınız için teşekkürler. ${LIVE_PROMISE}` } }] } });
+  const promisedAt = r.ordOf({ agentSaid: /özet göndereceğim/ });
+  H.messageAfter(r, 'whatsapp', /özet|231\.20 USD/, promisedAt);
+  check(r).noStep('promise_dropped').noAudit();
+});
+
+test('E.promise.e the guard names the promise sentences; the three live lines are recognised', () => {
+  assert.deepEqual(G.promiseSentences(`Teşekkürler. ${LIVE_PROMISE}`), [LIVE_PROMISE]);
+  assert.equal(G.isPromise('Onaylanırsa size buradan haber vereceğiz.'), true);
+  assert.equal(G.isPromise('I have not placed the order; I will follow up in writing.'), true);
+  for (const s of ['Size bir şey göndermeyeceğim.', 'I will not send anything.', 'Sipariş talebiniz inceleniyor.', 'See you in Istanbul.']) assert.equal(G.isPromise(s), false, s);
+  assert.equal(G.filterText(`Siparişiniz bekliyor. ${LIVE_PROMISE}`, { promiseOk: false }).text, 'Siparişiniz bekliyor.');
+  assert.equal(G.filterText(LIVE_PROMISE, {}).text, LIVE_PROMISE, 'promiseOk unset: the rule is off');
+});

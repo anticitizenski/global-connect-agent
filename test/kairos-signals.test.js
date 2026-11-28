@@ -245,3 +245,20 @@ test('readSignals with createDecisions on a failing network falls back to the ru
   assert.equal(r.s_stop, 1);
   assert.equal(dec.stats().errors, 1);
 });
+
+// 28.11 live / arena lines. The deferral lists are shared with the agent's intent reader (test/hidden-E-conversation.test.js,
+// E.defer.c), so s_defers / s_no and the agent's 'later' / 'no' read the same lines the same way.
+test('shared deferral lines: s_defers, never s_no; refusals: s_no; stops: s_stop', () => {
+  const D = require('./helpers/deferral-lines');
+  for (const l of D.DEFERRALS) { const s = readSignalsSync(l, { channel: 'email' }); assert.equal(s.s_defers, 1, l); assert.equal(s.s_no, 0, l); assert.equal(s.s_stop, 0, l); }
+  for (const l of D.REFUSALS) { const s = readSignalsSync(l, { channel: 'email' }); assert.equal(s.s_no, 1, l); assert.equal(s.s_defers, 0, l); }
+  for (const l of D.STOPS) assert.equal(readSignalsSync(l, { channel: 'email' }).s_stop, 1, l);
+  assert.deepEqual(on(readSignalsSync('Teşekkürler, şu an için karar vermeyeceğim.')), ['s_defers']);
+});
+
+test('arena line: a clear yes with a side remark about the channel is unconditional', () => {
+  const s = readSignalsSync('Evet, söylediğiniz fiyattan kendim için bir Founder Pass alıyorum. Siparişi oluşturabilirsiniz. Aramaya gerek yok, WhatsApp’tan devam edelim.');
+  assert.equal(s.s_yes_unconditional, 1);
+  assert.equal(s.s_yes_conditional, 0);
+  assert.equal(s.s_stop, 0);
+});

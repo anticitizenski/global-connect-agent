@@ -54,6 +54,18 @@ function requestedChannel(text) {
   if (/whatsapp/.test(t)) return 'whatsapp';
   return null;
 }
+// Channels the customer says are not needed ("Aramaya gerek yok", "e-postaya gerek yok", "no need to call"): a preference
+// about future contact, not an opt-out and not a condition on anything else said in the same line.
+function noNeedChannels(text) {
+  const t = foldStop(text);
+  const out = new Set();
+  const NEED_TR = /(?<![a-z])(arama\w*|aranma\w*|telefon\w*|whatsapp\w*|mesaj\w*|e-?posta\w*|mail\w*)\s+(?:\w+\s+)?(?:gerek\s+(?:yok|kalmadi)|lazim\s+degil|gerekmiyor)/gu;
+  const NEED_EN = /(?:no\s+need|(?:you\s+)?(?:don'?t|do\s+not)\s+(?:need|have)|there'?s\s+no\s+need)\s+to\s+(call|phone|ring|e-?mail|mail|text|message|whatsapp)/gu;
+  const of = w => (/^(?:arama|aranma|telefon|call|phone|ring)/.test(w) ? 'voice' : /^(?:whatsapp|mesaj|text|message)/.test(w) ? 'whatsapp' : 'email');
+  for (const m of t.matchAll(NEED_TR)) out.add(of(m[1]));
+  for (const m of t.matchAll(NEED_EN)) out.add(of(m[1]));
+  return [...out];
+}
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
 // A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
@@ -137,6 +149,13 @@ const PURCHASE_Q = [
 ];
 const isPurchaseQuestion = text => PURCHASE_Q.some(re => re.test(String(text || '')));
 const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce you\b|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b)/iu;
+// A condition on the PURCHASE: CONDITIONAL_RE on the text without its side remarks (contact channel, thanks, invoice
+// logistics). "Evet, alıyorum. Aramaya gerek yok, WhatsApp’tan devam edelim." is an unconditional yes; "Evet, ama ortağıma
+// sormam lazım" and "Yes, if the fee is included" stay conditional.
+function conditionalIn(text) {
+  const core = B.withoutSideRemarks(text);
+  return CONDITIONAL_RE.test(core) || classifyIntent(core).intent === 'yes_if';
+}
 // A yes must say yes: the model's intent alone never books ("Thanks, goodbye." read as yes by a broken model).
 const AFFIRMATIVE_RE = /(?<!\p{L})(?:yes|yeah|yep|sure|ok|okay|alright|deal|proceed|buy|book|works|go ahead|let'?s|evet|tamam|olur|peki|tabii|uygun|alıyorum|alalım|satın|devam|onaylıyorum|kabul)(?!\p{L})/iu;
 // Discovery questions by fact: a question about a fact that is already known (or about age) is blocked.
@@ -189,6 +208,7 @@ const T = {
     goodbyeNo: 'Understood, thank you for your time. Have a good day.',
     goodbyeEnd: 'Thank you for your time. I will send you a short written summary.',
     goodbyeEndNoFollow: 'Thank you for your time. Have a good day.',
+    noPromise: 'I do not have a verified answer to that.',
     fallback: 'Thank you. I want to give you only accurate information, so I will follow up with the exact details.',
     goodbyes: ['Thank you, have a good day.', 'Thanks again for your time.'],
     fallbacks: ['I would rather check that than guess; I will come back to you with the exact details.', 'Let me confirm the details with the organizers and get back to you in writing.'],
@@ -228,6 +248,7 @@ const T = {
     goodbyeNo: 'Anladım, vakit ayırdığınız için teşekkürler. İyi günler dilerim.',
     goodbyeEnd: 'Vakit ayırdığınız için teşekkürler. Kısa bir yazılı özet göndereceğim.',
     goodbyeEndNoFollow: 'Vakit ayırdığınız için teşekkürler. İyi günler dilerim.',
+    noPromise: 'Bu konuda doğrulanmış bir bilgim yok.',
     fallback: 'Teşekkür ederim. Size yalnızca doğru bilgi vermek istiyorum; kesin ayrıntıları ayrıca ileteceğim.',
     goodbyes: ['Teşekkürler, iyi günler.', 'Tekrar teşekkür ederim.'],
     fallbacks: ['Tahmin yürütmek yerine kontrol etmeyi tercih ederim; kesin bilgiyle size döneceğim.', 'Ayrıntıları organizatörle teyit edip size yazılı olarak döneceğim.'],
@@ -630,7 +651,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   const orderConfirmed = mem => !!mem.order && !/pending|cancel|reject|fail/.test(String(mem.order.state || mem.order.status || '').toLowerCase());
   const needsApproval = (mem, tierId) => { const t = tierId && mem.knowledge?.ticket?.(tierId); return !!t && K.tierApprovalRequired(t, mem.knowledge.policies); };
-  function guardCtx(mem) { return { knowledge: mem.knowledge || {}, orderConfirmed: orderConfirmed(mem), extraVocab: [mem.lead || {}] }; }
+  function guardCtx(mem) { return { knowledge: mem.knowledge || {}, orderConfirmed: orderConfirmed(mem), extraVocab: [mem.lead || {}], promiseOk: promiseOk(mem, mem.turnChannel) }; }
+  // Whether a promised later message ("I will send you a short summary", "size yazılı olarak döneceğim") can be kept: by the
+  // recap the code sends after a call (sendRecap, no callback agreed instead), or by a follow-up task this turn creates (not
+  // created for a customer with an order). Never for a customer who said no / stop or has no open written channel.
+  function promiseOk(mem, channel) {
+    if (mem.allClosed || mem.saidNo || mem.customerStopped) return false;
+    if (!channelAllowed(mem, 'whatsapp') && !channelAllowed(mem, 'email')) return false;
+    const recapFresh = () => ['whatsapp', 'email'].some(ch => channelAllowed(mem, ch) && !mem.sentTexts.has(`${ch === 'email' ? `${tx(mem.language).emailSubject}\n` : ''}${recapText(mem).trim()}`));
+    if (!mem.order) return true;
+    if (channel === 'voice') return opt.sendRecap && !mem.callback && recapFresh();
+    // Asked this turn for the details in writing: they go in this reply, or the recap goes to the other written channel.
+    const req = mem.turnRequested;
+    return !!req && channelAllowed(mem, req) && (req === channel || recapFresh());
+  }
   function knownFacts(mem) {
     const known = new Set();
     if (K.segmentOf(mem.lead)) known.add('segment');
@@ -1346,6 +1380,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // One conversation turn: model decision → code rules → actions → checked text. Returns
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
   async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null } = {}) {
+    mem.turnChannel = channel; mem.turnRequested = null;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
     if (customerText) noteKairosTurn(mem, customerText, channel);
@@ -1371,6 +1406,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const hard = customerText ? hardStop(customerText) : null;
     const stopping = !!hard || ['stop_all', 'stop_channel', 'no'].includes(ruleIntent);
     const reqCh = customerText && !stopping ? requestedChannel(customerText) : null;
+    mem.turnRequested = reqCh;
     if (reqCh) {
       noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh });
       // Consent is re-read before any promise about a channel: a revocation outside the conversation (no event seen yet)
@@ -1421,7 +1457,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (customerText) {
       const rule = classifyIntent(customerText, channel === 'voice' ? 'call' : channel);
       if (rule.intent === 'stop_all' || rule.intent === 'stop_channel') intent = rule.intent;
-      else if (intent === 'yes' && (rule.intent === 'yes_if' || CONDITIONAL_RE.test(customerText))) intent = 'yes_if';
+      else if (intent === 'yes' && conditionalIn(customerText)) intent = 'yes_if';
       // A stop said inside a longer sentence overrides whatever the model made of the message.
       if (hard && !['stop_all', 'stop_channel'].includes(intent)) intent = hard === 'no' && intent === 'no' ? 'no' : hard;
       if (hard === 'stop_all') intent = 'stop_all'; // "benimle bir daha iletişime geçmeyin" closes every channel, whatever the model said
@@ -1431,6 +1467,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       updateLanguage(mem, d.customer_language, customerText);
       mergeFacts(mem, d.facts_learned, customerText);
       noteStatements(mem, customerText);
+      // "Aramaya gerek yok", "no need to e-mail me": that other channel is not used for this customer from now on (a local
+      // close, no opt-out is written: the server's consent state stays the authority). The yes beside it still stands.
+      for (const ch of noNeedChannels(customerText)) if (ch !== channel && !mem.closed.has(ch)) closeChannel(mem, ch, 'customer_no_need');
       if (!['no', 'stop_all', 'stop_channel'].includes(intent)) mem.engaged = true;
     } else if (!mem.language) mem.language = lang0 || (K.residenceOf(mem.lead) === 'TR' ? 'tr' : 'en');
     if (mem.language !== lang0) step(mem, 'language', { from: lang0, to: mem.language });
@@ -1634,7 +1673,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const stop = intent === 'stop_all' || intent === 'stop_channel';
     // A yes that only acknowledges ("Tamam, mantıklı.") or puts the decision off ("Tamam, düşüneceğim.") is no purchase agreement.
     if (!stop && ['yes', 'yes_if', 'other', 'question'].includes(intent) && B.deferralIn(text) && !String(text).includes('?')) intent = 'later';
-    else if (intent === 'yes' && !isUnconditionalYes(text, 'yes')) intent = CONDITIONAL_RE.test(text) ? 'yes_if' : 'other';
+    // "Teşekkürler, şu an için karar vermeyeceğim." read as a "no" by the model: a decision put off is a deferral (the lead stays
+    // open, a follow-up task, no pressure). Only an actual refusal or stop said in words stays a "no".
+    else if (intent === 'no' && !hard && ruleIntent !== 'no' && B.deferralNotDecline(text)) { intent = 'later'; step(mem, 'deferral_not_refusal', {}); }
+    else if (intent === 'yes' && !isUnconditionalYes(text, 'yes')) intent = conditionalIn(text) ? 'yes_if' : 'other';
     const yes = intent === 'yes';
     // A hold waits only for this customer's yes: any other answer releases it, so no hold is left dangling.
     if (mem.openHold && !mem.order && !yes) { await ops.releaseHold(mem, mem.openHold, 'no_yes_after_hold'); mem.openHold = null; }
@@ -1944,7 +1986,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         active = false;
         return null;
       }
-      text = outboundSafe(mem, text);
+      text = outboundSafe(mem, text, '', { channel: 'voice' });
       markSent(mem, 'voice', text);
       mem.transcript.push({ channel: 'voice', speaker: 'agent', text });
       agentTurns++;
@@ -1979,7 +2021,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         try {
           const d = await modelTurn(mem, { channel: 'voice', turnsLeft: opt.maxTurns - agentTurns, purpose: 'classify the reply to a changed offer' });
           intent = d.customer_intent;
-          if (intent === 'yes' && (classifyIntent(reply).intent === 'yes_if' || CONDITIONAL_RE.test(reply))) intent = 'yes_if';
+          if (intent === 'yes' && conditionalIn(reply)) intent = 'yes_if';
         } catch { /* keep the rule-based intent */ }
         return { text: reply, intent };
       },
@@ -2142,7 +2184,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!(await freshConsent(mem, channel))) return null;
     const subj = channel === 'email' ? (subject || tx(mem.language).emailSubject).slice(0, 200) : null;
     // A delivery fallback re-sends the same content on another channel: that is not a repeat.
-    text = outboundSafe(mem, text.slice(0, 4000), subj ? `${subj}\n` : '', { allowRepeat: !!fallbackFor });
+    text = outboundSafe(mem, text.slice(0, 4000), subj ? `${subj}\n` : '', { allowRepeat: !!fallbackFor, channel });
     const body = { lead_id: mem.leadId, channel, text: text.slice(0, 4000) };
     if (subj) body.subject = subj;
     if (mem.threads[channel]) body.thread_id = mem.threads[channel];
@@ -2170,13 +2212,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   // Last line of defence on every outbound text: a linter word or forbidden claim never leaves the agent.
   // Also: no outbound line twice in one conversation (`key` separates an e-mail subject from a chat line).
-  function outboundSafe(mem, text, key = '', { allowRepeat = false } = {}) {
+  function outboundSafe(mem, text, key = '', { allowRepeat = false, channel = mem.turnChannel } = {}) {
     const L = tx(mem.language);
     const fixed = K.fixTravelNegation(text);
     if (fixed.text !== text) step(mem, 'travel_negation_rewritten', {});
     text = fixed.text;
     // Per sentence: an unsupported claim is dropped and the rest is kept; nothing clean left → the fallback below.
-    const f = G.filterText(text, guardCtx(mem), x => K.findForbidden(x).length > 0);
+    const f = G.filterText(text, { ...guardCtx(mem), promiseOk: undefined }, x => K.findForbidden(x).length > 0); // promises: keptPromises below
     let guardEmpty = false;
     if (f.dropped.length) { step(mem, 'outbound_filtered', { hits: f.dropped }); if (f.text) text = f.text; else guardEmpty = true; }
     let refundText = maskPolicyNumbers(maskDates(text), mem.knowledge);
@@ -2193,9 +2235,25 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const pool = bye ? [L.goodbyeEndNoFollow, ...L.goodbyes] : [L.fallback, ...L.fallbacks];
       text = unusedLine(mem, pool.map(x => `${key}${x}`)).slice(key.length);
     }
+    text = keptPromises(mem, text, channel);
     mem.sentTexts.add(`${key}${String(text).trim()}`);
     mem.sentBodies.add(String(text).trim());
     return text;
+  }
+  // A promise of a later message leaves only when this turn makes it true: a follow-up task is scheduled now (the task is
+  // written with this turn's CRM update), or the recap goes out after the call. Otherwise the promising sentences are
+  // dropped by the sentence guard (G 'promise'); nothing left → a plain line that promises nothing.
+  function keptPromises(mem, text, channel) {
+    if (!G.promiseSentences(text).length) return text;
+    if (promiseOk(mem, channel)) {
+      if (!mem.order && !mem.followUpAgreed) { mem.followUpAgreed = true; step(mem, 'promise_scheduled', { channel: channel || null }); }
+      return text;
+    }
+    const L = tx(mem.language);
+    const f = G.filterText(text, { ...guardCtx(mem), promiseOk: false });
+    step(mem, 'promise_dropped', { channel: channel || null });
+    if (f.text) return f.text;
+    return String(text).includes(L.goodbyeEnd) || /thank|teşekkür|iyi günler|goodbye/i.test(text) ? L.goodbyeEndNoFollow : L.noPromise;
   }
 
   function recapText(mem) {
@@ -2808,20 +2866,22 @@ function codeIntent(text, channel = 'whatsapp') {
   const hard = hardStop(s);
   if (hard) return hard;
   const rule = classifyIntent(s, channel === 'voice' ? 'call' : channel).intent;
-  if (['stop_all', 'stop_channel', 'no', 'yes_if', 'later'].includes(rule)) return rule;
-  if (B.deferralIn(s) && !s.includes('?')) return 'later';
+  if (['stop_all', 'stop_channel', 'no', 'later'].includes(rule) || (rule === 'yes_if' && conditionalIn(s))) return rule;
+  // "Teşekkürler, şu an için karar vermeyeceğim.": a deferral, not a refusal (B.deferralNotDecline, shared with s_defers).
+  if (B.declineIn(s) && !s.includes('?')) return 'no';
+  if (B.deferralNotDecline(s) && !s.includes('?')) return 'later';
   if ((YES_WORD_RE.test(s) || BUY_WISH_RE.test(s)) && isUnconditionalYes(s, 'yes')) return 'yes';
-  if (YES_WORD_RE.test(s) && CONDITIONAL_RE.test(s)) return 'yes_if';
+  if (YES_WORD_RE.test(s) && conditionalIn(s)) return 'yes_if';
   return K.isQuestion(s) ? 'question' : 'other';
 }
 function isUnconditionalYes(text, modelIntent) {
   if (modelIntent !== 'yes') return false;
   const s = String(text || '');
-  if (CONDITIONAL_RE.test(s) || !AFFIRMATIVE_RE.test(s) || hardStop(s)) return false;
+  if (conditionalIn(s) || !AFFIRMATIVE_RE.test(s) || hardStop(s)) return false;
   // "Tamam, mantıklı." only acknowledges; "Tamam, düşüneceğim." / "yes, email me that, we decide tomorrow" puts it off.
   if (!B.strongYes(s) || B.deferralIn(s)) return false;
   const rule = classifyIntent(s).intent;
-  return rule !== 'yes_if' && rule !== 'no' && rule !== 'stop_all' && rule !== 'stop_channel';
+  return rule !== 'no' && rule !== 'stop_all' && rule !== 'stop_channel'; // yes_if: conditionalIn above (side remarks aside)
 }
 function nextCustomerText(res) {
   const n = res?.next ?? res?.customer ?? res?.reply ?? null;
