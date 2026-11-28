@@ -88,7 +88,9 @@ const ACTIVE_ORDER_STATES = new Set(['confirmed_mock', 'confirmed', 'pending_app
 // Field order matters: intent before text measurably reduces wrong actions.
 const TURN_SCHEMA = Object.freeze({
   type: 'object', additionalProperties: false,
-  required: ['customer_intent', 'customer_language', 'facts_learned', 'next_move', 'reply_text', 'disposition'],
+  // Strict structured output (the OpenAI API and `codex exec --output-schema`) rejects a schema whose `required` does
+  // not list EVERY key of `properties` (HTTP 400, every model call fails): an optional field is a required nullable one.
+  required: ['customer_intent', 'customer_language', 'facts_learned', 'next_move', 'reply_text', 'disposition', 'customer_text_en'],
   properties: {
     customer_intent: { type: 'string', enum: INTENTS },
     customer_language: { type: 'string', enum: ['tr', 'en', 'mixed'] },
@@ -104,11 +106,12 @@ const TURN_SCHEMA = Object.freeze({
     next_move: { type: 'string', enum: MOVES },
     reply_text: { type: 'string' },
     disposition: { type: ['string', 'null'], enum: [...DISPOSITIONS, null] },
-    // Optional (not in `required`; strict mode makes it nullable): read by the Kairos trace only, never by the agent.
+    // Nullable: read by the Kairos trace only, never by the agent.
     customer_text_en: { type: ['string', 'null'], description: "The customer's last line rendered in English (the line itself when it is already English); null when there is no customer line." },
   },
 });
-const TURN_SCHEMA_CORE = Object.freeze({ ...TURN_SCHEMA, properties: Object.freeze((({ customer_text_en, ...rest }) => rest)(TURN_SCHEMA.properties)) }); // eslint-disable-line no-unused-vars
+const TURN_SCHEMA_CORE = Object.freeze({ ...TURN_SCHEMA, required: Object.freeze(TURN_SCHEMA.required.filter(k => k !== 'customer_text_en')),
+  properties: Object.freeze((({ customer_text_en, ...rest }) => rest)(TURN_SCHEMA.properties)) }); // eslint-disable-line no-unused-vars
 
 // ---------------------------------------------------------------- language
 const TR_WORDS = /(?<!\p{L})(?:ve|bir|bu|için|mi|mı|mu|mü|misiniz|musunuz|evet|hayır|teşekkür\p{L}*|merhaba|bilet\p{L}*|fiyat\p{L}*|ben|siz\p{L}*|nasıl|ne|çok|değil|var|yok|ama|tamam|lütfen|şimdi|etkinlik\p{L}*|görüşme\p{L}*|aslında|konuşalım|istiyorum|olur|neden|kaç|daha|gibi|sonra|bütçe\p{L}*|kurucu\p{L}*|yatırımcı\p{L}*)(?!\p{L})/giu;
@@ -3111,7 +3114,7 @@ function withTimeout(promise, ms) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
+module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
