@@ -139,6 +139,22 @@ test('force: no session after a stop, and none when the server shows voice conse
   assert.deepEqual(w2.writes(m).filter(e => /simulations|messages/.test(e.path)), []);
 });
 
+test('force: after a "not interested" (no stop) the next scenario still gets its session; a stop still blocks it', async () => {
+  // Live cycle 2: an e-mail "Teşekkürler, şu an için karar vermeyeceğim." set "not interested" and sc_08 / sc_13 / sc_14
+  // were never started, so sc_08 could not show both languages.
+  const w = world({ scenarios: { sc_03: ['Evet, buyrun.', 'Şu an ilgilenmiyorum, teşekkürler.'], sc_08: ['Merhaba, dinliyorum. Tarihler kesin mi?', 'Okay, that makes sense. Are the speakers confirmed?'] } });
+  const agent = agentFor(w);
+  const first = await agent.workLead('lead_014', { scenarioId: 'sc_03' });
+  assert.equal(first.stopped_reason, 'not_interested');
+  const plain = await agent.workLead('lead_014', { scenarioId: 'sc_08' });
+  assert.equal(plain.stopped_reason, 'not_interested', 'without force nobody is called after a no');
+  const forced = await agent.workLead('lead_014', { scenarioId: 'sc_08', force: true });
+  assert.equal(forced.channel_used, 'voice');
+  assert.deepEqual(w.sims('lead_014').map(s => s.scenario_id), ['sc_03', 'sc_08']);
+  const out = forced.transcript.filter(t => t.dir === 'out').map(t => t.text);
+  assert.ok(out.some(t => /\b(?:the|are|is|not)\b/i.test(t)), `an English reply to the English line: ${out.join(' | ')}`);
+});
+
 // ---------------------------------------------------------------- the cycle
 const fast = { sleep: async () => {}, quietMs: 0, maxWaitMs: 0, pollMs: 0, drainRounds: 2, drainPauseMs: 0, runCheckMs: 0 };
 
@@ -208,6 +224,25 @@ test('dev-cycle: a run switch mid-cycle stops every further write (run gate); an
   const rec = await createDevCycle({ client: w2.client(), llm: model(), outDir: path.join(file, 'night'), log: l => lines.push(l), ...fast, scenariosOnly: true, meta: {} }).runCycle();
   assert.equal(rec.total, 10, 'the cycle finished although no file could be written');
   assert.ok(lines.some(l => /write cycles\.jsonl failed/.test(l)));
+});
+
+test('dev-cycle: a drain that never comes back cannot stall the cycle; it evaluates at the settle deadline (settled: false)', async () => {
+  const w = world();
+  const base = w.client();
+  let hang = false;
+  // After the passes every GET /events hangs forever (live: a drain busy answering replies through a slow model).
+  const client = new Proxy(base, { get: (t, p) => (p === 'events' ? (...a) => (hang ? new Promise(() => {}) : t.events(...a)) : t[p]) });
+  const lines = [];
+  const cyc = createDevCycle({ client, llm: model(), outDir: tmpDir(), log: l => { lines.push(l); if (/bare /.test(l)) hang = true; },
+    sleep: async ms => new Promise(r => setTimeout(r, Math.min(ms, 20))), quietMs: 60000, maxWaitMs: 400, pollMs: 10, drainRounds: 1, drainPauseMs: 0,
+    runCheckMs: 0, callTimeoutMs: 100, drainTimeoutMs: 100, progressMs: 50, meta: {} });
+  const t0 = Date.now();
+  const rec = await cyc.runCycle();
+  assert.equal(rec.settled, false);
+  assert.equal(rec.total, 10, 'evaluated anyway');
+  assert.ok(Date.now() - t0 < 20000, 'the cycle ended');
+  assert.ok(lines.some(l => /settling: \d+ events handled, \d+ replies sent, \d+ s left/.test(l)), lines.join('\n'));
+  assert.ok(lines.some(l => /did not go quiet/.test(l)));
 });
 
 test('dev-cycle CLI flags', () => {

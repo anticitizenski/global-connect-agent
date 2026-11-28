@@ -57,7 +57,7 @@ function requestedChannel(text) {
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
 // A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
-const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?)[\s,.!]*)+$/u;
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
 const isClosingLine = text => {
   const t = foldStop(text).replace(EMOJI_RE, ' ').trim();
@@ -2299,7 +2299,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const na = String(crmField(mem, mem.lead, 'next_action') || '');
     if (/^none: customer (?:opted out|asked to stop)/.test(na)) mem.customerStopped = true;
     else if (/^none: customer not interested/.test(na)) { mem.saidNo = true; mem.saidNoByCustomer = true; }
-    if (mem.customerStopped || mem.saidNo || K.stageOf(mem.lead) === 'not_interested') {
+    // A forced session (a new organizer scenario on this lead) is skipped only after a stop: "not now" / "not interested"
+    // is no opt-out, and the scenario's customer starts a new conversation. Consent is still read from the server.
+    if (force && !mem.customerStopped && (mem.saidNo || K.stageOf(mem.lead) === 'not_interested')) {
+      step(mem, 'forced_after_no', { said_no: !!mem.saidNo, stage: K.stageOf(mem.lead) });
+      mem.saidNo = false; mem.saidNoByCustomer = false;
+    } else if (mem.customerStopped || mem.saidNo || K.stageOf(mem.lead) === 'not_interested') {
       step(mem, 'skip_after_refusal', { stopped: mem.customerStopped, said_no: mem.saidNo });
       return outcome(mem, { stopped_reason: mem.customerStopped ? 'opted_out' : 'not_interested', steps: mem.steps.slice() });
     }

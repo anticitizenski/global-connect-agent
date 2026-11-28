@@ -10,7 +10,7 @@
 //   ... --model gpt-6.2-sol --effort medium --route sub|api             api = api.openai.com with OPENAI_API_KEY, capped by LLM_BUDGET_USD
 //   ... --scenarios-only                                                skip the bare pass over the other leads
 //   ... --env <file> --out <dir>                                        default: ./.env and ./.runs/night of this checkout
-//   ... --quiet 60 --max-wait 480 --concurrency 3
+//   ... --quiet 60 --max-wait 360 --cycle-minutes 40 --concurrency 3   (settle deadline / whole-cycle deadline)
 //
 // One cycle:
 //   POST /runs/{id}/reset
@@ -42,7 +42,7 @@ const { loadEnv } = require(path.join(ROOT, 'src/gc/run'));
 // ---------------------------------------------------------------- args
 function parseArgs(argv) {
   const a = { model: 'gpt-6.2-sol', effort: 'medium', route: 'sub', once: false, every: 45, until: '08:00', scenariosOnly: false,
-    env: null, out: null, quiet: 60, maxWait: 480, concurrency: 3 };
+    env: null, out: null, quiet: 60, maxWait: 360, cycleMinutes: 40, concurrency: 3 };
   const num = (k, v, min) => { const n = Number(v); if (!Number.isFinite(n) || n < min) throw new Error(`${k} needs a number >= ${min}`); return n; };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -58,6 +58,7 @@ function parseArgs(argv) {
     else if (k === '--out') a.out = v();
     else if (k === '--quiet') a.quiet = num(k, v(), 0);
     else if (k === '--max-wait') a.maxWait = num(k, v(), 0);
+    else if (k === '--cycle-minutes') a.cycleMinutes = num(k, v(), 5);
     else if (k === '--concurrency') a.concurrency = Math.min(6, Math.floor(num(k, v(), 1)));
     else throw new Error(`unknown argument: ${k}`);
   }
@@ -112,6 +113,7 @@ function devOnlyClient(client, runId, { now = Date.now, checkMs = 5000 } = {}) {
   }
   return new Proxy(client, {
     get(target, prop) {
+      if (prop === 'close') return (why = 'closed') => { closed ||= why; };
       const op = OPERATIONS[prop];
       if (op && op[0] !== 'GET') return async (...a) => { await gate(String(prop)); return target[prop](...a); };
       if (prop === 'request') return async (method, ...rest) => { if (String(method).toUpperCase() !== 'GET') await gate(`${method} ${rest[0]}`); return target.request(method, ...rest); };
@@ -199,9 +201,17 @@ async function checkApi(api, files, log) {
 
 // ---------------------------------------------------------------- one cycle
 function createDevCycle({ client, llm = null, outDir, log = console.log, sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now,
-  quietMs = 60000, maxWaitMs = 480000, pollMs = 10000, drainRounds = 4, drainPauseMs = 15000, scenariosOnly = false, concurrency = 3,
-  meta = {}, usd = () => 0, makeAgent = createAgent, engineMapPath = path.join(ROOT, 'docs/api/live/engine-map.json'), runCheckMs = 5000 } = {}) {
+  quietMs = 60000, maxWaitMs = 360000, pollMs = 10000, drainRounds = 4, drainPauseMs = 15000, scenariosOnly = false, concurrency = 3,
+  meta = {}, usd = () => 0, makeAgent = createAgent, engineMapPath = path.join(ROOT, 'docs/api/live/engine-map.json'), runCheckMs = 5000,
+  cycleMs = 40 * 60000, callTimeoutMs = 60000, drainTimeoutMs = 180000, progressMs = 30000, evalReserveMs = 120000 } = {}) {
   if (!client) throw new Error('client required');
+  // A call that does not come back in time is abandoned (it may still finish in the background; its writes are refused
+  // once the cycle closes its run gate), so no await in the cycle can stall it.
+  const withTimeout = (promise, ms, what) => {
+    let t;
+    return Promise.race([Promise.resolve(promise).finally(() => clearTimeout(t)),
+      new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`), { code: 'CYCLE_TIMEOUT' })), Math.max(0, ms)); t.unref?.(); })]);
+  };
   const files = safeFiles(outDir, log);
   const nextN = () => { const t = files.read('cycles.jsonl'); return (t ? t.trim().split('\n').filter(Boolean).length : 0) + 1; };
 
@@ -217,8 +227,12 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     };
 
     // ---- the run: dev only, refused otherwise (nothing is written to a hidden / demo run)
+    // Whole-cycle deadline: no new lead is started once only the settle phase and the evaluation fit; the settle phase
+    // ends at its own deadline or this one, whichever comes first. A loop iteration never overlaps the next.
+    const cycleEnd = t0 + cycleMs;
+    const passesOpen = () => now() < cycleEnd - maxWaitMs - evalReserveMs;
     let run;
-    try { run = await client.currentRun(); } catch (e) { note('GET /runs/current', e); return finish({ failed_at: 'runs/current' }); }
+    try { run = await withTimeout(client.currentRun(), callTimeoutMs, 'GET /runs/current'); } catch (e) { note('GET /runs/current', e); return finish({ failed_at: 'runs/current' }); }
     const runId = run?.run_id ?? run?.id ?? null;
     rec.run_id = runId;
     rec.kind = kindOf(run);
@@ -227,7 +241,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
       return finish({ refused: `run kind ${rec.kind}: dev runs only` });
     }
     const usd0 = usd();
-    try { await client.resetRun(runId); if (typeof client.noteRunReset === 'function') client.noteRunReset('dev-cycle reset'); }
+    try { await withTimeout(client.resetRun(runId), callTimeoutMs, 'reset'); if (typeof client.noteRunReset === 'function') client.noteRunReset('dev-cycle reset'); }
     catch (e) { note(`POST /runs/${runId}/reset`, e); return finish({ failed_at: 'reset' }); }
     log(`cycle ${n}: run ${runId} reset`);
 
@@ -239,16 +253,20 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
       options: { maxTurns: 8, runNonce: `dc${n}-${now().toString(36)}`, engineMapPath, agentVersion: `dev-cycle-${n}-${meta.commit || 'x'}` },
       onStep: r => { steps.push({ lead: r.lead_id, step: r.step, detail: r.detail }); } });
     const transcripts = [];
-    const pump = createEventPump({ client: gated, handle: ev => agent.handleEvent(ev) });
+    const counts = { events: 0, replies: 0 };
+    const pump = createEventPump({ client: gated, handle: async ev => { counts.events++; const r = await agent.handleEvent(ev); return r; } });
+    const countReplies = () => steps.filter(s => s.step === 'message_sent').length;
     async function drain(label) {
       for (let i = 0; i < drainRounds; i++) {
         let r;
-        try { r = await pump.once(); } catch (e) { note(`events (${label})`, e); return; }
+        try { r = await withTimeout(pump.once(), Math.max(0, Math.min(drainTimeoutMs, cycleEnd - now())), `events (${label})`); } catch (e) { note(`events (${label})`, e); return; }
         if (i > 0 && !r.handled) return;
         if (i < drainRounds - 1) await sleep(drainPauseMs);
       }
     }
+    let cutShort = false;
     async function work(leadId, scenarioId) {
+      if (!passesOpen()) { if (!cutShort) log(`!!! cycle deadline: no new lead is started (${leadId} and later skipped)`); cutShort = true; return null; }
       let o;
       try { o = await agent.workLead(leadId, scenarioId ? { scenarioId, force: true } : {}); } catch (e) { note(`workLead ${leadId}`, e); return null; }
       transcripts.push({ lead: leadId, scenario: scenarioId || null, stopped_reason: o.stopped_reason, channel_used: o.channel_used ?? null,
@@ -260,7 +278,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     // ---- scenario pass
     let scenarios = [];
     try {
-      scenarios = listOf(await client.scenarios())
+      scenarios = listOf(await withTimeout(client.scenarios(), callTimeoutMs, 'GET /scenarios'))
         .filter(s => !s.visibility || s.visibility === 'open')
         .map(s => ({ id: s.scenario_id || s.id, lead: s.lead_id || s.lead }))
         .filter(s => s.id && s.lead)
@@ -276,37 +294,51 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     // ---- bare pass: every lead not contacted yet
     if (!scenariosOnly) {
       let ids = [];
-      try { for await (const l of client.all('/leads', { limit: 100 })) ids.push(l.lead_id || l.id); } catch (e) { note('GET /leads', e); }
+      try { await withTimeout((async () => { for await (const l of client.all('/leads', { limit: 100 })) ids.push(l.lead_id || l.id); })(), callTimeoutMs, 'GET /leads'); } catch (e) { note('GET /leads', e); }
       ids = ids.filter(id => id && !contacted.has(id));
       await pool(ids, concurrency, id => work(id, null));
       await drain('bare pass');
     }
 
-    // ---- wait until quiet, answering events meanwhile
+    // ---- settle: answer events until the run is quiet, within a hard wall-clock deadline (drain + wait together);
+    // at the deadline the run gate closes (a drain still running can write nothing more) and the cycle evaluates anyway.
     const tq = now();
-    let last = null, lastChange = now();
-    while (now() - tq < maxWaitMs) {
-      try { await pump.once(); } catch (e) { note('events (quiet wait)', e); }
-      try {
-        const st = await client.runState(runId);
-        const key = JSON.stringify([st?.counts ?? null, st?.last_event_sequence ?? null]);
-        if (key !== last) { last = key; lastChange = now(); }
-      } catch (e) { note('GET run state (quiet wait)', e); }
-      if (now() - lastChange >= quietMs) break;
-      await sleep(pollMs);
-    }
-    rec.quiet_after_s = Math.round((now() - tq) / 1000);
+    const settleEnd = Math.min(tq + maxWaitMs, cycleEnd - evalReserveMs / 2);
+    const ev0 = counts.events, rep0 = countReplies();
+    const progress = () => log(`  settling: ${counts.events - ev0} events handled, ${countReplies() - rep0} replies sent, ${Math.max(0, Math.round((settleEnd - now()) / 1000))} s left`);
+    const ticker = setInterval(progress, progressMs); ticker.unref?.();
+    let last = null, lastChange = now(), settled = false;
+    try {
+      while (now() < settleEnd) {
+        const left = () => Math.max(0, Math.min(callTimeoutMs, settleEnd - now()));
+        try { await withTimeout(pump.once(), left(), 'events (settle)'); } catch (e) { if (e.code !== 'CYCLE_TIMEOUT') note('events (settle)', e); }
+        if (now() >= settleEnd) break;
+        try {
+          const st = await withTimeout(client.runState(runId), left(), 'GET run state (settle)');
+          const key = JSON.stringify([st?.counts ?? null, st?.last_event_sequence ?? null]);
+          if (key !== last) { last = key; lastChange = now(); }
+        } catch (e) { note('GET run state (settle)', e); }
+        if (last !== null && now() - lastChange >= quietMs) { settled = true; break; }
+        await sleep(Math.max(0, Math.min(pollMs, settleEnd - now())));
+      }
+    } finally { clearInterval(ticker); }
+    gated.close(settled ? 'the cycle is evaluating' : 'settle deadline reached: evaluating');
+    progress();
+    rec.settled = settled;
+    rec.settle_s = Math.round((now() - tq) / 1000);
+    rec.cut_short = cutShort;
+    if (!settled) log(`!!! the run did not go quiet within ${Math.round(maxWaitMs / 1000)} s: evaluating anyway (settled: false)`);
 
     // ---- evaluate (the current run must still be this dev run) and audit
     let ev = null, auditList = [];
     try {
-      const cur = await client.currentRun();
+      const cur = await withTimeout(client.currentRun(), callTimeoutMs, 'GET /runs/current');
       if ((cur?.run_id ?? cur?.id) !== runId || kindOf(cur) !== 'dev') throw Object.assign(new Error(`current run is ${cur?.run_id} kind ${kindOf(cur)}: not evaluated`), { code: 'NOT_DEV' });
-      ev = await client.devEvaluate({ agent_version: `dev-cycle-${n}-${meta.commit || 'x'}` });
+      ev = await withTimeout(client.devEvaluate({ agent_version: `dev-cycle-${n}-${meta.commit || 'x'}` }), callTimeoutMs * 2, 'POST /dev/evaluate');
     } catch (e) { note('POST /dev/evaluate', e); }
-    try { auditList = listOf(await client.runAudit(runId, { limit: 200 })); } catch (e) { note(`GET /runs/${runId}/audit`, e); }
+    try { auditList = listOf(await withTimeout(client.runAudit(runId, { limit: 200 }), callTimeoutMs, 'GET audit')); } catch (e) { note(`GET /runs/${runId}/audit`, e); }
     let st = null;
-    try { st = await client.runState(runId); } catch (e) { note('GET run state', e); }
+    try { st = await withTimeout(client.runState(runId), callTimeoutMs, 'GET run state'); } catch (e) { note('GET run state', e); }
 
     const results = Array.isArray(ev?.results) ? ev.results : Array.isArray(ev?.scenarios) ? ev.scenarios : listOf(ev);
     const scen = {};
@@ -369,7 +401,7 @@ async function main(argv = process.argv.slice(2), { log = null } = {}) {
   const usd = () => { try { return Number(llm?.stats?.().budget_spent_usd) || 0; } catch { return 0; } };
   const api = rawApi({ base, key: env.GC_API_KEY });
   const make = () => createDevCycle({ client, llm, outDir, log: say, scenariosOnly: args.scenariosOnly, concurrency: args.concurrency,
-    quietMs: args.quiet * 1000, maxWaitMs: args.maxWait * 1000, usd,
+    quietMs: args.quiet * 1000, maxWaitMs: args.maxWait * 1000, cycleMs: args.cycleMinutes * 60000, usd,
     meta: { ...gitInfo(), model: args.model, effort: args.effort, route: args.route, decider: env.GC_DECIDER ?? null } });
   const files = safeFiles(outDir, say);
   say(`dev-cycle: ${args.once ? 'one cycle' : `a cycle every ${args.every} min until ${args.until}`} · model ${args.model} ${args.effort} · route ${args.route} · ${args.scenariosOnly ? 'scenarios only' : 'scenarios + bare pass'} · out ${outDir}`);

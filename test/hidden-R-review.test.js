@@ -776,3 +776,17 @@ test('R21.c the model fails on every call of a voice conversation from the first
   outageChecks(r);
   check(r).activity('call_summary');
 });
+
+// Live 28.11 22:04–22:17 (dev cycle 2): the engine's closing lines were answered ("Biz teşekkür ederiz…", "Kısa bir yazılı
+// özet göndereceğim."), the customer closed again, and the thread ping-ponged until the run never went quiet.
+const LIVE_CLOSINGS = ['Teşekkürler, benim için bu konu tamam.', 'Sağ olun, şimdilik başka sorum yok.', 'Thanks, I am all set on this.',
+  'Thank you for your time, take care.', 'Thank you, I have no more questions for now.', 'Zaman ayırdığınız için sağ olun, iyi günler.'];
+test('R06.d the live engine\'s closing lines get no reply on WhatsApp or e-mail (no ping-pong)', async () => {
+  for (const line of LIVE_CLOSINGS) {
+    const r = await run({ name: `R06.d ${line}`, lead: 'lead_020', customer: { voice: [PRICE_ASK, C.yes(), C.bye()], whatsapp: [line, line], email: [line] } });
+    check(r).exactlyOneOrder().noAudit();
+    for (const m of r.messages.filter(x => x.direction === 'inbound' && x.text === line)) {
+      assert.equal(r.messages.filter(x => x.direction === 'outbound' && x.in_reply_to === m.message_id).length, 0, `answered ${JSON.stringify(line)} on ${m.channel}`);
+    }
+  }
+});
