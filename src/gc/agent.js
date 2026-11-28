@@ -104,8 +104,11 @@ const TURN_SCHEMA = Object.freeze({
     next_move: { type: 'string', enum: MOVES },
     reply_text: { type: 'string' },
     disposition: { type: ['string', 'null'], enum: [...DISPOSITIONS, null] },
+    // Optional (not in `required`; strict mode makes it nullable): read by the Kairos trace only, never by the agent.
+    customer_text_en: { type: ['string', 'null'], description: "The customer's last line rendered in English (the line itself when it is already English); null when there is no customer line." },
   },
 });
+const TURN_SCHEMA_CORE = Object.freeze({ ...TURN_SCHEMA, properties: Object.freeze((({ customer_text_en, ...rest }) => rest)(TURN_SCHEMA.properties)) }); // eslint-disable-line no-unused-vars
 
 // ---------------------------------------------------------------- language
 const TR_WORDS = /(?<!\p{L})(?:ve|bir|bu|için|mi|mı|mu|mü|misiniz|musunuz|evet|hayır|teşekkür\p{L}*|merhaba|bilet\p{L}*|fiyat\p{L}*|ben|siz\p{L}*|nasıl|ne|çok|değil|var|yok|ama|tamam|lütfen|şimdi|etkinlik\p{L}*|görüşme\p{L}*|aslında|konuşalım|istiyorum|olur|neden|kaç|daha|gibi|sonra|bütçe\p{L}*|kurucu\p{L}*|yatırımcı\p{L}*)(?!\p{L})/giu;
@@ -516,7 +519,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const rec = { lead_id: mem.leadId, step: name, detail, at: new Date(opt.now()).toISOString(), agent_version: opt.agentVersion ?? null };
     mem.steps.push(rec);
     if (onStep) { try { onStep(rec); } catch { /* a dashboard must never break the agent */ } }
+    if (opt.handoffs) handoff(mem, rec);
     return rec;
+  }
+  // Handoffs to a person (src/gc/kairos/handoffs.js, the demo's "edge of authority"): the recorder reads the step log;
+  // `kind` names a handoff that has no step of its own. Write-only, never read back: it cannot change what the agent does.
+  function handoff(mem, rec, kind = null) {
+    try {
+      const info = () => {
+        const last = [...mem.transcript].reverse().find(t => t.speaker === 'customer');
+        return { run_id: stateRunId || opt.runNonce || null, lead_name: K.nameOf(mem.lead), customer_quote: last ? last.text : null, channel: last ? last.channel : null };
+      };
+      if (kind) opt.handoffs.note(kind, { ...info(), lead_id: mem.leadId, at: rec.at, detail: rec.detail || {} });
+      else opt.handoffs.onStep(rec, info);
+    } catch { /* a recorder must never break the agent */ }
   }
 
   const ops = B.createBookingOps({ client, step });
@@ -1076,7 +1092,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const messages = transcriptMessages(mem);
     if (feedback) messages.push({ role: 'user', content: `[system] ${/^NOTE:/.test(feedback) ? feedback.slice(5).trim() : `Your previous reply was blocked: ${feedback}. Write a new reply that fixes this.`}` });
     if (!messages.length) messages.push({ role: 'user', content: `[system] Write the first ${ctx.channel} message to this customer.` });
-    const call = llm.complete({ system: systemPrompt(mem, ctx), messages, schema: TURN_SCHEMA, schemaName: 'sales_turn', cheap: false });
+    // customer_text_en is asked for only while Kairos is on (its trace is the only reader): with the hook off the model
+    // sees exactly the schema it saw before.
+    const call = llm.complete({ system: systemPrompt(mem, ctx), messages, schema: deciderMode === 'off' ? TURN_SCHEMA_CORE : TURN_SCHEMA, schemaName: 'sales_turn', cheap: false });
     const ms = timeoutMs ?? opt.replyTimeoutMs;
     let out;
     try { out = await withTimeout(call, ms); } catch (err) {
@@ -1348,9 +1366,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     let t;
     return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`decider timeout after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
   }
+  // The customer's next line closes the previous decision's prediction (an outcome line with `hit`), also when this line
+  // ends the conversation before any decision point (stop, no, a yes that books). Synchronous, never throws.
+  function kairosObserve(mem, customerText, channel, msgId) {
+    if (deciderMode === 'off') return;
+    const dc = currentDecider();
+    if (!dc || typeof dc.observe !== 'function') return;
+    try {
+      const r = dc.observe({ runId: stateRunId || opt.runNonce, leadId: mem.leadId, channel, lang: mem.language || null }, { msgId: msgId ?? null, customerText });
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch { /* the decider must never break a turn */ }
+  }
   // shadow: the decider is asked and logged, the legacy move is used. control: the decider's move is used when the hard
   // rules allow it, otherwise the legacy move (overruled). A decider that throws or is slow never breaks a turn.
-  async function kairosMove(mem, { legacy, legal, mc, customerText, channel, turnsLeft, intent, msgId }) {
+  async function kairosMove(mem, { legacy, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn = null }) {
     if (deciderMode === 'off') return legacy;
     const dc = currentDecider();
     if (!dc || typeof dc.decide !== 'function') {
@@ -1362,7 +1391,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       customerText: customerText ?? null, msgId: msgId ?? null, intent, legacyMove: legacy, legalMoves: legal.slice(),
       features: Object.freeze(kairosFeatures(mem, mc, channel)),
       quote: mem.quote ? { quote_id: mem.quote.quote_id, total_usd: quoteView(mem.quote, mem.knowledge)?.finalNum ?? null } : null,
-      lang: mem.language || null,
+      lang: mem.language || null, leadName: K.nameOf(mem.lead), customerTextEn,
     };
     let res;
     try { res = await deadline(Promise.resolve().then(() => dc.decide(ctx)), opt.deciderTimeoutMs ?? DECIDER_TIMEOUT_MS); }
@@ -1383,7 +1412,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.turnChannel = channel; mem.turnRequested = null;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
-    if (customerText) noteKairosTurn(mem, customerText, channel);
+    if (customerText) { noteKairosTurn(mem, customerText, channel); kairosObserve(mem, customerText, channel, msgId); }
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
@@ -1565,7 +1594,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const legal = legalMoves(mc);
     const modelEnded = legacy.modelEnded;
     // (no await when the hook is off: an extra microtask would reorder concurrent conversations against today's runs)
-    let move = deciderMode === 'off' ? legacy.move : await kairosMove(mem, { legacy: legacy.move, legal, mc, customerText, channel, turnsLeft, intent, msgId });
+    let move = deciderMode === 'off' ? legacy.move : await kairosMove(mem, { legacy: legacy.move, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn: d.customer_text_en });
     // After the decision: a quote or an ask needs the server quote; when none can be had, the move is an answer.
     const wantsPrice = /\{\{\s*PRICE\s*\}\}/.test(d.reply_text) || move === 'quote' || move === 'ask_to_buy';
     if (wantsPrice && !mem.quote && tierFor(mem)) {
@@ -1801,7 +1830,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.facts.wants_tier = roleTier;
       step(mem, 'stated_role', { role, crm_segment: K.segmentOf(mem.lead), tier_id: roleTier });
     }
-    if (F.INVOICE_RE.test(text)) mem.facts.invoice = true;
+    if (F.INVOICE_RE.test(text)) {
+      if (!mem.facts.invoice && opt.handoffs) handoff(mem, { at: new Date(opt.now()).toISOString(), detail: {} }, 'invoice');
+      mem.facts.invoice = true;
+    }
     const cond = F.purchaseCondition(text);
     if (cond && !K.findForbidden(cond).length && priceGuard(maskDates(cond), []).ok) mem.facts.condition = cond;
     if (/[iİ]ade|refund|money\s+back|percent\s+back|%\s*back|geri\s+al\p{L}*|cancel|[iİ]ptal/iu.test(text)) mem.facts.refundAsked = true;
@@ -2061,6 +2093,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // Follow-up channels after a call, from the session's channel_preference (default: WhatsApp recap, scenario sc_13).
   async function readFinalLine(mem, text, channel) {
+    kairosObserve(mem, text, channel, null);
     const hard = hardStop(text);
     const rule = classifyIntent(text, channel === 'voice' ? 'call' : channel).intent;
     step(mem, 'final_line', { hard, rule });
@@ -2451,18 +2484,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (conversation) {
       try {
         const type = conversation === 'voice' ? 'call_summary' : 'touchpoint';
-        await client.createActivity({ lead_id: mem.leadId, type, summary: summaryLine(mem) });
+        const act = await client.createActivity({ lead_id: mem.leadId, type, summary: summaryLine(mem) });
         out.activities.push(type);
-        step(mem, 'activity', { type });
+        step(mem, 'activity', { type, activity_id: activityIdOf(act) });
         // One open follow-up task per next step: a later touchpoint with the same next action does not add another.
         // An undelivered message with no other channel is a task too: verify the contact details before any further contact.
         const undelivered = !!(mem.delivery && !mem.delivery.resentOn);
         if ((mem.followUpAgreed || undelivered) && !mem.order && !mem.allClosed && !mem.saidNo && mem.followUpTask !== nextAction(mem)) {
           const due = mem.callback?.at || new Date(opt.now() + opt.followUpHours * 3600000).toISOString();
-          await client.createActivity({ lead_id: mem.leadId, type: 'follow_up_task', summary: `Follow up: ${nextAction(mem)}`, due_at: due });
+          const task = await client.createActivity({ lead_id: mem.leadId, type: 'follow_up_task', summary: `Follow up: ${nextAction(mem)}`, due_at: due });
           mem.followUpTask = nextAction(mem); mem.followUpDue = Date.parse(due);
           out.activities.push('follow_up_task');
-          step(mem, 'activity', { type: 'follow_up_task', due_at: due });
+          step(mem, 'activity', { type: 'follow_up_task', due_at: due, activity_id: activityIdOf(task) });
         }
       } catch (err) { step(mem, 'activity_error', { code: err.code }); out.activityError = err.code || err.message; }
     }
@@ -2839,6 +2872,7 @@ function personaDemand(err) {
   if (err.status === 404 && err.code === 'PERSONA_NOT_FOUND') return true;
   return (err.status === 422 || err.status === 400) && /persona/i.test(`${err.message} ${JSON.stringify(err.details ?? '')}`);
 }
+const activityIdOf = a => { const x = a?.activity ?? a?.data ?? a; const id = x?.activity_id ?? x?.id ?? null; return typeof id === 'string' || typeof id === 'number' ? String(id) : null; };
 function normalizeDecision(out) {
   const o = out && typeof out === 'object' ? out : {};
   const f = o.facts_learned && typeof o.facts_learned === 'object' ? o.facts_learned : {};
@@ -2854,6 +2888,7 @@ function normalizeDecision(out) {
     next_move: MOVES.includes(o.next_move) ? o.next_move : 'answer',
     reply_text: typeof o.reply_text === 'string' ? o.reply_text : '',
     disposition: DISPOSITIONS.includes(o.disposition) ? o.disposition : null,
+    customer_text_en: typeof o.customer_text_en === 'string' && o.customer_text_en.trim() ? o.customer_text_en.slice(0, 2000) : null,
   };
 }
 // Intent read by code alone (model unavailable): stops and refusals, an explicit unconditional yes or wish to buy,

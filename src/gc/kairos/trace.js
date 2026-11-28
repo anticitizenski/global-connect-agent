@@ -10,6 +10,7 @@ const CHANNELS = ['call', 'whatsapp', 'email'];
 const MODES = ['shadow', 'control'];
 const MOVES = ['discover', 'answer', 'quote', 'ask_to_buy', 'follow_up', 'end'];
 const OUTCOMES = ['buy', 'think', 'leave', 'opt_out', 'violation'];
+const MAX_LINE = 2000;
 const LABELS = ['yes', 'yes_if', 'question', 'objection', 'later', 'ack', 'no', 'stop', 'silent', 'bye'];
 
 const defaultDir = () => path.join(process.cwd(), '.runs', 'foresight');
@@ -45,6 +46,10 @@ function validateTurn(r) {
   need(CHANNELS.includes(r.channel), 'channel call|whatsapp|email');
   need(MODES.includes(r.mode), 'mode shadow|control');
   need(r.legacy_move === null || MOVES.includes(r.legacy_move), 'legacy_move');
+  // The customer's line (full, at most MAX_LINE characters), its English rendering and the lead's name: null when unknown.
+  need(r.customer_line === null || (isStr(r.customer_line) && r.customer_line.length <= MAX_LINE), `customer_line null | string ≤ ${MAX_LINE}`);
+  need(r.customer_line_en === null || (isStr(r.customer_line_en) && r.customer_line_en.length <= MAX_LINE), `customer_line_en null | string ≤ ${MAX_LINE}`);
+  need(r.lead_name === null || (isStr(r.lead_name) && r.lead_name.length <= 120), 'lead_name null | string');
   const rd = r.readiness;
   need(isObj(rd), 'readiness');
   if (isObj(rd)) {
@@ -103,4 +108,4 @@ function validateOutcome(r) {
   return e;
 }
 
-module.exports = { writeTurn, writeOutcome, validateTurn, validateOutcome, channelOf, defaultDir, CHANNELS, MODES, OUTCOMES };
+module.exports = { writeTurn, writeOutcome, validateTurn, validateOutcome, channelOf, defaultDir, safeName, CHANNELS, MODES, OUTCOMES, MAX_LINE };

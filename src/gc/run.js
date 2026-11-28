@@ -10,7 +10,9 @@
 //   ... --dev-approval                       dev runs only: record approval via /dev/customer-approval after the yes
 //   ... --listen 60                          keep pumping /events for N seconds to answer WhatsApp / e-mail replies
 //   ... --persona persona_0001              optional: without it a voice session starts bare (the server assigns a persona)
-//   ... --lessons file.json --agent-version v3
+//   ... --lessons file.json --agent-version v3   (lessons: src/gc/kairos/lessons.json format or a bare array)
+//   ... --decider off|shadow|control             Kairos (default: GC_DECIDER, else off); trace in .runs/foresight/
+//   ... --decisions-budget-usd 0.50              cap of the Decisions API (signals) for this process; 0 = rules only
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -35,7 +37,7 @@ function loadEnv(file) {
 
 function parseArgs(argv) {
   const a = { lead: null, scenario: null, all: false, evaluate: false, dry: false, devApproval: false, concurrency: 1,
-    listen: 0, maxTurns: 8, lessons: null, agentVersion: null, json: false, persona: null };
+    listen: 0, maxTurns: 8, lessons: null, agentVersion: null, json: false, persona: null, decider: null, decisionsBudgetUsd: 0.5 };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i], v = () => argv[++i];
     if (k === '--lead') a.lead = v();
@@ -51,6 +53,8 @@ function parseArgs(argv) {
     else if (k === '--agent-version') a.agentVersion = v();
     else if (k === '--json') a.json = true;
     else if (k === '--persona') a.persona = v();
+    else if (k === '--decider') a.decider = require('./kairos/runtime').checkMode(v());
+    else if (k === '--decisions-budget-usd') a.decisionsBudgetUsd = require('./kairos/runtime').checkBudget(v());
     else throw new Error(`unknown argument: ${k}`);
   }
   return a;
@@ -132,9 +136,11 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
     else llm = require('../llm').createLLM({ provider: e.LLM_PROVIDER || 'openai', model: e.LLM_MODEL || undefined, cheapModel: e.LLM_MODEL_CHEAP || undefined });
   }
   let lessons = [];
-  if (args.lessons) lessons = JSON.parse(fs.readFileSync(path.resolve(cwd, args.lessons), 'utf8'));
+  if (args.lessons) { try { lessons = require('./kairos/lessons').loadLessons(path.resolve(cwd, args.lessons)); } catch (x) { err(`--lessons: ${x.message}`); return 2; } }
+  const KR = require('./kairos/runtime');
+  const kairos = KR.createKairosRuntime({ mode: args.decider ?? KR.modeFromEnv(e), root: cwd, env: e, budgetUsd: args.decisionsBudgetUsd, err });
   const agent = createAgent({ client, llm, options: { devApproval: args.devApproval, maxTurns: args.maxTurns, lessons, agentVersion: args.agentVersion, personaId: args.persona,
-      engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json') },
+      engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json'), ...kairos.agentOptions() },
     onStep: rec => { write({ kind: 'step', ...rec }); if (!args.json) log(`[${rec.lead_id}] ${rec.step} ${JSON.stringify(rec.detail)}`); } });
 
   const outcomes = [];
@@ -165,6 +171,8 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
     for (const s of reports) log(`${s.scenario_id || s.id}\tpass=${s.pass}\tscore=${s.score}${s.linter_flags?.length ? `\tflags=${s.linter_flags.join(',')}` : ''}`);
     if (!reports.length) log(JSON.stringify(r));
   }
+  kairos.close();
+  if (kairos.mode !== 'off' || kairos.stats().handoffs) log(kairos.summary());
   log(`audit: ${audit}`);
   return 0;
 }

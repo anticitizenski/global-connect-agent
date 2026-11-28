@@ -138,6 +138,7 @@ test('failures never reach the agent', async () => {
 test('the validator catches format breaks', () => {
   assert.ok(trace.validateTurn({}).length > 5);
   const good = { v: 1, run_id: 'r', lead_id: 'l', turn: 1, at: '2026-11-29T00:00:00Z', channel: 'call', mode: 'shadow', legacy_move: null,
+    lead_name: 'Elif Kaya', customer_line: 'Fiyat ne kadar?', customer_line_en: 'How much is it?',
     readiness: { p: 0.5, prev: null, threshold: 0.7, contrib: [] }, offer: { tokens_left: 1, fired: false, quote_id: null },
     decision: { move: 'answer', chosen: 'c1', reason: 'x' },
     foresight: { engine: 'local_twin', n_futures: 1, n_messages: 2, ms: 1, candidates: [{ id: 'c1', move: 'answer', text: 't', text_en: 't', blocked: null, score: 0.1,
@@ -146,6 +147,34 @@ test('the validator catches format breaks', () => {
   assert.deepEqual(trace.validateTurn(good), []);
   assert.ok(trace.validateTurn({ ...good, channel: 'voice' }).length === 1);
   assert.ok(trace.validateTurn({ ...good, decision: { ...good.decision, chosen: 'c9' } }).length === 1);
+  assert.deepEqual(trace.validateTurn({ ...good, lead_name: null, customer_line: null, customer_line_en: null }), []);
+  const { customer_line, ...noLine } = good; // eslint-disable-line no-unused-vars
+  assert.equal(trace.validateTurn(noLine).length, 1, 'customer_line is a required key (null when unknown)');
+  assert.equal(trace.validateTurn({ ...good, customer_line: 'x'.repeat(2001) }).length, 1);
+});
+
+test('turn lines carry the customer line in full (truncated at 2,000), its English rendering and the lead name', async () => {
+  const d = mk({ trace: false });
+  const long = `Fiyat ne kadar? ${'çok uzun bir mesaj '.repeat(200)}`;
+  const r = await d.decide(ctx({ customerText: long, leadName: 'Elif Kaya', customerTextEn: 'How much is it? …' }));
+  assert.equal(r.record.customer_line, long.slice(0, 2000));
+  assert.equal(r.record.customer_line_en, 'How much is it? …');
+  assert.equal(r.record.lead_name, 'Elif Kaya');
+  assert.deepEqual(trace.validateTurn(r.record), []);
+  const r2 = await mk({ trace: false }).decide(ctx({ customerText: null }));
+  assert.equal(r2.record.customer_line, null);
+  assert.equal(r2.record.customer_line_en, null);
+  assert.equal(r2.record.lead_name, null);
+});
+
+test('lead state is kept per run: the same lead id in a new run starts fresh', async () => {
+  const d = mk({ trace: false });
+  const a = await d.decide(ctx({ runId: 'run_a', turn: 1 }));
+  assert.equal(a.record.readiness.prev, null);
+  const b = await d.decide(ctx({ runId: 'run_b', turn: 1 }));
+  assert.equal(b.record.readiness.prev, null, 'no belief carried over from run_a');
+  const a2 = await d.decide(ctx({ runId: 'run_a', turn: 2 }));
+  assert.notEqual(a2.record.readiness.prev, null);
 });
 
 test('labelText reads the customer engine\'s lines', () => {

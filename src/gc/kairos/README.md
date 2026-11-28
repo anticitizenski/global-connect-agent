@@ -55,7 +55,10 @@ before the decision: nothing from the reply, the order or later turns may leak i
 | `belief.js` | `loadWeights(path?)`; `readiness(weights, features) → {p, logit, contrib:[{feature, value, weight, delta}]}`; `createBelief(weights) → {update(features, meta) → {p, prev, contrib}, state()}` | B |
 | `twin-model.js` | `fitTwin(rows) → twin`; `loadTwin(path?)`; `step(twin, state, move, rng) → {customer_next, state}`; `hypotheses(twin, history) → [{id, label, weight}]` | C |
 | `foresight.js` | `foresee({weights, twin, features, legalMoves, priceUsd, n, depth, seed}) → {threshold, candidates:[{id, move, score, outcomes:{buy,think,leave,opt_out,violation}, personas:[…]}], chosen, n_futures, n_messages, ms}` | C |
-| `trace.js` | `writeTurn(dir, record)` → `.runs/foresight/<run_id>.jsonl`, the design session's format, `v:1` | C |
+| `trace.js` | `writeTurn(dir, record)` → `.runs/foresight/<run_id>.jsonl`, the design session's format, `v:1`; `validateTurn`, `validateOutcome` | C |
+| `runtime.js` | `createKairosRuntime({mode, root, env, budgetUsd}) → {decider, decisions, handoffs, agentOptions(), stats(), since(mark), summary(), close()}`: one decider per process for serve.js / dev-cycle.js / run.js | H |
+| `handoffs.js` | `createHandoffs({dir}) → {onStep(rec, info), note(kind, info), flushAll(), stats()}` → `.runs/foresight/handoffs-<run_id>.jsonl`; `validateHandoff` | H |
+| `points.js` | `createPointRecorder(decider) → {decider, rowsFor(r, meta)}`: decision points of real agent conversations → corpus rows (arena) | H |
 | `decider.js` | `createDecider({weights, twin, mode:'shadow'|'control', traceDir, decisions, seed}) → {decide(ctx) → Promise<{move, why, readiness, foresight}>}` | C |
 | `weights.json`, `twin.json` | versioned artefacts: `{version, fitted_at, trained_on:{rows, asks, families}, metrics:{…}}` | B, C |
 
@@ -74,9 +77,14 @@ one whose answer is expected to move readiness most (expected information gain).
 
 ## 5. Agent hook (`src/gc/agent.js`, owner H)
 
-`createAgent({…, options: {decider, deciderMode}})`. At the single move-selection point the agent builds
-`ctx = {runId, leadId, channel, turn, turnsLeft, customerText, msgId, intent, legacyMove, legalMoves, features (state and
-context parts), quote: {quote_id, total_usd} | null, lang}` and calls `await decider.decide(ctx)`.
+`createAgent({…, options: {decider, deciderMode, handoffs}})`. At the single move-selection point the agent builds
+`ctx = {runId, leadId, leadName, channel, turn, turnsLeft, customerText, customerTextEn, msgId, intent, legacyMove,
+legalMoves, features (state and context parts), quote: {quote_id, total_usd} | null, lang}` and calls
+`await decider.decide(ctx)`. `customerTextEn` is the optional `customer_text_en` of the seller model's turn schema (the
+customer's line in English, returned in the same call; null without a model text). On every customer line, also one that
+ends the conversation before a decision point (stop, no, a yes that books, the last line of a call), the agent calls
+`decider.observe({runId, leadId, channel, lang}, {msgId, customerText})`, which writes the outcome line with `hit`.
+The decider keeps its per-lead state per `runId`, so one decider can serve a whole process.
 `shadow`: the legacy move is used; step `kairos` logs `{mode, move, legacy_move, p, threshold}`.
 `control`: Kairos's move is used if it is in `legalMoves`, else the legacy move (logged as `overruled`).
 Step `decision` logs the FINAL move. Default mode comes from `GC_DECIDER` (`off` | `shadow` | `control`), default `off`.
@@ -93,6 +101,42 @@ state the rules read (`test/kairos-hook.test.js`) and to hold under 2,000 fuzz c
 - H7. A pending customer question blocks `end` and `follow_up` (unless the customer deferred).
 Stop, no, an unconditional yes to presented terms (booking) and the after-sale turn exit before the decision point.
 A decider that throws or takes over 1500 ms logs `kairos_error`; the legacy move is used.
+
+Runtime wiring (`runtime.js`): `src/gc/serve.js`, `scripts/dev-cycle.js` and `src/gc/run.js` take
+`--decider off|shadow|control` (default `GC_DECIDER`, else off) and `--decisions-budget-usd` (default 0.50 per process).
+They also take `--lessons <file>`. When the mode is not off they build ONE decider per process with trace dir
+`<checkout>/.runs/foresight`. Signals come from the Decisions API when `OPENAI_API_KEY` is set (2,500 ms timeout, metered
+into the shared ledger), else from the rules. The serve status line and the dev-cycle record (`cycles.jsonl`, key
+`kairos`) carry the mode, the Kairos decisions, the agreement with the legacy move, and the API calls / failures / USD.
+The judging server runs `--kinds hidden,demo --decider shadow`. `control` runs only on the lead's word.
+Arena: every played conversation runs with a shadow decider. Its decision points are appended as corpus rows
+(`source: "arena"`, plus `legacy_move`, `kairos_move`, `p`, `channel`) to `.runs/kairos/corpus/arena-<date>.jsonl`.
+Offline check: `node scripts/kairos-smoke.js [--keep .runs/foresight]` (RUNBOOK §9).
+
+### Trace line fields beyond the design session's format (v:1, `trace.validateTurn`)
+
+Every turn line has these keys. Each is `null` when unknown.
+- `customer_line`: the customer's last line in full, cut at 2,000 characters.
+- `customer_line_en`: its English rendering, when the seller model gave one.
+- `lead_name`: the CRM lead's name.
+
+The line also carries `mode` (`shadow` | `control`) and `legacy_move`.
+
+### Handoffs (`handoffs.js`, demo view "edge of authority")
+
+`.runs/foresight/handoffs-<run_id>.jsonl` gets one line each time the agent hands something to a person. The line is
+`{"v":1,"run_id","lead_id","lead_name","at","channel":"call|whatsapp|email|null","kind","customer_quote",
+"what_agent_did","crm_activity_id"}`. `kind` is one of these:
+- `human_request`: the step `human_requested`.
+- `invoice`: a company invoice. It has no step of its own: the agent calls `note`.
+- `eligibility_review`: the step `eligibility_requested`.
+- `refund_or_cancel`: one of the steps `cancel_confirm_asked`, `pending_order_withdrawn` or `cancel_error`.
+- `callback`: the step `callback_requested`.
+- `out_of_authority`: the step `third_party_request`.
+
+A line waits for the CRM activity the agent writes at the end of that conversation. `crm_activity_id` names the
+follow-up task when one is created, else the summary activity. It is `null` when the write failed or the process
+stopped first. The recorder is write-only, so the agent's behaviour is unchanged (`test/kairos-handoffs.test.js`).
 Exploration corpus: `node src/gc/kairos/explore.js --count 200000 --eps 0.5 --seed 1 --out <file>` (rows `source: "explore"`,
 plus `legacy_move`, `explored`, `p_move` = propensity of the chosen move, `twin_stage` = the persona engine's hidden stage,
 never a feature).

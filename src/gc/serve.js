@@ -14,6 +14,11 @@
 //   ... --kinds hidden,demo                         work only runs of these kinds (dev, hidden, demo; default all);
 //                                                   any other run is left alone: no lead read, no write, idle status
 //   ... --lessons src/gc/kairos/lessons.json   (the arena's accepted lessons; a missing file means none)
+//   ... --decider off|shadow|control                the decision core Kairos (default: GC_DECIDER, else off). shadow: asked
+//                                                   and traced (.runs/foresight/<run_id>.jsonl), the legacy move is used
+//   ... --decisions-budget-usd 0.50                 cap of the Decisions API (signals) for this process; 0 = rules only
+//
+// Handoffs to a person are written to .runs/foresight/handoffs-<run_id>.jsonl in every mode (not with --dry).
 //
 // Each loop: GET /runs/current → (new run: reload knowledge, reconcile with the server, work every lead once)
 // → drain /events into agent.handleEvent exactly once → read the run's audit log → one status line.
@@ -26,6 +31,7 @@ const { createEventPump } = require('./events');
 const { createAgent } = require('./agent');
 const K = require('./knowledge');
 const { loadEnv, readOnlyClient } = require('./run');
+const KR = require('./kairos/runtime');
 
 const ACTIVE_ORDER = new Set(['confirmed_mock', 'confirmed', 'pending_approval', 'pending', 'paid', 'completed', 'booked']);
 const RETRYABLE_OUTCOMES = new Set(['error', 'simulation_busy', 'already_running']);
@@ -79,7 +85,7 @@ function parseArgs(argv) {
   const a = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, once: false, dry: false,
     maxMinutes: 0, evaluateDev: false, devApproval: false, model: null, effort: null, base: null, keyEnv: null,
     maxTokens: null, replyTimeout: null, maxOutbound: 6, maxTurns: 8, stateDir: null, scenarioFromRun: false, grace: 60,
-    agentVersion: null, evaluateRequested: false, kinds: null, lessonsFile: null };
+    agentVersion: null, evaluateRequested: false, kinds: null, lessonsFile: null, decider: null, decisionsBudgetUsd: KR.DEFAULT_BUDGET_USD };
   const num = (k, v, min) => { const n = Number(v); if (!Number.isFinite(n) || n < min) throw new Error(`${k} needs a number >= ${min}`); return n; };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -114,6 +120,8 @@ function parseArgs(argv) {
       a.kinds = [...new Set(list)];
     }
     else if (k === '--lessons') a.lessonsFile = v();
+    else if (k === '--decider') a.decider = KR.checkMode(v());
+    else if (k === '--decisions-budget-usd') a.decisionsBudgetUsd = KR.checkBudget(v());
     else throw new Error(`unknown argument: ${k}`);
   }
   if (!/^(auto|none|persona_\w+)$/.test(a.persona)) throw new Error('--persona must be auto, none or a persona id (persona_0001…)');
@@ -461,7 +469,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}${c.state.resets ? `-r${c.state.resets}` : ''}`,
           onRunReset: ({ reason }) => { c.agentSawReset = reason; record(c, { action: 'agent_saw_run_reset', reason }); },
           personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(Array.isArray(opt.lessons) ? { lessons: opt.lessons } : {}), ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
-          ...(opt.scenarioFromRun && c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}) },
+          ...(opt.scenarioFromRun && c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}),
+          // One decider per process (shared by every run's agent) and the handoffs recorder: src/gc/kairos/runtime.js.
+          ...(opt.kairos ? opt.kairos.agentOptions() : {}) },
         onStep: rec => record(c, { lead: rec.lead_id, action: `agent.${rec.step}`, detail: rec.detail }) });
       if (!opt.dry) {
         c.pump = createEventPump({ client: c.client, load: async () => c.state.events,
@@ -750,7 +760,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const ev = c.events.last ? `${c.events.last.type} ${Math.round((now() - c.events.last.at) / 1000)}s ago` : '-';
     const audit = c.auditUnavailable ? `n/a (${c.auditUnavailable.code})` : c.auditCount ?? '?';
     const model = llm ? ` · model ${modelStats.ok} ok/${modelStats.failed} fail` : ' · model off';
-    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
+    let kairos = '';
+    try { kairos = opt.kairos ? ` · ${opt.kairos.summary()}` : ''; } catch { /* a status line never fails */ }
+    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${kairos}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
   }
 
   // ------------------------------------------------ organizer reset of the same run
@@ -945,6 +957,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         saveState(c);
       }
       halted = true;
+      try { opt.kairos?.close(); } catch { /* handoff lines still waiting are written with no CRM id; never fails a stop */ }
       say(statusLine());
     })();
     return stopPromise;
@@ -991,9 +1004,12 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
   const client = makeClient({ baseUrl: e.GC_API_BASE_URL || undefined, apiKey: e.GC_API_KEY,
     onCall: line => { const c = watcher?.context; if (c) { try { fs.appendFileSync(path.join(stateDir, `${String(c.runId).replace(/[^A-Za-z0-9._-]/g, '_')}${args.dry ? '.dry' : ''}.log.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), run_id: c.runId, action: 'api', ...line })}\n`); } catch { /* ignore */ } } } });
   const llm = args.dry ? null : makeLLM ? makeLLM(e, args) : buildLLM(e, args, err);
+  // Kairos: one decider for the whole process, trace and handoffs under <checkout>/.runs/foresight (none with --dry).
+  const deciderMode = args.decider ?? KR.modeFromEnv(e);
+  const kairos = args.dry ? null : KR.createKairosRuntime({ mode: deciderMode, root: cwd, env: e, budgetUsd: args.decisionsBudgetUsd, err });
   watcher = createWatcher({ client, llm, stateDir, log, err, engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json'),
-    options: { ...args } });
-  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · kinds ${args.kinds ? args.kinds.join(',') : 'all'} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}`);
+    options: { ...args, kairos } });
+  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · kinds ${args.kinds ? args.kinds.join(',') : 'all'} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}${kairos ? ` · decider ${kairos.mode}${kairos.mode !== 'off' ? ` (signals: ${kairos.decisions ? `Decisions API, cap $${args.decisionsBudgetUsd}` : 'rules'}; trace ${kairos.traceDir})` : ''}` : ''}`);
   if (args.once) {
     const r = await watcher.runOnce();
     if (!args.dry) await watcher.stop({ graceMs: 0 });
