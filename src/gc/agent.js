@@ -71,8 +71,19 @@ function noNeedChannels(text) {
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
 const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
+// An e-mail wraps its one line of content: "Merhaba,\n\nSağ olun, şimdilik başka sorum yok.\n\nAslı". The salutation
+// and the signature are not content (live, 29.11: with them the closing line was not recognised and every "thanks" got
+// an answer, 7 e-mails to one customer). Salutation: a greeting word, optionally a name, up to the first comma / line
+// break. Signature: after an empty line, a last line of one to three capitalised words with no sentence punctuation.
+const SALUTATION_RE = /^\s*(?:merhaba(?:lar)?|selam(?:lar)?|iyi\s+günler|hello|hi|hey|dear)(?:[ \t]+\p{Lu}[\p{L}'’.-]*){0,3}[ \t]*(?:[,!:]+[ \t]*|[ \t]*(?=\n))\n*/iu;
+const SIGNATURE_RE = /\n[ \t]*\n\s*(?:(?:[Ss]aygılarımla|[Ss]elamlar|[Ss]evgiler|[Tt]eşekkürler|[Bb]est(?: [Rr]egards)?|[Kk]ind [Rr]egards|[Rr]egards|[Tt]hanks|[Cc]heers)[,.]?\s*\n\s*)?\p{Lu}[\p{L}'’-]*(?:[ \t]+\p{Lu}[\p{L}'’.-]*){0,2}\s*$/u;
+const unwrapMail = text => {
+  const raw = String(text || '');
+  const body = raw.replace(SALUTATION_RE, '').replace(SIGNATURE_RE, '').trim();
+  return body || raw;
+};
 const isClosingLine = text => {
-  const t = foldStop(text).replace(EMOJI_RE, ' ').trim();
+  const t = foldStop(unwrapMail(text)).replace(EMOJI_RE, ' ').replace(/\s+/g, ' ').trim();
   if (!t) return EMOJI_RE.test(String(text || '')); // emoji only
   return CLOSING_RE.test(t);
 };
@@ -3114,7 +3125,7 @@ function withTimeout(promise, ms) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
+module.exports = { isClosingLine, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
