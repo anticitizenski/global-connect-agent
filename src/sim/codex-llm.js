@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { strictSchema } = require('../llm');
 
 // Optional CLI features that add tools; switched off for these calls. Unknown names are ignored by the CLI's
 // config layer, so the list can be longer than what one CLI version knows.
@@ -82,7 +83,9 @@ function createCodexLLM(opts = {}) {
       // assertNoSecrets() below, and its own environment carries none of our keys.
       const args = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'read-only',
         ...HARDEN_FLAGS, '-m', req.model || (req.cheap ? cheapModel : model), '-c', `model_reasoning_effort=${effort}`];
-      if (req.schema) { fs.writeFileSync(schemaFile, JSON.stringify(req.schema)); args.push('--output-schema', schemaFile); }
+      // --output-schema is strict structured output: every property must be listed in `required` (optional = nullable),
+      // or the API answers 400 and the call fails. strictSchema() makes any schema conform; a conforming one is unchanged.
+      if (req.schema) { fs.writeFileSync(schemaFile, JSON.stringify(strictSchema(req.schema))); args.push('--output-schema', schemaFile); }
       args.push('-o', outFile, '-');
       const child = spawn(bin, args, { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'], env: childEnv() });
       let stderr = '';

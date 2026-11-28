@@ -82,16 +82,18 @@ test('since(): one dev cycle\'s numbers out of a process-long decider', async ()
   assert.equal(s.decisions, 2); assert.equal(s.agree, 2); assert.equal(s.agreement, 100); assert.equal(s.mode, 'shadow'); assert.equal(s.api, null);
 });
 
-test('TURN_SCHEMA: customer_text_en is optional for local checks, nullable-required in strict mode, kept by normalizeDecision', () => {
+test('TURN_SCHEMA: customer_text_en is a required nullable field (strict structured output), kept by normalizeDecision', () => {
   assert.ok(TURN_SCHEMA.properties.customer_text_en);
-  assert.ok(!TURN_SCHEMA.required.includes('customer_text_en'));
+  // Strict mode rejects a schema with a property outside `required` (live, 29.11: every model call failed with HTTP 400).
+  assert.ok(TURN_SCHEMA.required.includes('customer_text_en'));
+  assert.deepEqual(TURN_SCHEMA.properties.customer_text_en.type, ['string', 'null']);
   const base = { customer_intent: 'question', customer_language: 'tr', facts_learned: { budget_usd: null, goal: null, objection: null, wants_quantity: null, residence: null, wants_matchmaking: null, wants_email: null },
     next_move: 'answer', reply_text: 'x', disposition: null };
-  assert.doesNotThrow(() => validate(base, TURN_SCHEMA), 'an older model answer without the field still validates');
+  assert.doesNotThrow(() => validate({ ...base, customer_text_en: null }, TURN_SCHEMA));
   assert.doesNotThrow(() => validate({ ...base, customer_text_en: 'How much?' }, TURN_SCHEMA));
-  assert.ok(strictSchema(TURN_SCHEMA).required.includes('customer_text_en'));
+  assert.deepEqual(strictSchema(TURN_SCHEMA).required, TURN_SCHEMA.required, 'already strict: the adapter leaves it as it is');
   assert.equal(normalizeDecision({ ...base, customer_text_en: 'How much?' }).customer_text_en, 'How much?');
-  assert.equal(normalizeDecision(base).customer_text_en, null);
+  assert.equal(normalizeDecision(base).customer_text_en, null, 'an answer without the field (a stand-in model) is read as null');
 });
 
 test('the model is asked for customer_text_en only while Kairos is on (hook off: the schema it always had)', async () => {

@@ -1,4 +1,5 @@
 'use strict';
+const { strictSchema } = require('../llm'); // strict mode: every property listed in `required`, or HTTP 400
 // Model client for any OpenAI-compatible /chat/completions endpoint: the local llama-server
 // (Qwen on this Mac), OpenRouter, Groq, DeepSeek, Together and so on. Same interface as src/llm.js:
 //   complete({ system, messages, schema, schemaName, cheap, model }) → Promise<object>
@@ -40,7 +41,7 @@ function createChatLLM(opts = {}) {
       [dialect.tokens]: opts.maxTokens || 900,
       ...(reasoningEffort ? (isOpenRouter ? { reasoning: { effort: reasoningEffort } } : { reasoning_effort: reasoningEffort }) : {}),
       ...(isOpenRouter ? { usage: { include: true } } : {}),
-      ...(req.schema ? { response_format: { type: 'json_schema', json_schema: { name: req.schemaName || 'out', strict: true, schema: req.schema } } } : {}),
+      ...(req.schema ? { response_format: { type: 'json_schema', json_schema: { name: req.schemaName || 'out', strict: true, schema: strictSchema(req.schema) } } } : {}),
     };
     const res = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST', signal: AbortSignal.timeout(timeoutMs),
