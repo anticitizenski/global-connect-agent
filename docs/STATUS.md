@@ -103,6 +103,8 @@
 
 ## Карта документов
 
+- [lecture-insights.md](lecture-insights.md) — выжимка локальных лекций: Top 10 проверяемых предложений для `src/gc/` и 18 концепций; передано Селиму через TEAM.md, внедрение не выполнялось.
+
 - [EXPLAINED-RU.md](EXPLAINED-RU.md) — всё простым языком: задание, 16 сценариев, лимиты, почему падали запросы.
 - [api/REAL-CONTRACT.md](api/REAL-CONTRACT.md) — настоящий API; [api/customer-engine.md](api/customer-engine.md) — как устроен клиент песочницы.
 - [COMPLIANCE.md](COMPLIANCE.md) — за что штрафуют и как закрыто.
