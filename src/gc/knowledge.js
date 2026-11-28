@@ -464,7 +464,7 @@ const TOPICS = [
   { id: 'venue', re: /mekân|mekan|venue|hangi\s+otel|which\s+hotel|nerede\s+yapıl|where\s+(?:exactly\s+)?(?:is|will)\s+(?:the\s+)?(?:event|venue|it)\b|(?<!\p{L})adres|address/iu,
     when: (s, c) => !!c?.knowledge, en: c => F().venueAnswer(c.knowledge, 'en'), tr: c => F().venueAnswer(c.knowledge, 'tr') },
   { id: 'invoice', re: /(?<!\p{L})(?:fatura\p{L}*|invoice\p{L}*|KDV\p{L}*|VAT)(?!\p{L})/iu, en: () => F().text('en').invoice, tr: () => F().text('tr').invoice },
-  { id: 'refund', re: /[iİ]ade|refund|cancel|[iİ]ptal|geri\s+al\p{L}*|money\s+back|para\p{L}*\s+geri|my\s+money/iu,
+  { id: 'refund', re: /[iİ]ade|refund|cancel(?!\p{L}*\s+(?:freed|opened)\s)|[iİ]ptal(?!\p{L}*\s+(?:yer|koltuk|kontenjan)\p{L}*\s+(?:aç|çık|boşal))|geri\s+al\p{L}*|money\s+back|para\p{L}*\s+geri|my\s+money/iu,
     en: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'en', c.now ?? Date.now())) || 'Refunds follow the event refund policy, which depends on how long before the event you cancel; I will send it to you in writing.',
     tr: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'tr', c.now ?? Date.now())) || 'İade, etkinliğe ne kadar süre kala iptal ettiğinize bağlı olan iade politikasına göre yapılır; size yazılı olarak ileteceğim.' },
   { id: 'travel', re: /uçuş|uçak|otel|konaklama|vize|seyahat|ulaşım|yol\s|flight|hotel|accommodation|lodging|visa|travel|trip|airfare/iu,

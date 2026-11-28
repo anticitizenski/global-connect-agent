@@ -42,7 +42,8 @@ const C = {
 };
 // Independent labelling of free text (the oracle must not reuse the agent's own classifier).
 const L_STOP = /aramay[ıi]n|yazmay[ıi]n|mesaj atmay[ıi]n|göndermeyin|geçmeyin|ulaşmay[ıi]n|listeden çıkar|don.?t (?:call|text|e-?mail|message|contact)|do not (?:call|text|e-?mail|message|contact)|stop (?:call|messag|contact|text)|unsubscribe|remove me/i;
-const L_NO = /ilgilenmiyorum|ilgimi çekmiyor|vazgeçiyorum|not interested|no longer interested|almak istemiyorum/i;
+// "İkinci bir bilet almak istemiyorum" declines a duplicate ticket, not the purchase.
+const L_NO = /ilgilenmiyorum|ilgimi çekmiyor|vazgeçiyorum|not interested|no longer interested|(?<!(?:[iİ]kinci|başka|ek|yeni|fazladan)\s+(?:bir\s+)?(?:bilet\p{L}*|pass)\s+)almak istemiyorum/iu;
 const L_REQ = /(whatsapp|e-?posta|e-?mail)/i;
 function labelOf(text) {
   if (text == null) return { label: 'silence' };
