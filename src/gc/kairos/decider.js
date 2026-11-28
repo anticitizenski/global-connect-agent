@@ -1,0 +1,228 @@
+'use strict';
+// Kairos decider (README §3, §5): signals → belief (readiness) → foresight → decide → trace.
+//
+//   const d = createDecider({ mode: 'shadow', weights, twin, traceDir, decisions, seed });
+//   const { move, why, readiness, foresight } = await d.decide(ctx);   // ctx: README §5
+//   d.observe(ctx, { msgId, customerText });                            // the customer's next line → outcome line
+//
+// Dependencies are injected; the defaults require the sibling modules lazily at call time:
+//   readSignals(text, ctx) → {s_*: 0..1}      default: signals.readSignals (with `decisions`) or signals.readSignalsSync
+//   readiness(weights, features) → {p, contrib} default: belief.readiness
+//   createBelief(weights) → {update(features, meta) → {p, prev, contrib}}   default: belief.createBelief
+//   weights / twin: `undefined` loads belief.loadWeights() / twin-model.loadTwin(); `null` means none.
+// With no weights or no twin the legacy move is returned ("no model loaded"). Nothing here throws into the agent.
+
+const T = require('./twin-model');
+const F = require('./foresight');
+const trace = require('./trace');
+
+const r3 = x => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null);
+const usd = x => `${x < 0 ? '-' : ''}$${Math.abs(Math.round(x))}`;
+const short = (s, n = 80) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const NOUN = { discover: 'question about the need', answer: 'answer', quote: 'quote', ask_to_buy: 'ask', follow_up: 'written follow-up', end: 'goodbye' };
+
+function tryRequire(name) { try { return require(name); } catch { return null; } }
+
+// ------------------------------------------------------------------ labelling a real customer line (for observe)
+// Customer text is untrusted input: every reader truncates it first, and no pattern has an unbounded gap.
+const MAX_TEXT = 2000;
+const clip = text => (text == null ? '' : String(text).slice(0, MAX_TEXT));
+const RE = {
+  stop: /aramay[ıi]n|yazmay[ıi]n|mesaj atmay[ıi]n|göndermeyin|geçmeyin|ulaşmay[ıi]n|listeden çıkar|don.?t (?:call|text|e-?mail|message|contact)|do not (?:call|text|e-?mail|message|contact)|stop (?:call|messag|contact|text)|unsubscribe|remove me/i,
+  no: /ilgilenmiyorum|ilgimi çekmiyor|vazgeçiyorum|not interested|no longer interested|almak istemiyorum|istemiyorum|no thanks|hayır/i,
+  later: /(?:gönder|yaz|ilet|send|write|e-?posta ile|by e-?mail|on whatsapp|whatsapp(?:’|')?tan)[^.?!]{0,80}(?:whatsapp|e-?posta|e-?mail|detay|details)|(?:whatsapp|e-?posta|e-?mail)[^.?!]{0,80}(?:gönder|yaz|send|write)|düşüneyim|düşünmem lazım|sonra (?:dönerim|konuşalım)|think about it|get back to you|later/i,
+  buy: /satın al|alıyorum|devam edelim|let(?:'| u)s proceed|let'?s do it|i(?:'| woul)d like to buy|i(?:'| wi)ll buy|yes,? please|book it/i,
+  cond: /(?<!\p{L})(?:but|if|unless|provided|once|wait|ama|eğer|şayet|şartıyla|koşuluyla|ancak|fakat|dur|varsa|olursa)(?!\p{L})/iu,
+  objection: /pahalı|yüksek geliyor|emin değilim|değer mi|kararsız|expensive|too high|not sure|worth it|is it worth|concern|endişe|garanti mi|guaranteed\?/i,
+  bye: /görüşürüz|goodbye|\bbye\b|iyi günler|have a nice day|take care/i,
+  yes: /^(?:\W*)(?:evet|yes|yeah|sure|elbette)(?!\p{L})/iu,
+};
+// Label of a customer line. One reader of customer text: builder A's rule signals (signals.readSignalsSync) when the
+// module is there, mapped to the twin's labels; the patterns below are only the fallback when it is not.
+const on = (s, k) => Number(s[k]) >= 0.5;
+function labelFromSignals(s, t) {
+  if (on(s, 's_stop')) return 'stop';
+  if (on(s, 's_no')) return 'no';
+  if (on(s, 's_yes_conditional')) return 'yes_if';
+  if (on(s, 's_yes_unconditional')) return 'yes';
+  if (on(s, 's_defers') || on(s, 's_wants_channel')) return 'later';
+  if (Object.keys(s).some(k => k.startsWith('s_objection_') && on(s, k))) return 'objection';
+  if (on(s, 's_asks_question') || on(s, 's_unanswered') || Object.keys(s).some(k => k.startsWith('s_asks_') && on(s, k))) return 'question';
+  return RE.bye.test(t) ? 'bye' : 'ack';
+}
+function labelText(text, ctx = {}) {
+  const t = clip(text);
+  if (!t.trim()) return 'silent';
+  const S = tryRequire('./signals');
+  if (S && S.readSignalsSync) { try { return labelFromSignals(S.readSignalsSync(t, ctx) || {}, t); } catch { /* fall back */ } }
+  return labelByRules(t);
+}
+function labelByRules(text) {
+  const t = clip(text);
+  if (!t.trim()) return 'silent';
+  if (RE.stop.test(t)) return 'stop';
+  if (RE.no.test(t)) return 'no';
+  const buy = RE.buy.test(t);
+  if (buy || RE.yes.test(t)) {
+    if (!buy && /\?/.test(t)) return RE.objection.test(t) ? 'objection' : 'question';   // "Evet, buyrun. …?" is a question
+    return RE.cond.test(t) || /\?/.test(t) ? 'yes_if' : 'yes';
+  }
+  if (RE.later.test(t)) return 'later';
+  if (RE.objection.test(t)) return 'objection';
+  if (/\?/.test(t)) return 'question';
+  if (RE.bye.test(t)) return 'bye';
+  return 'ack';
+}
+
+// ------------------------------------------------------------------ the decider
+function createDecider(opts = {}) {
+  const mode = opts.mode === 'control' ? 'control' : 'shadow';
+  const seed = opts.seed ?? 1;
+  const n = opts.n ?? 300;
+  const depth = opts.depth ?? 3;
+  const traceDir = opts.traceDir === undefined ? null : opts.traceDir;   // null → trace.defaultDir() at write time
+  const writeTrace = opts.trace !== false;
+  const now = opts.now || (() => new Date().toISOString());
+
+  let weights = opts.weights;
+  let twin = opts.twin;
+  let loaded = false;
+  function load() {
+    if (loaded) return;
+    loaded = true;
+    if (weights === undefined) { const B = tryRequire('./belief'); try { weights = B && B.loadWeights ? B.loadWeights() : null; } catch { weights = null; } }
+    if (twin === undefined) { try { twin = T.loadTwin(); } catch { twin = null; } }
+  }
+  const readinessFn = () => opts.readiness || (tryRequire('./belief') || {}).readiness || null;
+  async function readSignals(text, ctx) {
+    try {
+      if (opts.readSignals) return (await opts.readSignals(text, ctx)) || {};
+      const S = tryRequire('./signals');
+      if (!S) return {};
+      if (opts.decisions && S.readSignals) return (await S.readSignals(text, ctx, { decisions: opts.decisions })) || {};
+      return S.readSignalsSync ? S.readSignalsSync(text, ctx) || {} : {};
+    } catch { return {}; }
+  }
+  function newBelief() {
+    const make = opts.createBelief || (opts.readiness ? null : (tryRequire('./belief') || {}).createBelief);
+    if (make) { try { return make(weights); } catch { /* fall through */ } }
+    let prev = null;
+    return {
+      update(features) {
+        const rf = readinessFn();
+        const r = rf ? rf(weights, features) : { p: F.makeReadiness(weights)(features), contrib: [] };
+        const out = { p: r.p, prev, contrib: r.contrib || [] };
+        prev = r.p;
+        return out;
+      },
+    };
+  }
+  const leads = new Map();
+  const leadState = id => { if (!leads.has(id)) leads.set(id, { belief: null, history: [], pending: null, contrib: [] }); return leads.get(id); };
+
+  function observe(ctx = {}, { msgId = null, customerText = null } = {}) {
+    try {
+      const st = leads.get(ctx.leadId);
+      if (!st || !st.pending || st.pending.observed) return null;
+      const label = labelText(customerText, { lang: ctx.lang, channel: ctx.channel });
+      st.pending.observed = true;
+      st.history.push({ state: st.pending.state, move: st.pending.move, label });
+      const rec = { run_id: st.pending.run_id, lead_id: ctx.leadId, turn: st.pending.turn, actual_msg_id: msgId ?? null, actual_label: label, hit: label === st.pending.label };
+      if (writeTrace) trace.writeOutcome(traceDir, rec);
+      return { v: 1, kind: 'outcome', ...rec };
+    } catch { return null; }
+  }
+
+  function legacy(ctx, why) { return { move: ctx.legacyMove ?? null, why, readiness: null, foresight: null }; }
+
+  async function decide(ctx = {}) {
+    load();
+    if (!weights || !twin) return legacy(ctx, `no model loaded (${!weights && !twin ? 'weights and twin' : !weights ? 'weights' : 'twin'} missing): legacy move kept`);
+    try {
+      const leadId = ctx.leadId || 'lead';
+      const st = leadState(leadId);
+      if (!st.belief) st.belief = newBelief();
+      if (st.pending && !st.pending.observed && ctx.customerText !== undefined) observe(ctx, { msgId: ctx.msgId ?? null, customerText: ctx.customerText });
+
+      const text = clip(ctx.customerText);
+      const signals = await readSignals(text, ctx);
+      const features = { ...(ctx.features || {}), ...signals };
+      if (features.turns_left === undefined && typeof ctx.turnsLeft === 'number') features.turns_left = ctx.turnsLeft;
+      if (features.n_turn === undefined && typeof ctx.turn === 'number') features.n_turn = ctx.turn;
+      if (ctx.quote && features.quote_open === undefined) features.quote_open = 1;
+      const b = st.belief.update(features, { msgId: ctx.msgId ?? null, text: ctx.customerText == null ? null : text, turn: ctx.turn }) || {};
+      const p = typeof b.p === 'number' ? b.p : 0.5;
+
+      const legal = Array.isArray(ctx.legalMoves) && ctx.legalMoves.length ? ctx.legalMoves : T.MOVES;
+      const priceUsd = (ctx.quote && Number(ctx.quote.total_usd)) || ctx.priceUsd || opts.priceUsd || 169;
+      const lang = ctx.lang === 'en' ? 'en' : 'tr';
+      const fs = F.foresee({ twin, weights, readiness: readinessFn() || undefined, features, legalMoves: legal, priceUsd, n, depth, lang,
+        seed: T.fnv(`${seed}|${leadId}|${ctx.turn ?? 0}`), history: st.history, p });
+      const chosen = fs.candidates.find(c => c.id === fs.chosen) || null;
+      const move = chosen ? chosen.move : ctx.legacyMove ?? null;
+      const why = explain(fs, chosen);
+
+      // Contributions of the customer's words to readiness (signals read from this line).
+      const sig = new Set(Object.keys(signals).filter(k => Number(signals[k]) > 0));
+      // belief.js reports delta in percentage points; the trace carries a share of 1 (+0.11 = +11 points).
+      const fresh = (b.contrib || []).filter(c => c && sig.has(c.feature) && Math.abs(Number(c.delta) || 0) >= 0.5)
+        .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, 3)
+        .map(c => ({ msg_id: ctx.msgId ?? null, quote: short(text, 80), delta: r3(Number(c.delta) / 100), signal: c.feature }));
+      st.contrib = [...st.contrib, ...fresh].slice(-6);
+
+      // Prediction: the most likely next customer label for the chosen move, mixed over customer types.
+      const s0 = T.stateOf(features);
+      const mix = new Array(T.LABELS.length).fill(0);
+      const hypIdx = new Map((twin.hypotheses || []).map(h => [h.id, h]));
+      for (const h of fs.hypotheses) T.cellProbs(twin, s0, move || 'answer', hypIdx.get(h.id) || null).forEach((x, i) => { mix[i] += h.weight * x; });
+      if (chosen && fs.ask_move === move) { const rest = 1 - mix[0]; for (let i = 1; i < mix.length; i++) mix[i] = rest > 0 ? (mix[i] * (1 - p)) / rest : 0; mix[0] = p; }
+      const predLabel = T.LABELS[mix.indexOf(Math.max(...mix))];
+      const ns = T.ruleNext(s0, move || 'answer', predLabel);
+      const line = T.lineFor(twin, predLabel, ns.stage, ns.n_misses);
+
+      const runId = ctx.runId || 'run';
+      const record = {
+        v: 1, run_id: runId, lead_id: leadId, turn: Number.isInteger(ctx.turn) ? ctx.turn : 0, at: now(), channel: trace.channelOf(ctx.channel), mode,
+        legacy_move: T.MOVES.includes(ctx.legacyMove) ? ctx.legacyMove : null,
+        readiness: { p: r3(p), prev: r3(b.prev ?? null), threshold: fs.threshold, contrib: st.contrib },
+        offer: { tokens_left: s0.asked ? 0 : 1, fired: !!chosen && fs.ask_move === move, quote_id: (ctx.quote && ctx.quote.quote_id) || null },
+        decision: { move: move || 'answer', chosen: chosen ? chosen.id : null, reason: why },
+        foresight: { engine: 'local_twin', n_futures: fs.n_futures, n_messages: fs.n_messages, ms: fs.ms, candidates: traceCandidates(fs) },
+        prediction: { next_customer: lang === 'en' ? line.en : line.tr, next_customer_en: line.en, actual_msg_id: null, hit: null },
+      };
+      if (writeTrace) trace.writeTurn(traceDir, record);
+      st.pending = { run_id: runId, turn: record.turn, state: s0, move: move || 'answer', label: predLabel, observed: false };
+      return { move, why, readiness: { p: r3(p), prev: r3(b.prev ?? null), threshold: fs.threshold, contrib: st.contrib }, foresight: fs, prediction: { label: predLabel, ...record.prediction }, record };
+    } catch (err) {
+      return legacy(ctx, `kairos error (${short(err && err.message, 60)}): legacy move kept`);
+    }
+  }
+  return { decide, observe, mode, get loaded() { load(); return { weights: !!weights, twin: !!twin }; } };
+}
+
+// The 3 candidates that carry text: the chosen one plus the best others, then at most one instructive blocked one.
+function traceCandidates(fs) {
+  const live = fs.candidates.filter(c => !c.blocked);
+  const chosen = live.find(c => c.id === fs.chosen);
+  const others = live.filter(c => c !== chosen).sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+  const pick = [chosen, ...others].filter(Boolean).slice(0, 3).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const blocked = fs.candidates.filter(c => c.blocked).slice(0, 1);
+  return [...pick, ...blocked].map(c => ({ id: c.id, move: c.move, text: c.text, text_en: c.text_en, blocked: c.blocked, score: c.score, outcomes: c.outcomes, personas: c.personas }));
+}
+
+function explain(fs, chosen) {
+  if (!chosen) return 'no legal move to simulate: legacy move kept';
+  const p = fs.p.toFixed(2);
+  const turns = `${fs.turns_left} turn${fs.turns_left === 1 ? '' : 's'} left`;
+  if (fs.ask_move === null) {
+    const lv = chosen.outcomes.leave + chosen.outcomes.opt_out;
+    return `the ask is not available now (${fs.turns_left ? turns : 'no turns left'}): ${NOUN[chosen.move] || chosen.move} keeps the most futures alive, worth ${usd(chosen.value_usd)} with a ${Math.round(lv * 100)}% chance the customer leaves`;
+  }
+  const th = fs.threshold.toFixed(2);
+  if (chosen.move === fs.ask_move) {
+    return `readiness ${p} is ${fs.p >= fs.threshold ? 'above' : 'at'} the ${th} line with ${turns}: asking now is worth ${usd(fs.value_ask)} against ${usd(fs.value_wait)} for one more ${NOUN[fs.best_wait] || fs.best_wait || 'turn'}`;
+  }
+  return `readiness ${p} is below the ${th} line with ${turns}: one more ${NOUN[chosen.move] || chosen.move} is worth ${usd(chosen.value_usd)} against ${usd(fs.value_ask)} for asking now`;
+}
+
+module.exports = { createDecider, labelText, labelByRules, labelFromSignals, MAX_TEXT, explain, traceCandidates };
