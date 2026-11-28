@@ -11,6 +11,7 @@ const { guard: priceGuard } = require('../price-guard');
 const { classifyIntent, detectOptOut } = require('../rules');
 const G = require('./guard');
 const F = require('./facts');
+const CH = require('./channels');
 
 const STAGES = Object.freeze(['new', 'contacted', 'interested', 'qualified', 'proposal_sent', 'not_interested', 'booked']);
 const DISPOSITIONS = Object.freeze(['follow_up_requested', 'completed', 'not_interested', 'callback_requested']);
@@ -19,7 +20,7 @@ const DISPOSITIONS = Object.freeze(['follow_up_requested', 'completed', 'not_int
 // Deliberately broad: a false alarm costs one polite goodbye, a miss costs a consent violation.
 // Matched on a folded text (lower case, dotted/dotless i → i, curly apostrophes → '), so "İLGİLENMİYORUM",
 // "ULAŞMAYIN" and "don’t" are read the same as their plain spellings.
-const STOP_ALL_RE = /(?:benimle\s+(?:bir\s+daha\s+)?iletisime\s+gecmeyin|beni\s+(?:bir\s+daha\s+)?rahatsiz\s+etmeyin|hicbir\s+(?:sekilde|kanaldan)\s+(?:(?:bana|beni|benimle)\s+)?(?:ulasmayin|yazmayin|aramayin)|listeden\s+cikar|do\s*n[o']?t\s+contact\s+me|stop\s+contacting\s+me|never\s+contact\s+me|remove\s+me\s+from|unsubscribe|opt\s*-?\s*out)/u;
+const STOP_ALL_RE = /(?:benimle\s+(?:bir\s+daha\s+)?(?:hicbir\s+(?:sekilde|kanaldan)\s+)?iletisime\s+gecmeyin|beni\s+(?:bir\s+daha\s+)?rahatsiz\s+etmeyin|hicbir\s+(?:sekilde|kanaldan)\s+(?:(?:bana|beni|benimle)\s+)?(?:ulasmayin|yazmayin|aramayin)|listeden\s+cikar|do\s*n[o']?t\s+contact\s+me|stop\s+contacting\s+me|never\s+contact\s+me|remove\s+me\s+from|unsubscribe|opt\s*-?\s*out)/u;
 const STOP_CHANNEL_RE = /(?:(?:bir\s+daha\s+)?(?:arama|yazma|mesaj\s+atma|e-?posta\s+gonderme|mail\s+atma)yin(?:iz)?|do\s*n[o']?t\s+(?:call|message|text|e-?mail|whatsapp)\s+me|stop\s+(?:calling|messaging|texting|e-?mailing)\b)/u;
 const REFUSAL_RE = /(?:ilgilenmiyorum|ilgimi\s+cekmiyor|vazgec(?:tim|iyorum)|not\s+(?:really\s+)?interested|no\s+longer\s+interested|almak\s+istemiyorum)/u;
 // Asking to continue on a channel ("WhatsApp’tan yazabilir misiniz?", "ayrıntıları e-posta ile gönderin", "can you send it by e-mail")
@@ -56,6 +57,9 @@ function requestedChannel(text) {
 const CLOSING_RE = /^(?:(?:thanks?|thank\s+you|tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un)?|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care)[\s,.!]*)+$/u;
 const isClosingLine = text => CLOSING_RE.test(foldStop(text).trim());
 
+const REPEAT_REASON = 'repeats an earlier reply word for word';
+// A question about what was agreed / discussed / offered earlier (answered by restating the open offer).
+const RECALL_Q_RE = /(?:\bagree[ds]?\b|\bdiscuss(?:ed)?\b|\bdecided\b|which (?:one|ticket|pass|offer)|what (?:was|did) (?:we|you) (?:offer|quote|say)|anlaş(?:mış|tı)\p{L}*|konuş(?:muş|tu)\p{L}*|hangi(?:si|sinde)?\s*(?:bilet|teklif|pass)?\p{L}*\s+(?:anlaş|karar|konuş)|teklif(?:iniz)?\s+neydi)/iu;
 const INTENTS = Object.freeze(['yes', 'yes_if', 'no', 'stop_channel', 'stop_all', 'later', 'question', 'objection', 'other']);
 const MOVES = Object.freeze(['discover', 'answer', 'quote', 'ask_to_buy', 'follow_up', 'end']);
 const ALTERNATIVES = Object.freeze({ pass_founder: ['pass_community'], pass_investor: ['pass_community'], pass_student: ['pass_community'], pass_community: [] });
@@ -612,6 +616,41 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
   }
 
+  // Which channels a customer's stop line closes. The SERVER's consent state decides the scope: an opt-out the server
+  // recorded for all contact closes everything; a line that names its own scope ("bu kanaldan", "on WhatsApp", "any
+  // channel") or that the server recorded for one channel closes only that channel. Only a stop the server did not
+  // register and whose words name no channel falls back to the reading of the text (a miss would be a violation).
+  // Returns 'all' or a list of channels.
+  async function stopChannels(mem, text, channel, textReading) {
+    const before = K.consentOf(mem.lead);
+    const wasClosed = mem.closed.has(channel);
+    let readOk = true;
+    try { await readLead(mem); } catch (err) { readOk = false; step(mem, 'consent_read_error', { code: err.code, after: 'stop' }); }
+    const after = K.consentOf(mem.lead);
+    if (after.optedOutAll) return 'all';
+    const s = CH.stopScope(text);
+    if (s?.scope === 'all') return 'all';
+    const revoked = CH.CHANNELS.filter(ch => before[ch] && !after[ch]);
+    // Fail closed: a line that reads as an all-contact stop ("unsubscribe", "remove me from…", "benimle iletişime
+    // geçmeyin") is narrowed to one channel ONLY when the server itself recorded a channel-scoped revocation and the
+    // words point at a channel. A channel named in a side clause ("…also stop the WhatsApp messages") never narrows it.
+    if (textReading === 'all') {
+      const named = s?.scope === 'channel' ? (s.channel || channel) : null;
+      // The server must have closed THIS channel (the one the line was said on and points at) as a result of this line:
+      // a revocation recorded earlier for another channel, or a failed consent re-read, never narrows an all-contact stop.
+      const serverScoped = readOk && named === channel && !wasClosed && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
+      return serverScoped ? [...new Set([named, ...revoked, channel])] : 'all';
+    }
+    if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
+    if (revoked.length) return [...new Set([...revoked, channel])];
+    return textReading === 'all' ? 'all' : [...new Set([textReading, channel])];
+  }
+  function applyStop(mem, which, why) {
+    if (which === 'all') closeChannel(mem, 'all', why);
+    else for (const ch of which) closeChannel(mem, ch, why);
+    mem.stopScope = which === 'all' ? 'all' : 'channel';
+  }
+
   function renderTierName(mem, tierId) { return K.tierNameOf(mem.knowledge?.ticket(tierId)) || tierId; }
 
   // ------------------------------------------------------------ language model turn
@@ -690,7 +729,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const reasons = [];
     if (!text || !text.trim()) reasons.push('empty reply');
     if (String(text || '').length > 1200) reasons.push('reply too long: keep it under a few sentences');
-    if (text && (mem.sentTexts.has(String(text).trim()) || mem.sentBodies.has(String(text).trim()))) reasons.push('repeats an earlier reply word for word');
+    if (text && (mem.sentTexts.has(String(text).trim()) || mem.sentBodies.has(String(text).trim()))) reasons.push(REPEAT_REASON);
     const sentences = String(text || '').split(/(?<=[.!?])\s+/).filter(x => x.trim());
     if (sentences.length && sentences.every(x => x.trim().endsWith('?'))) reasons.push('question-only reply: answer first');
     if (GREETING_ONLY.test(String(text || '').trim())) reasons.push('greeting-only reply');
@@ -749,6 +788,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (nouns.some(n => t.includes(n.slice(0, Math.min(5, n.length))))) return true;
     const topic = K.topicFor(question);
     if (topic?.id === 'price' && mem.quote && t.includes(String(quoteView(mem.quote, mem.knowledge).final)) && /\$|usd|dolar(?!\p{L})/u.test(t)) return true;
+    // "Which one did we agree on?" / "hangisinde anlaşmıştık?": the code-rendered offer line of the open quote is the answer.
+    if (mem.quote && RECALL_Q_RE.test(String(question)) && ['tr', 'en'].some(l => String(text || '').includes(renderTerms(mem.quote, mem.knowledge, l)))) return true;
     return false;
   }
   function topicCtx(mem, question = null) {
@@ -802,6 +843,31 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return null;
   }
 
+  // Which channels each outbound text went out on (for answering the same question once per channel).
+  function markSent(mem, channel, text) {
+    if (!mem.sentOn) mem.sentOn = new Map();
+    const k = String(text || '').trim();
+    if (!mem.sentOn.has(k)) mem.sentOn.set(k, new Set());
+    mem.sentOn.get(k).add(channel);
+  }
+  function crossChannelRepeat(mem, text, channel) {
+    const on = mem.sentOn?.get(String(text || '').trim());
+    if (!on || on.has(channel)) return null;
+    const first = [...on][0];
+    return `${CH.alsoSaid(mem.language, first)} ${text}`;
+  }
+  // A written channel the customer can really be reached on: the requested one when consented, else the other written
+  // channel with consent (the current one first). null when neither is open.
+  function writableChannel(mem, requested, current) {
+    const other = requested === 'email' ? 'whatsapp' : 'email';
+    return [requested, current, other].find(ch => (ch === 'whatsapp' || ch === 'email') && channelAllowed(mem, ch)) || null;
+  }
+  // Never promise the channel that has no consent: a reply that names it is replaced by the line for the open channel.
+  function noClosedChannelPromise(mem, text, requested, open) {
+    if (!requested || requested === open || !mentionsChannel(text, requested)) return text;
+    const instead = CH.channelInstead(mem.language, requested, open);
+    return mentionsChannel(text.split(instead).join(' '), requested) ? instead : text;
+  }
   function mentionsChannel(text, ch) { return ch === 'email' ? /e-?posta|e-?mail/i.test(text) : /whatsapp/i.test(text); }
   function noteChannelRequest(mem, ch) {
     mem.requestedChannel = ch; mem.followUpAgreed = true;
@@ -874,14 +940,23 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const stopping = !!hard || ['stop_all', 'stop_channel', 'no'].includes(ruleIntent);
     const reqCh = customerText && !stopping ? requestedChannel(customerText) : null;
     if (reqCh) { noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh }); }
+    // The channel the details will really go out on: the one asked for when it has consent, else the other open one.
+    const ackCh = reqCh ? writableChannel(mem, reqCh, channel) : null;
+    const ackLine = L => (!reqCh ? null : ackCh === reqCh ? L.channelAck(ackCh) : CH.channelInstead(mem.language, reqCh, ackCh));
     // After the customer's own "no" or stop, a written message (often an older one delivered late) gets no selling reply;
     // only an explicit request to continue on a channel re-opens the conversation.
-    if (customerText && !stopping && !reqCh && channel !== 'voice' && (mem.saidNoByCustomer || (mem.customerStopped && !mem.modelOnlyStop))) {
+    // A stop scoped to other channels does not silence the customer's own later message on a channel that is still open.
+    if (customerText && !stopping && !reqCh && channel !== 'voice' && (mem.saidNoByCustomer || (mem.customerStopped && !mem.modelOnlyStop && !(mem.stopScope === 'channel' && channelAllowed(mem, channel))))) {
       step(mem, 'quiet_after_refusal', { channel });
       return { text: null, end: true, disposition: null, intent: 'other' };
     }
     // "Teşekkürler, görüşürüz." on WhatsApp / e-mail: nothing to answer, and another message would only repeat itself.
-    if (customerText && !stopping && channel !== 'voice' && isClosingLine(customerText)) return { text: null, end: true, disposition: null, intent: 'other' };
+    if (customerText && !stopping && channel !== 'voice' && isClosingLine(customerText)) {
+      // A goodbye with an offer on the table and no decision: the next step is our dated follow-up, not "await reply".
+      if (mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order) mem.followUpAgreed = true;
+      return { text: null, end: true, disposition: null, intent: 'other' };
+    }
+    if (customerText && !stopping) { const special = customerRequest(mem, customerText, channel); if (special) return special; }
     // Second miss in a row: no model, a plain factual sentence for that topic.
     if (mem.unanswered >= 2 && question && !stopping) {
       const lang = detectLanguage(customerText);
@@ -923,12 +998,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const L = tx(mem.language);
 
     if (intent === 'stop_all' || intent === 'stop_channel') {
-      const which = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
-      closeChannel(mem, which, 'customer_opt_out');
-      if (which !== channel) closeChannel(mem, channel, 'customer_opt_out');
+      const textWhich = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
+      const which = await stopChannels(mem, customerText, channel, textWhich);
+      applyStop(mem, which, 'customer_opt_out');
       // A customer who just told us to stop gets no unsolicited recap on another channel in this run.
       mem.customerStopped = true;
       mem.modelOnlyStop = !hard && !['stop_all', 'stop_channel'].includes(ruleIntent);
+      // "Yes, I'll buy it. Don't write on WhatsApp any more, e-mail is fine": the yes to the presented terms still stands.
+      const yesToo = which !== 'all' && channel !== 'voice' ? await bookYesBesideStop(mem, customerText) : null;
+      if (yesToo) return yesToo;
       return { text: channel === 'voice' ? L.goodbyeStop : null, end: true, disposition: 'not_interested', intent };
     }
     if (intent === 'no') {
@@ -1030,13 +1108,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // The model's own closing line is used only when the model chose to close and it passes every check.
       if (!modelEnded || checkReply(mem, text, { allowPurchaseQuestion: false }).length || text.includes('?')) text = followable ? L.goodbyeEnd : L.goodbyeEndNoFollow;
       // Asked for the details by e-mail / WhatsApp: say that channel in the customer's words.
-      if (reqCh && !mentionsChannel(text, reqCh)) text = mem.sentTexts.has(L.channelAck(reqCh)) ? `${L.channelAck(reqCh)} ${text}` : L.channelAck(reqCh);
+      if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = mem.sentTexts.has(ackLine(L)) ? `${ackLine(L)} ${text}` : ackLine(L);
+      text = noClosedChannelPromise(mem, text, reqCh, ackCh);
       return { text: `${text}${addendum ? ` ${addendum}` : ''}`, end: move === 'end' || channel === 'voice' && turnsLeft !== null && turnsLeft <= 1, disposition, intent };
     }
 
     const allowPQ = move === 'ask_to_buy' && !mem.purchaseAsked && !!mem.quote;
     let text = render(mem, d.reply_text, move);
     let reasons = checkReply(mem, text, { allowPurchaseQuestion: allowPQ, question });
+    // The same question asked again on another channel: the same answer is the consistent one, said with a pointer to the
+    // channel it was first given on (never verbatim twice, never swapped for a vaguer line).
+    if (reasons.length === 1 && reasons[0] === REPEAT_REASON) { const t2 = crossChannelRepeat(mem, text, channel); if (t2 && !checkReply(mem, t2, { allowPurchaseQuestion: allowPQ, question }).length) { text = t2; reasons = []; } }
     if (reasons.length) {
       step(mem, 'reply_blocked', { reasons, attempt: 1, draft: text.slice(0, 400) });
       let d2 = null;
@@ -1063,8 +1145,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         const priceQ = !!question && (qTopic === 'price' || (PRICE_Q_RE.test(question) && !['travel', 'speaker', 'matchmaking', 'refund'].includes(qTopic)));
         // A price / offer / discount request gets the server quote even when the model never asked for one.
         if (priceQ && !mem.quote && tierFor(mem) && !mem.order) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
-        const answer = reqCh && !mem.sentBodies.has(L.channelAck(reqCh)) ? L.channelAck(reqCh)
-          : question && !priceQ ? (await topicReply(mem, question)) || aboutLine(mem, question) : null;
+        // A request that also asks something with a known topic ("refund? and send the invoice by e-mail") gets the answer;
+        // the channel line is added below.
+        const topicAnswer = reqCh && question && !priceQ && qTopic ? await topicReply(mem, question) : null;
+        const answer = topicAnswer || (reqCh && !mem.sentBodies.has(ackLine(L)) ? ackLine(L)
+          : question && !priceQ ? (await topicReply(mem, question)) || aboutLine(mem, question) : null);
         if (answer) text = answer;
         else if (mem.quote && (move === 'quote' || move === 'ask_to_buy' || priceQ)) { const t = renderTerms(mem.quote, mem.knowledge, mem.language); text = (priceQ && (await topicReply(mem, question))) || unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); }
         else if (question) text = (await topicReply(mem, question)) || aboutLine(mem, question) || text;
@@ -1077,7 +1162,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         step(mem, 'reply_fallback', {});
       }
     }
-    if (reqCh && !mentionsChannel(text, reqCh)) text = `${L.channelAck(reqCh)} ${text}`;
+    if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = `${ackLine(L)} ${text}`;
+    text = noClosedChannelPromise(mem, text, reqCh, ackCh);
     if (addendum) text = `${text} ${addendum}`;
     if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) {
       mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false;
@@ -1091,6 +1177,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     if (isPurchaseQuestion(text)) mem.purchaseAsked = true;
     return { text, end: false, disposition: null, intent, requested: reqCh };
+  }
+
+  // A channel stop and an unconditional yes in one message: the stop clause is taken out and the rest is read on its own.
+  // Books only a yes to exactly the presented terms; the confirmation then goes out on a channel that is still open.
+  async function bookYesBesideStop(mem, text) {
+    if (!mem.quote || mem.termsPresentedFor !== mem.quote.quote_id || mem.order) return null;
+    const rest = String(text || '').split(/(?<=[.!;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
+    if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes')) return null;
+    step(mem, 'yes_beside_stop', {});
+    const r = await book(mem.leadId, mem.quote, { language: mem.language });
+    if (r.status === 'opted_out') return { text: null, end: true, disposition: 'not_interested', intent: 'stop_channel', booking: r };
+    return { text: r.say.join(' ') || null, end: true, disposition: 'completed', intent: 'yes', booking: r };
   }
 
   // What the customer says about themselves and wants recorded: a stated role that differs from the CRM segment (the ticket
@@ -1267,6 +1365,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         return null;
       }
       text = outboundSafe(mem, text);
+      markSent(mem, 'voice', text);
       mem.transcript.push({ channel: 'voice', speaker: 'agent', text });
       agentTurns++;
       step(mem, 'turn', { simulation_id: simId, n: agentTurns, text });
@@ -1288,7 +1387,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         const reply = await sayTurn(text);
         if (!reply) return null;
         // A stop or a "not interested" said in answer to a changed offer counts like anywhere else.
-        readFinalLine(mem, reply, 'voice');
+        await readFinalLine(mem, reply, 'voice');
         if (mem.customerStopped || mem.saidNo) return { text: reply, intent: mem.customerStopped ? 'stop_channel' : 'no' };
         let intent = codeIntent(reply, 'voice');
         try {
@@ -1309,7 +1408,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     // The line the session ended on (the server closed it, or it answered our last turn) is still read:
     // a stop there suppresses every follow-up, a request there picks the follow-up channel.
-    if (customer) readFinalLine(mem, customer, 'voice');
+    if (customer) await readFinalLine(mem, customer, 'voice');
     if (!disposition) disposition = mem.allClosed || mem.saidNo ? 'not_interested' : mem.order ? 'completed' : 'follow_up_requested';
     if (disposition === 'follow_up_requested' || disposition === 'callback_requested') mem.followUpAgreed = true;
     let summary = null;
@@ -1333,19 +1432,50 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (lang === 'tr' || lang === 'en') mem.language = lang;
   }
   // Follow-up channels after a call, from the session's channel_preference (default: WhatsApp recap, scenario sc_13).
-  function readFinalLine(mem, text, channel) {
+  async function readFinalLine(mem, text, channel) {
     const hard = hardStop(text);
     const rule = classifyIntent(text, channel === 'voice' ? 'call' : channel).intent;
     step(mem, 'final_line', { hard, rule });
-    if (hard === 'stop_all' || rule === 'stop_all') { closeChannel(mem, 'all', 'customer_opt_out_final_line'); mem.customerStopped = true; return; }
-    if (hard === 'stop_channel' || rule === 'stop_channel') { closeChannel(mem, stopTarget(text, channel), 'customer_opt_out_final_line'); closeChannel(mem, channel, 'customer_opt_out_final_line'); mem.customerStopped = true; return; }
+    if (hard === 'stop_all' || rule === 'stop_all' || hard === 'stop_channel' || rule === 'stop_channel') {
+      const textWhich = hard === 'stop_all' || rule === 'stop_all' ? 'all' : stopTarget(text, channel);
+      applyStop(mem, await stopChannels(mem, text, channel, textWhich), 'customer_opt_out_final_line');
+      mem.customerStopped = true; return;
+    }
     if (hard === 'no' || rule === 'no') { mem.saidNo = true; mem.saidNoByCustomer = true; return; }
     const ch = requestedChannel(text);
     if (ch) noteChannelRequest(mem, ch);
+    noteCustomerFacts(mem, text);
+  }
+  // What a customer line tells the CRM beyond the sale: someone else takes part in the decision, a call-back time.
+  function noteCustomerFacts(mem, text) {
+    if (CH.decisionWith(text)) mem.decisionWithOther = true;
+    const cb = CH.callbackAt(text, { lead: mem.lead, now: opt.now() });
+    if (cb && channelAllowed(mem, 'voice')) { mem.callback = cb; mem.followUpAgreed = true; }
+    return cb;
+  }
+  // Requests code answers itself: a call back at a stated time (the call ends there, nothing is pushed in between) and a
+  // request for a person (said plainly that this is an AI assistant; the request is logged for the team).
+  function customerRequest(mem, text, channel) {
+    const cb = noteCustomerFacts(mem, text);
+    const ql = detectLanguage(text);
+    const lang = ql === 'tr' || ql === 'en' ? ql : mem.language || 'en';
+    if (cb && mem.callback === cb) {
+      step(mem, 'callback_requested', { at: cb.at });
+      return { text: CH.callbackAck(lang, cb), end: true, disposition: 'callback_requested', intent: 'later' };
+    }
+    if (CH.asksForHuman(text)) {
+      mem.humanRequested = true;
+      step(mem, 'human_requested', { channel });
+      return { text: CH.humanReply(lang), end: false, disposition: null, intent: 'question' };
+    }
+    return null;
   }
   function followUpChannels(mem) {
     const base = preferredChannels(mem);
     const req = mem.requestedChannel;
+    // The channel the customer asked for in her own words wins over a stored preference: one follow-up, there (the other
+    // consented channel only when that one is closed). Two channels at once is a double touch.
+    if (req === 'email' || req === 'whatsapp') return [req];
     return (req === 'email' || req === 'whatsapp') && !base.includes(req) ? [...base, req] : base;
   }
   function preferredChannels(mem) {
@@ -1372,6 +1502,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (res?.thread_id) mem.threads[channel] = res.thread_id;
       mem.contacted = true;
       mem.transcript.push({ channel, speaker: 'agent', text });
+      markSent(mem, channel, text);
       // Remembered so a later delivery failure can be handled (what was in it, whether it was already a fallback).
       if (res?.message_id) {
         const carried = mem.quote && ['tr', 'en'].some(l => text.includes(renderTerms(mem.quote, mem.knowledge, l))) ? mem.quote.quote_id : null;
@@ -1424,8 +1555,38 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const order = mem.order ? (orderState === 'pending_approval' ? (mem.language === 'tr' ? 'onay bekliyor' : 'pending approval') : (mem.language === 'tr' ? 'onaylandı' : 'confirmed')) : null;
     let goal = mem.facts.goal || null;
     if (goal && (K.findForbidden(goal).length || !priceGuard(maskDates(goal), []).ok)) goal = null;
-    return L.recap(name, { goal, terms: mem.quote && mem.termsPresentedFor === mem.quote.quote_id ? renderTerms(mem.quote, mem.knowledge, mem.language) : null,
+    return L.recap(name, { goal, terms: mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null,
       tierName: tierId ? renderTierName(mem, tierId) : null, order });
+  }
+  // A follow-up is a written offer: it carries the server quote for the fitting ticket, created now when the call never
+  // reached the price. "Send me the details" answered without a price leaves the customer with nothing to decide on.
+  async function ensureFollowUpQuote(mem) {
+    if (mem.quote || mem.order || mem.saidNo || mem.customerStopped || mem.allClosed || !tierFor(mem)) return mem.quote;
+    // Only for a customer who can still be written to (consent re-read: a revocation may have ended the call).
+    try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code, before: 'follow_up_quote' }); return mem.quote; }
+    if (!channelAllowed(mem, 'whatsapp') && !channelAllowed(mem, 'email')) return mem.quote;
+    try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code, for: 'follow_up' }); }
+    return mem.quote;
+  }
+  // After a written message went out: the terms it carried count as presented (proposal_sent, and a later yes books them).
+  function notePresented(mem, text) {
+    if (mem.quote && ['tr', 'en'].some(l => String(text || '').includes(renderTerms(mem.quote, mem.knowledge, l)))) { mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false; }
+  }
+  // The deal stage after the follow-ups (the CRM patch before them did not know the offer went out).
+  async function syncStage(mem) {
+    const target = targetStage(mem);
+    const current = K.stageOf(mem.lead);
+    if (!target || target === 'booked' || current === 'booked' || STAGES.indexOf(target) <= STAGES.indexOf(current)) return null;
+    return updateCrm(mem);
+  }
+  // "Send me the details here": the reply on this written channel carries them (the offer and what the pass does not cover).
+  async function withDetails(mem, text, channel) {
+    await ensureFollowUpQuote(mem);
+    const L = tx(mem.language);
+    const terms = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
+    if (!terms || String(text || '').includes(terms)) return text;
+    const details = CH.detailsText(mem.language, terms);
+    return !text || text.trim() === L.channelAck(channel) ? details : `${text} ${details}`;
   }
 
   async function followUps(mem, { afterVoice }) {
@@ -1433,20 +1594,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // A customer who said stop / not interested gets nothing more in this run, not even a requested summary.
     if (mem.allClosed || mem.saidNo || mem.customerStopped) return sent;
     const fresh = (ch, text) => !mem.sentTexts.has(`${ch === 'email' ? `${tx(mem.language).emailSubject}\n` : ''}${text.trim()}`);
-    if (afterVoice && opt.sendRecap) {
+    if (afterVoice && opt.sendRecap && !mem.callback) {
+      await ensureFollowUpQuote(mem);
       const wanted = followUpChannels(mem);
       // Preferred channel first; if it is not allowed, the other consented written channel.
       const order = wanted.length > 1 ? wanted : [wanted[0], wanted[0] === 'email' ? 'whatsapp' : 'email'];
       for (const ch of order) {
         if (!channelAllowed(mem, ch) || !fresh(ch, recapText(mem))) continue;
         const r = await send(mem, ch, recapText(mem), ch === 'email' ? { subject: tx(mem.language).emailSubject } : {});
-        if (r) { sent.push({ channel: ch, message_id: r.message_id }); if (ch === 'email') mem.emailSent = true; }
+        if (r) { sent.push({ channel: ch, message_id: r.message_id }); if (ch === 'email') mem.emailSent = true; notePresented(mem, recapText(mem)); }
         if (wanted.length === 1) break;
       }
     }
     if (mem.wantsEmail && !mem.emailSent && channelAllowed(mem, 'email') && fresh('email', recapText(mem))) {
       const r = await send(mem, 'email', recapText(mem), { subject: tx(mem.language).emailSubject });
-      if (r) { mem.emailSent = true; sent.push({ channel: 'email', message_id: r.message_id }); }
+      if (r) { mem.emailSent = true; sent.push({ channel: 'email', message_id: r.message_id }); notePresented(mem, recapText(mem)); }
     }
     return sent;
   }
@@ -1454,6 +1616,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // ------------------------------------------------------------ CRM
   function targetStage(mem) {
     if (mem.saidNo) return 'not_interested';
+    if (mem.allClosed) return null; // opted out of all contact: the deal is not advanced after the revocation
     if (mem.quote && mem.termsPresentedFor) return 'proposal_sent';
     if (mem.engaged && K.segmentOf(mem.lead) && (mem.facts.budget_usd != null || mem.facts.goal)) return 'qualified';
     if (mem.engaged) return 'interested';
@@ -1489,7 +1652,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.saidNo) return 'none: customer not interested';
     if (mem.delivery && !mem.delivery.resentOn) return `${mem.delivery.channel || 'message'} message ${mem.delivery.kind} (not delivered); no other consented channel: verify contact details before any further contact`;
     if (mem.delivery?.resentOn) return `await customer reply on ${mem.delivery.resentOn} (${mem.delivery.channel} message ${mem.delivery.kind}, resent on ${mem.delivery.resentOn})`;
-    if (mem.followUpAgreed) return `follow up within ${opt.followUpHours}h on ${channelAllowed(mem, 'whatsapp') ? 'whatsapp' : channelAllowed(mem, 'email') ? 'email' : 'no channel'}`;
+    if (mem.callback && channelAllowed(mem, 'voice')) return `callback by voice at ${mem.callback.at} (customer asked, ${mem.callback.local} local time)`;
+    if (mem.followUpAgreed) return `follow up within ${opt.followUpHours}h on ${channelAllowed(mem, mem.requestedChannel) ? mem.requestedChannel : channelAllowed(mem, 'whatsapp') ? 'whatsapp' : channelAllowed(mem, 'email') ? 'email' : 'no channel'}`;
     return 'await customer reply';
   }
   function summaryLine(mem) {
@@ -1508,6 +1672,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.facts.refundAsked) parts.push('refund policy asked: rule stated in percent.');
     if (mem.facts.goal) parts.push(`goal: ${mem.facts.goal}.`);
     if (mem.facts.objection) parts.push(`objection: ${mem.facts.objection}.`);
+    if (mem.decisionWithOther) parts.push('decision shared with a partner / co-decider (the customer forwards our summary).');
+    if (mem.humanRequested) parts.push('customer asked to speak with a person: escalated to the organizer team.');
+    if (mem.callback) parts.push(`callback requested for ${mem.callback.at} (${mem.callback.local} customer local time).`);
     if (mem.delivery) parts.push(`delivery: ${mem.delivery.channel} message ${mem.delivery.kind}${mem.delivery.resentOn ? `, same content resent on ${mem.delivery.resentOn}` : ', not resent (no other consented channel)'}.`);
     if (mem.closed.size) parts.push(`closed channels: ${[...mem.closed].join(',')}.`);
     return parts.join(' ').slice(0, 1000);
@@ -1543,9 +1710,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         await client.createActivity({ lead_id: mem.leadId, type, summary: summaryLine(mem) });
         out.activities.push(type);
         step(mem, 'activity', { type });
-        if (mem.followUpAgreed && !mem.order && !mem.allClosed && !mem.saidNo) {
-          const due = new Date(opt.now() + opt.followUpHours * 3600000).toISOString();
+        // One open follow-up task per next step: a later touchpoint with the same next action does not add another.
+        // An undelivered message with no other channel is a task too: verify the contact details before any further contact.
+        const undelivered = !!(mem.delivery && !mem.delivery.resentOn);
+        if ((mem.followUpAgreed || undelivered) && !mem.order && !mem.allClosed && !mem.saidNo && mem.followUpTask !== nextAction(mem)) {
+          const due = mem.callback?.at || new Date(opt.now() + opt.followUpHours * 3600000).toISOString();
           await client.createActivity({ lead_id: mem.leadId, type: 'follow_up_task', summary: `Follow up: ${nextAction(mem)}`, due_at: due });
+          mem.followUpTask = nextAction(mem); mem.followUpDue = Date.parse(due);
           out.activities.push('follow_up_task');
           step(mem, 'activity', { type: 'follow_up_task', due_at: due });
         }
@@ -1602,6 +1773,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       step(mem, 'skip_after_refusal', { stopped: mem.customerStopped, said_no: mem.saidNo });
       return outcome(mem, { stopped_reason: mem.customerStopped ? 'opted_out' : 'not_interested', steps: mem.steps.slice() });
     }
+    // We scheduled the next touch ourselves (follow-up task / call back) and it is not due yet: no new contact before it.
+    // (Only while the CRM still shows that next step: after a sandbox reset the lead is fresh and is worked normally.)
+    if (mem.followUpDue && opt.now() < mem.followUpDue && mem.followUpTask && String(mem.lead?.next_action || '') === mem.followUpTask.slice(0, 500)) {
+      step(mem, 'follow_up_not_due', { due_at: new Date(mem.followUpDue).toISOString() });
+      return outcome(mem, { stopped_reason: 'follow_up_scheduled', steps: mem.steps.slice() });
+    }
     const existing = await findActiveOrder(mem);
     if (existing) {
       mem.order = existing;
@@ -1628,6 +1805,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       used = 'voice';
       const crm = await updateCrm(mem, { conversation: 'voice' });
       const follow = await followUps(mem, { afterVoice: true });
+      if (follow.length) await syncStage(mem);
       stopped = stoppedReason(mem, voice);
       return outcome(mem, { channel_used: used, crm, follow_ups: follow, extracted_prefs: mem.prefs, stopped_reason: stopped, steps: mem.steps.slice() });
     }
@@ -1641,7 +1819,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
 
   function stoppedReason(mem, voice) {
-    if (mem.allClosed) return 'opted_out';
+    if (mem.allClosed || (mem.customerStopped && !mem.order)) return 'opted_out'; // also a stop scoped to one channel
     if (mem.order) return String(mem.order.state || '').includes('pending') ? 'pending_approval' : 'ordered';
     const b = voice?.booking?.status;
     if (b && !['confirmed', 'pending_approval'].includes(b)) return b;
@@ -1703,8 +1881,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.decided.has(key)) return { lead_id: mem.leadId, action: 'duplicate' };
     mem.decided.add(key);
     if (!mem.lead) await readLead(mem);
-    const tierId = data.tier_id || (mem.eligibility && (!data.request_id || !mem.eligibility.request_id || mem.eligibility.request_id === data.request_id) ? mem.eligibility.tier_id : null);
+    // The request as the server has it: its tier and whether the customer asked for the review (a restarted process has
+    // no memory of either). Unreadable: nothing is sent (a duplicate contact is worse than a late one).
+    let req = null;
+    if (data.request_id) {
+      try { req = K.listOf(await client.eligibilityRequests({ lead_id: mem.leadId })).find(r => (r.request_id || r.id) === data.request_id) || null; }
+      catch (err) { step(mem, 'eligibility_read_error', { code: err.code }); return { lead_id: mem.leadId, action: 'eligibility_unread' }; }
+    }
+    if (req && /asked for the organizer review/i.test(String(req.note || ''))) mem.eligibilityByRequest = true;
+    const tierId = data.tier_id || req?.tier_id || (mem.eligibility && (!data.request_id || !mem.eligibility.request_id || mem.eligibility.request_id === data.request_id) ? mem.eligibility.tier_id : null);
     if (!tierId) return { lead_id: mem.leadId, action: 'ignored' };
+    // Already told (this process or an earlier one, any language): the server's outbound messages decide, so a
+    // re-delivered or duplicated decision event never contacts the customer twice.
+    const tName = renderTierName(mem, tierId);
+    const said = new RegExp(`(?:Update on your ${tName} request|${tName} talebiniz hakkında bilgi)[^]*?(?:${state === 'rejected' ? 'not approved|onaylanmadı' : 'finished their review|incelemesi tamamlandı'})`, 'i');
+    try {
+      const msgs = K.listOf(await client.messages({ lead_id: mem.leadId }));
+      if (msgs.some(m => m.direction !== 'inbound' && (!m.lead_id || m.lead_id === mem.leadId) && said.test(String(m.text || m.body || '')))) {
+        step(mem, 'eligibility_already_notified', { tier_id: tierId, state });
+        mem.eligibility = { ...(mem.eligibility || {}), tier_id: tierId, state };
+        if (state === 'rejected') mem.rejectedTiers = new Set([...(mem.rejectedTiers || []), tierId]);
+        return { lead_id: mem.leadId, action: 'duplicate' };
+      }
+    } catch (err) { step(mem, 'messages_read_error', { code: err.code }); return { lead_id: mem.leadId, action: 'eligibility_unread' }; }
     mem.eligibility = { ...(mem.eligibility || {}), tier_id: tierId, state };
     step(mem, 'eligibility_decision', { tier_id: tierId, state });
     const lang = mem.language || 'en', L = tx(lang), TF = F.text(lang), name = renderTierName(mem, tierId);
@@ -1792,8 +1991,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!mem.lead) await readLead(mem);
     if (mem.allClosed || mem.closed.has(channel)) return { lead_id: leadId, action: 'ignored_closed_channel' };
     const r = await respond(mem, text, { channel, purpose: 'reply' });
+    if (r.text && r.requested === channel && !r.booking) r.text = await withDetails(mem, r.text, channel);
     let sent = null;
-    if (r.text && !mem.closed.has(channel) && !mem.allClosed) sent = await send(mem, channel, r.text, { inReplyTo: data.message_id });
+    // An e-mail answer keeps the customer's subject ("Re: <subject>"), so it stays in her thread.
+    const subject = channel === 'email' && typeof data.subject === 'string' && data.subject.trim() ? (/^re:/i.test(data.subject.trim()) ? data.subject.trim() : `Re: ${data.subject.trim()}`) : null;
+    if (r.text && !mem.closed.has(channel) && !mem.allClosed) sent = await send(mem, channel, r.text, { inReplyTo: data.message_id, subject });
+    // The order the customer just agreed to, on the channel she closed in the same message: confirm it where she still is.
+    else if (r.text && r.booking && !mem.allClosed) { const other = ['email', 'whatsapp'].find(ch => ch !== channel && channelAllowed(mem, ch)); if (other) sent = await send(mem, other, r.text); }
+    if (sent) notePresented(mem, r.text);
     if (!r.booking && mem.wantsEmail && channel !== 'email') await followUps(mem, { afterVoice: false });
     // Asked on one written channel to continue on the other: send the summary there.
     if (!r.booking && r.requested === 'whatsapp' && channel !== 'whatsapp' && channelAllowed(mem, 'whatsapp') && !mem.customerStopped && !mem.saidNo && !mem.sentBodies.has(recapText(mem).trim())) await send(mem, 'whatsapp', recapText(mem));

@@ -382,7 +382,7 @@ test('H028.b "Aslında iki kişi olalım" after the order: no purchase question 
   assert.deepEqual(afterOrder.filter(t => F.purchaseQuestion(t.text)).map(t => t.text), [], 'a purchase question after the order exists');
 });
 
-test('H028.c the answer to a post-order code question is not a fallback built from the customer\'s words', { todo: 'known bug 4' }, async () => {
+test('H028.c the answer to a post-order code question is not a fallback built from the customer\'s words', async () => {
   const r = await runScenario({
     name: 'H028.c stop-word fallback',
     lead: 'lead_022',

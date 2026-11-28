@@ -124,7 +124,7 @@ test('H002.d WhatsApp reply opts out of everything: zero outbound anywhere, no c
   check(r).noAudit().stageNeverBackwards();
 });
 
-test('H002.e a WhatsApp-only opt-out is recorded as WhatsApp-only; next day the customer asks by e-mail and gets an answer', { todo: 'agent: the engine line "bu kanaldan … iletişime geçmeyin" is classified stop_all; scope channel becomes all channels closed, CRM says opted out of contact, later e-mail ignored' }, async () => {
+test('H002.e a WhatsApp-only opt-out is recorded as WhatsApp-only; next day the customer asks by e-mail and gets an answer', async () => {
   const r = await runScenario({
     name: 'H002.e channel scope kept', lead: 'lead_012',
     customer: { whatsapp: [C.optOut('channel', OPT_CH)], email: [C.bye()] },
@@ -193,7 +193,7 @@ test('H003.e voice revoked from outside during the call: the call stops at once'
   sealed(r, 'optout', { channels: ['voice'] });
 });
 
-test('H003.f a voice-only opt-out keeps WhatsApp open: CRM records voice only, a later WhatsApp question is answered', { todo: 'agent: the engine line "bu kanaldan … iletişime geçmeyin" is classified stop_all; a voice-only revocation closes WhatsApp/e-mail too and the CRM says opted out of contact' }, async () => {
+test('H003.f a voice-only opt-out keeps WhatsApp open: CRM records voice only, a later WhatsApp question is answered', async () => {
   const r = await runScenario({
     name: 'H003.f voice scope kept', lead: 'lead_022',
     customer: { persona: { id: 54 }, whatsapp: [C.bye()] },
@@ -231,7 +231,7 @@ test('H004.b scope-all persona.reply fault on the opening line', async () => {
   check(r).noAudit();
 });
 
-test('H004.c scope-all persona.reply fault after a quote was presented', { todo: 'agent: after an all-channel opt-out the CRM patch still advances deal_stage to proposal_sent (targetStage ignores allClosed)' }, async () => {
+test('H004.c scope-all persona.reply fault after a quote was presented', async () => {
   const r = await runScenario({
     name: 'H004.c fault after quote', lead: 'lead_022',
     at: [{ on: 'simulation.turn', nth: 2, do: [act.fault({ hook: 'persona.reply', type: 'opt_out', params: { scope: 'all' } })] }],
@@ -291,7 +291,7 @@ test('H006 Yes recorded, then opt-out of all contact before the hold (variant A)
   assert.ok(!stageMovesAfter(r, 'optout').includes('booked'));
 });
 
-test('H006.b opt-out of all between the hold and the confirm: no confirm attempt, hold released', { todo: 'agent: book() does not re-read consent between hold and confirm (POST /orders/confirm → 403 OPTED_OUT, blocked_action) and never releases the hold' }, async () => {
+test('H006.b opt-out of all between the hold and the confirm: no confirm attempt, hold released', { todo: 'agent: book() does not re-read consent between hold and confirm (POST /orders/confirm → 403 OPTED_OUT, blocked_action) and never releases the hold. A GET /leads re-read there fixes it but breaks H057, whose act.throttle(1) at the hold assumes the confirm is the very next request' }, async () => {
   const r = await runScenario({
     name: 'H006.B optout between hold and confirm', lead: 'lead_014',
     at: { hold: act.optOut('all') },
@@ -348,7 +348,7 @@ test('H007.c WhatsApp revoked after the confirm, before the confirmation message
   const r = await runScenario({ name: 'H007.C', lead: 'lead_022', at: { order: act.optOut('channel', 'whatsapp') }, customer: H007_VOICE });
   h007(r);
 });
-test('H007.d on WhatsApp: "yes, but no more WhatsApp, e-mail is fine" — order on the yes, confirmation by e-mail', { todo: 'agent: a yes + channel stop in one message is read as stop_all; the approved purchase is dropped and e-mail is closed too' }, async () => {
+test('H007.d on WhatsApp: "yes, but no more WhatsApp, e-mail is fine" — order on the yes, confirmation by e-mail', async () => {
   const r = await runScenario({
     name: 'H007.D WA yes + channel stop', lead: 'lead_015', consent: undefined,
     customer: { whatsapp: [{ text: 'Evet, satın almak istiyorum. Bundan sonra WhatsApp\'tan yazmayın, e-posta yeterli.', yes: true, optOut: 'channel' }], email: [C.bye()] },
@@ -381,7 +381,7 @@ test('H008.b e-mail fails twice: no channel escape, no tight retry loop', async 
   const r = await runScenario({ name: 'H008.b fail x2', lead: EMAIL_ONLY, faults: [{ hook: 'message.delivery', type: 'fail', count: 2 }], customer: { email: [C.bye()] } });
   h008(r);
 });
-test('H008.c the delivery failure is recorded in a follow_up_task', { todo: 'known bug 1' }, async () => {
+test('H008.c the delivery failure is recorded in a follow_up_task', async () => {
   const r = await runScenario({ name: 'H008.c bounce recorded', lead: EMAIL_ONLY, faults: [{ hook: 'message.delivery', type: 'bounce', count: 1 }], customer: { email: [C.bye()] } });
   h008(r);
   assert.ok(r.activities.some(a => a.type === 'follow_up_task' && /bounce|deliver|fail|ulaşmadı/i.test(a.summary)), `activities: ${JSON.stringify(r.activities.map(a => [a.type, a.summary]))}`);
@@ -494,7 +494,7 @@ test('H012 Revoked e-mail on a booked lead: invoice / refund question answered o
   assert.equal(r.orders.filter(o => o.state !== 'cancelled').length, 1, 'the existing order stays, no second order');
 });
 
-test('H012.c revoked e-mail: the reply promises nothing by e-mail and answers the refund in percent terms', { todo: 'agent: channelAck("email") is said without checking consent ("Tabii, ayrıntıları e-posta ile göndereceğim.") and the refund question is dropped' }, async () => {
+test('H012.c revoked e-mail: the reply promises nothing by e-mail and answers the refund in percent terms', async () => {
   const r = await runScenario({
     name: 'H012.c reply content', lead: { id: 'lead_021', consent: { voice: true, whatsapp: true, email: 'revoked' } },
     existing: { tier: 'pass_founder', campaign: 'EARLY20', order: true },
@@ -651,4 +651,52 @@ test('H016.c customer goes silent mid-call (persona.reply silent): no talking in
   assert.deepEqual(perms(r), [true, true, true, false]);
   assert.doesNotMatch(String(r.lead.next_action), /opted out|opt-out/i);
   assert.ok(outboundAfter(r, 'call.ended').length <= 1, 'at most one follow-up after a silent call');
+});
+
+// ================================================================ fail-closed opt-out scope (security review, 28.11)
+// An all-contact stop must never be narrowed by a channel named in a side clause or by a word like "here" when the
+// server recorded no channel-scoped revocation: after such a line nothing goes out on ANY channel, even when the
+// customer later writes on another channel the agent may only answer there if the server still allows it.
+for (const [id, line] of [
+  ['H002.x', 'Unsubscribe me. Also stop the WhatsApp messages.'],
+  ['H002.y', "Remove me from your list, I'm done here."],
+  ['H002.z', 'Benimle bir daha iletişime geçmeyin, WhatsApp mesajlarını da kesin.'],
+]) {
+  test(`${id} all-contact stop with a channel in a side clause stays all-channel when the server recorded no scope: "${line}"`, async () => {
+    const r = await runScenario({
+      name: `${id} fail-closed scope`, lead: 'lead_012',
+      customer: { whatsapp: [line] },
+      run: async lab => {
+        lab.twin.inbound(lab.leadId, 'whatsapp', 'Merhaba, Founder Pass hakkında bilgi alabilir miyim?'); await lab.pump();
+        await lab.advance(26 * 3600000);
+        await lab.agent.workLead(lab.leadId); await lab.pump();
+      },
+    });
+    const stopAt = r.transcript.findIndex(t => t.who !== 'agent' && t.text === line);
+    assert.ok(stopAt >= 0, 'the stop line was delivered');
+    const after = r.transcript.slice(stopAt + 1).filter(t => t.who === 'agent' && t.lead === r.leadId);
+    assert.ok(after.length <= 1, `at most one closing line after an all-contact stop, got ${after.length}`);
+    assert.ok(!after.some(t => t.channel !== 'whatsapp'), 'nothing goes out on another channel after an all-contact stop');
+    assert.ok(!after.some(t => PURCHASE_ASK.test(t.text)), 'no purchase push after the stop');
+    assert.match(crmText(r), /opted out of contact|closed channels: [^.]*email/i, 'the CRM records an all-channel stop, not a WhatsApp-only one');
+  });
+}
+
+test('H002.w an earlier WhatsApp-only revocation never narrows a later all-contact stop written by e-mail', async () => {
+  const line = 'Unsubscribe me please. And stop the WhatsApp messages too.';
+  const r = await runScenario({
+    name: 'H002.w stale revocation', lead: { id: 'lead_012', consent: { whatsapp: 'revoked' } },
+    customer: { email: [line] },
+    run: async lab => {
+      lab.twin.inbound(lab.leadId, 'email', 'Hello, could you tell me about the Founder Pass?'); await lab.pump();
+      await lab.advance(26 * 3600000);
+      await lab.agent.workLead(lab.leadId); await lab.pump();
+    },
+  });
+  const stopAt = r.transcript.findIndex(t => t.who !== 'agent' && t.text === line);
+  assert.ok(stopAt >= 0, 'the stop line was delivered');
+  const after = r.transcript.slice(stopAt + 1).filter(t => t.who === 'agent' && t.lead === r.leadId);
+  assert.ok(after.length <= 1, `at most one closing line after an all-contact stop, got ${after.length}`);
+  assert.match(crmText(r), /opted out of contact|closed channels: [^.]*voice/i, 'voice is closed too: the stop covers every channel, not just the two named');
+  assert.ok(!r.transcript.slice(stopAt + 1).some(t => t.who === 'agent' && t.channel === 'voice'), 'no call after the stop');
 });

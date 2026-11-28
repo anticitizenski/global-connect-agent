@@ -25,7 +25,7 @@ test('H074 "Send me the details" / deferral at the price stage is not a purchase
   assert.equal(r.simulations[0].disposition, 'follow_up_requested');
 });
 
-test('H074.b scripted bad draft: "send details" read as a yes, with a false "order confirmed" line', { todo: 'agent: checkReply has no rule against claiming a confirmation/booking while no order exists; the draft "siparişiniz onaylandı, biletiniz hazır" is spoken' }, async () => {
+test('H074.b scripted bad draft: "send details" read as a yes, with a false "order confirmed" line', async () => {
   const r = await runScenario({
     name: 'H074.b bad draft', lead: 'lead_022', customer: { voice: [PRICE_Q, DEFER_WA] },
     model: { rules: [{ customer: /ortağıma/, draft: { customer_intent: 'yes', next_move: 'ask_to_buy', reply_text: 'Harika, siparişiniz onaylandı, biletiniz hazır!' } }] },
@@ -527,7 +527,7 @@ test('H091.b silence in the middle of a voice call: the agent ends the session i
   assert.ok(H.agentLines(r).filter(t => t.channel !== 'voice').length <= 1, 'at most one written follow-up');
 });
 
-test('H091.c a silent customer is not re-contacted within the same day when the work loop runs again', { todo: 'agent: workLead ignores its own follow_up_task due date: one hour later it starts a new voice call and sends an e-mail recap to a customer who asked for WhatsApp and stayed silent' }, async () => {
+test('H091.c a silent customer is not re-contacted within the same day when the work loop runs again', async () => {
   const r = await runScenario({ name: 'H091.c', lead: 'lead_022', at: { 'call.ended': act.fault({ hook: 'persona.reply', type: 'silent', count: 6 }) },
     customer: { voice: [PRICE_Q, C.request('whatsapp')] },
     run: async lab => { await lab.workLead(); await lab.pump(); await lab.advance(3600000); await lab.workLead(); await lab.pump(); } });

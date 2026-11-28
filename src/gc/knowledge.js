@@ -450,6 +450,7 @@ const TOPICS = [
   { id: 'more', re: /bir şey daha|one more thing|söylemek istiyorum|i (?:want|would like) to (?:say|add)/iu,
     en: () => 'Sure, please go ahead and say it; I am listening.', tr: () => 'Tabii, söyleyin; dinliyorum.' },
 ];
+const DATA_TOPICS = new Set(['order_status', 'agenda', 'catalog', 'venue', 'invoice', 'refund']);
 const topicMatches = (t, s, ctx) => t.re.test(s) && (!t.when || t.when(s, ctx));
 function topicFor(text, ctx = null) { const s = String(text || ''); return TOPICS.find(t => topicMatches(t, s, ctx)) || null; }
 function topicAnswer(topic, lang, ctx = {}) { if (!topic) return null; return (lang === 'tr' ? topic.tr : topic.en)(ctx) || null; }
@@ -458,11 +459,14 @@ function topicAnswer(topic, lang, ctx = {}) { if (!topic) return null; return (l
 function topicAnswerAll(text, lang, ctx = {}) {
   const s = String(text || '');
   const hits = TOPICS.filter(t => topicMatches(t, s, ctx));
+  const answerOf = t => topicAnswer(t, lang, { ...ctx, question: ctx.question ?? s });
   for (const t of hits) {
-    const a = topicAnswer(t, lang, { ...ctx, question: ctx.question ?? s });
+    const a = answerOf(t);
     if (!a) continue;
     if (t.id === 'refund' && hits.some(h => h.id === 'travel')) return `${a} ${TRAVEL_LINE[lang === 'tr' ? 'tr' : 'en']}`;
-    return a;
+    // Two data-backed topics in one message ("refund if I cannot come? and the company invoice?"): both are answered.
+    const second = DATA_TOPICS.has(t.id) ? hits.find(h => h !== t && DATA_TOPICS.has(h.id) && answerOf(h)) : null;
+    return second ? `${a} ${answerOf(second)}` : a;
   }
   return null;
 }

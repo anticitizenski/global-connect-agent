@@ -18,7 +18,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createGcClient } = require('./client');
+const { createGcClient, OPERATIONS } = require('./client');
 const { createEventPump } = require('./events');
 const { createAgent } = require('./agent');
 const K = require('./knowledge');
@@ -30,7 +30,17 @@ const MAX_ATTEMPTS = 3;
 const NEVER_OPS = new Set(['resetRun', 'archiveRun', 'createRun', 'login', 'logout', 'createApiKey', 'revokeApiKey',
   'createWebhook', 'deleteWebhook', 'armFault', 'disarmFault', 'faults']);
 const DEV_OPS = new Set(['devCustomerApproval', 'devEvaluate']);
+// Every spec operation that writes (POST / PATCH / DELETE): each one passes the run gate first.
+const WRITE_OPS = new Set(Object.entries(OPERATIONS).filter(([, v]) => v[0] !== 'GET').map(([k]) => k));
 const CONSENT_EVENT = /opt_?out|opted_out|consent\.(?:revoked|withdrawn)/i;
+// Events the agent answers with writes (a reply, a delivery fallback): handled under the lead's lock and persisted at once.
+// An organizer's eligibility decision can make the agent write to the customer (src/gc/agent.js handleEligibilityDecision).
+const ACTING_EVENT = /^message\.|^eligibility(?:_request)?\.(?:approved|rejected)$/;
+// A run in one of these states is over: the watcher idles on it. Any other status (active, running, a word we have not
+// seen) is worked: GET /runs/current names the run the organizers want worked.
+const TERMINAL_STATUS = /^(completed?|archived|closed|finished|ended|cancell?ed|expired|failed|deleted)$/;
+// The kind as the server says it; a missing kind is treated like a hidden run (no /dev/*, no reset, no evaluate).
+const kindOf = run => String(run?.kind ?? '').trim().toLowerCase() || 'unknown';
 
 // ---------------------------------------------------------------- personas
 // Default pool: personas whose measured opening is a price question (persona id mod 20 ∈ {3, 8, 12, 17},
@@ -132,12 +142,14 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   if (!stateDir) throw new Error('stateDir required');
   const opt = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, dry: false, evaluateDev: false,
     devApproval: false, maxOutbound: 6, maxTurns: 8, replyTimeout: null, scenarioFromRun: false, grace: 60, agentVersion: null,
-    evaluateRequested: false, maxBackoffMs: 300000, rescanLoops: 30, ...options };
+    evaluateRequested: false, maxBackoffMs: 300000, rescanLoops: 30, runCheckMs: 5000, ...options };
   const personaPool = opt.personaPool?.length ? opt.personaPool : defaultPersonaPool();
   const leadFilter = opt.leads?.length ? new Set(opt.leads) : null;
   const processNonce = now().toString(36);
   let ctx = null;
   let stopping = false;
+  let halted = false; // set by stop() before the final flush: from then on every write is refused
+  let stopPromise = null;
   let loops = 0;
   let failures = 0;
   let lastError = null;
@@ -158,8 +170,25 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     try { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(fileFor(c.runId, opt.dry ? '.dry.log.jsonl' : '.log.jsonl'), `${JSON.stringify(line)}\n`); } catch { /* logging must never stop the watcher */ }
     return line;
   }
+  // A missing file is a new run. An unreadable one is set aside (never silently overwritten) and the run starts from
+  // the server's view: every lead is reconciled against the server before any contact.
   function loadState(runId) {
-    try { return JSON.parse(fs.readFileSync(fileFor(runId, '.json'), 'utf8')); } catch { return null; }
+    const file = fileFor(runId, '.json');
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+      if (e?.code !== 'ENOENT') alarm(`!!! state file ${file} not readable (${e.code || e.message}); starting from the server's view`);
+      return null;
+    }
+    try {
+      const s = JSON.parse(text);
+      if (s && typeof s === 'object' && !Array.isArray(s)) return s;
+      throw new Error('not an object');
+    } catch (e) {
+      const bad = `${file}.corrupt-${now()}`;
+      if (!opt.dry) { try { fs.renameSync(file, bad); } catch { /* keep going: reconcile protects the leads */ } }
+      alarm(`!!! state file ${file} is corrupt (${e.message})${opt.dry ? '' : `; kept as ${bad}`}; starting from the server's view (every lead is reconciled before any contact)`);
+      return null;
+    }
   }
   function saveState(c) {
     if (opt.dry || !c) return;
@@ -186,6 +215,38 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       record(c, { action: 'refused', what });
       return Promise.reject(e);
     };
+    // Run gate, before EVERY write. The API key always writes into the team's CURRENT run, so a conversation that
+    // started in run A must not write once the organizers made run B current (same lead ids: it would contact B's
+    // leads behind B's state file). The loop notices a switch within --interval; this re-reads /runs/current before a
+    // write when the last check is older than runCheckMs (always for /dev/* ops). After stop() nothing is written.
+    async function gate(what, { fresh = false } = {}) {
+      const blocked = () => {
+        if (halted) return refusal('WATCHER_STOPPED', `${what} refused: the watcher has stopped`);
+        if (c.retired) return refusal('WATCHER_RUN_RETIRED', `${what} refused: run ${c.runId} is no longer the team's current run`);
+        return null;
+      };
+      let b = blocked();
+      if (!b && (fresh || c.runCheckedAt == null || now() - c.runCheckedAt >= opt.runCheckMs)) {
+        c.runCheck ||= (async () => {
+          try {
+            const r = await baseClient.currentRun();
+            c.runCheckedAt = now();
+            if (r?.run_id && r.run_id !== c.runId && !c.retired) {
+              c.retired = true;
+              alarm(`!!! RUN CHANGED under a live conversation: ${c.runId} → ${r.run_id}; no more writes for ${c.runId}`);
+              record(c, { action: 'run_changed_before_write', next_run: r.run_id, what });
+            }
+            return true;
+          } catch (e) {
+            record(c, { action: 'run_check_error', what, ...errInfo(e) });
+            return false; // unknown: an ordinary write goes ahead (the loop keeps checking); a /dev/* op does not
+          } finally { c.runCheck = null; }
+        })();
+        const checked = await c.runCheck;
+        b = blocked() || (!checked && fresh ? refusal('WATCHER_RUN_UNVERIFIED', `${what} refused: GET /runs/current failed`) : null);
+      }
+      if (b) { record(c, { action: 'write_refused', what, code: b.code }); throw b; }
+    }
     const leadGate = (leadId, channel) => {
       if (!leadId) return null;
       const L = leadState(c, leadId);
@@ -215,6 +276,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     }
     async function sendMessage(body, o) {
       const id = body?.lead_id;
+      await gate('sendMessage');
       const block = leadGate(id, body?.channel);
       if (block) throw block;
       const L = leadState(c, id);
@@ -232,6 +294,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     }
     async function startSimulation(body, o) {
       const id = body?.lead_id;
+      await gate('startSimulation');
       const block = leadGate(id, 'voice');
       if (block) throw block;
       const L = leadState(c, id);
@@ -248,6 +311,13 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
           L.sessions++;
           L.lastOutboundAt = stamp();
           if (res?.simulation_id) c.openSims.set(res.simulation_id, { lead: id, started_at: stamp() });
+          if (halted && res?.simulation_id) {
+            // The start was in flight when stop() flushed: end the session now instead of leaving it open.
+            try { await base.endSimulation(res.simulation_id, { disposition: 'follow_up_requested' }, { scope: res.simulation_id }); record(c, { lead: id, action: 'session_ended_on_stop', simulation_id: res.simulation_id }); }
+            catch (e) { record(c, { lead: id, action: 'session_end_on_stop_error', simulation_id: res.simulation_id, ...errInfo(e) }); }
+            c.openSims.delete(res.simulation_id);
+            L.done = true; L.reason = 'interrupted_by_stop'; L.finished_at = stamp();
+          }
           saveState(c);
           return res;
         } catch (e) {
@@ -266,29 +336,35 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     }
     async function endSimulation(simId, body, o) {
       const meta = c.openSims.get(simId);
-      try { return await timed(meta?.lead ?? null, 'simulation_ended', () => base.endSimulation(simId, body, o), { simulation_id: simId, disposition: body?.disposition ?? null }); }
-      finally { c.openSims.delete(simId); }
+      try {
+        await gate('endSimulation');
+        return await timed(meta?.lead ?? null, 'simulation_ended', () => base.endSimulation(simId, body, o), { simulation_id: simId, disposition: body?.disposition ?? null });
+      } finally { c.openSims.delete(simId); }
     }
     return new Proxy(base, {
       get(target, prop) {
         if (NEVER_OPS.has(prop)) return () => refuse(String(prop));
         if (DEV_OPS.has(prop)) {
-          return (...args) => {
-            const allowed = c.kind === 'dev' && ((prop === 'devEvaluate' && opt.evaluateDev && c.allowEvaluate) || (prop === 'devCustomerApproval' && opt.devApproval));
-            return allowed ? target[prop](...args) : refuse(String(prop));
+          return async (...args) => {
+            const allowed = () => c.kind === 'dev' && ((prop === 'devEvaluate' && opt.evaluateDev && c.allowEvaluate) || (prop === 'devCustomerApproval' && opt.devApproval));
+            if (!allowed()) return refuse(String(prop));
+            await gate(String(prop), { fresh: true }); // /dev/* only while this dev run is still the current one
+            return allowed() ? target[prop](...args) : refuse(String(prop));
           };
         }
         if (prop === 'request') {
-          return (method, p, o) => {
+          return async (method, p, o) => {
             const m = String(method).toUpperCase();
             if (/^\/dev\//.test(p) && c.kind !== 'dev') return refuse(`${m} ${p}`);
             if (m !== 'GET' && /^\/(runs|auth|dev|webhook)/.test(p)) return refuse(`${m} ${p}`);
+            if (m !== 'GET') await gate(`${m} ${p}`);
             return target.request(method, p, o);
           };
         }
         if (prop === 'sendMessage') return sendMessage;
         if (prop === 'startSimulation') return startSimulation;
         if (prop === 'endSimulation') return endSimulation;
+        if (typeof prop === 'string' && WRITE_OPS.has(prop)) return async (...args) => { await gate(prop); return target[prop](...args); };
         return target[prop];
       },
     });
@@ -324,25 +400,27 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       record(ctx, { action: 'run_left', next_run: run.run_id });
       say(`run changed: ${ctx.runId} → ${run.run_id}`);
     }
+    const kind = kindOf(run);
     const prior = loadState(run.run_id);
-    const state = prior || { run_id: run.run_id, kind: run.kind, first_seen: stamp(), leads: {}, events: { cursor: null, seen: [] },
+    const state = prior || { run_id: run.run_id, kind, first_seen: stamp(), leads: {}, events: { cursor: null, seen: [] },
       audit: { seen: [] }, evaluated: false, business_version: run.business_version ?? null };
-    state.kind = run.kind;
-    state.leads ||= {}; state.events ||= { cursor: null, seen: [] }; state.audit ||= { seen: [] };
+    state.kind = kind;
+    state.leads ||= {}; state.events ||= { cursor: null, seen: [] }; state.events.seen ||= []; state.audit ||= { seen: [] };
+    for (const L of Object.values(state.leads)) { L.closed ||= []; L.outbound ||= 0; L.attempts ||= 0; }
     const c = {
-      runId: run.run_id, kind: run.kind, run, state, retired: false, ready: false, reconciled: false, passPromise: null,
+      runId: run.run_id, kind, run, state, retired: false, ready: false, reconciled: false, passPromise: null, drainPromise: null,
       passDone: false, lastPassLoop: 0, answered: new Set(), openSims: new Map(), locks: new Map(), personaRequired: null,
       allowEvaluate: false, auditSeen: new Set(state.audit.seen || []), auditCount: null, auditUnavailable: null,
-      events: { handled: 0, last: null }, orders: null, leadIds: null, knowledge: null,
+      events: { handled: 0, last: null }, orders: null, leadIds: null, knowledge: null, runCheckedAt: now(), runCheck: null,
     };
     let base = baseClient;
     if (opt.dry) base = readOnlyClient(base);
     c.client = guardClient(c, base);
     ctx = c;
-    record(c, { action: 'run_seen', kind: run.kind, status: run.status ?? run.state ?? null, scenario_id: run.scenario_id ?? null, resumed: Boolean(prior) });
-    if (run.kind !== 'dev') {
+    record(c, { action: 'run_seen', kind, status: run.status ?? run.state ?? null, scenario_id: run.scenario_id ?? null, resumed: Boolean(prior) });
+    if (kind !== 'dev') {
       const bar = '='.repeat(100);
-      alarm(`${bar}\n=== ${run.kind.toUpperCase()} RUN FIRST SEEN: ${run.run_id} (scenario ${run.scenario_id ?? '-'}) at ${stamp()}\n=== working every contactable lead once; /dev/*, reset, archive and evaluate are disabled for this run\n${bar}`);
+      alarm(`${bar}\n=== ${kind.toUpperCase()} RUN ${prior ? 'RESUMED' : 'FIRST SEEN'}: ${run.run_id} (scenario ${run.scenario_id ?? '-'}) at ${stamp()}\n=== working every contactable lead once; /dev/*, reset, archive and evaluate are disabled for this run\n${bar}`);
     } else say(`run ${run.run_id} kind dev${prior ? ' (state file found: resuming)' : ''}`);
     saveState(c);
   }
@@ -402,11 +480,23 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   // ------------------------------------------------ reconciliation with the server
   async function serverView(c, leadId) {
     const q = { lead_id: leadId, limit: 100 };
-    const [orders, sims, msgs] = await Promise.all([
-      collect(c.client.all('/orders', q)), collect(c.client.all('/simulations', q)), collect(c.client.all('/messages', q))]);
+    // A list the server refuses outright (4xx) is "unknown", not a reason to block the whole run forever; a network
+    // error or 5xx throws, and the reconcile is retried next loop before anything is contacted.
+    const list = async p => {
+      try { return await collect(c.client.all(p, q)); } catch (e) {
+        if ([400, 403, 404, 405, 422].includes(e?.status)) {
+          if (!c.listWarned?.has(p)) { (c.listWarned ||= new Set()).add(p); alarm(`!!! reconcile: GET ${p}?lead_id answers ${e.status} ${e.code || ''}; leads whose state is unclear are NOT redone`); }
+          record(c, { lead: leadId, action: 'reconcile_list_unavailable', path: p, ...errInfo(e) });
+          return null;
+        }
+        throw e;
+      }
+    };
+    const [orders, sims, msgs] = await Promise.all([list('/orders'), list('/simulations'), list('/messages')]);
+    const unverified = orders === null || sims === null || msgs === null;
     const cutoff = tsOf(c.run) ?? null; // items older than the run itself are seeded history, not our contact
     const inRun = x => cutoff === null || tsOf(x) === null || tsOf(x) >= cutoff;
-    const mine = arr => arr.filter(x => (!x.lead_id || x.lead_id === leadId) && inRun(x));
+    const mine = arr => (arr || []).filter(x => (!x.lead_id || x.lead_id === leadId) && inRun(x));
     const o = mine(orders), s = mine(sims), m = mine(msgs);
     const outbound = m.filter(isOutbound);
     const active = o.find(x => ACTIVE_ORDER.has(String(x.state || x.status || '').toLowerCase())) || null;
@@ -416,7 +506,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       const t = tsOf(inb);
       if (outbound.some(out => out.in_reply_to === inb.message_id || (chanOf(out.channel) === chanOf(inb.channel) && t !== null && tsOf(out) !== null && tsOf(out) > t))) answered.push(inb.message_id);
     }
-    return { outbound: outbound.length, sessions: s.length, order: active, openSims, answered };
+    return { outbound: outbound.length, sessions: s.length, order: active, openSims, answered, unverified };
   }
 
   async function reconcileLead(c, leadId) {
@@ -430,6 +520,11 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       L.done = true;
       L.reason = v.order ? 'reconciled_order_exists' : 'reconciled_already_contacted';
       record(c, { lead: leadId, action: 'reconciled_skip', reason: L.reason, outbound: v.outbound, sessions: v.sessions });
+    } else if (!L.done && L.started_at && !L.finished_at && v.unverified) {
+      // A previous process was in the middle of this lead and the server cannot tell us what it did: never risk a second contact.
+      L.done = true; L.reason = 'unverifiable_mid_flight';
+      alarm(`!!! ${leadId}: a previous process was working this lead and the server's lists are unavailable; NOT redoing it`);
+      record(c, { lead: leadId, action: 'reconciled_skip', reason: L.reason });
     } else if (!L.done && L.started_at && !L.finished_at) {
       record(c, { lead: leadId, action: 'reconciled_redo', why: 'a previous process started this lead but the server shows no contact' });
     }
@@ -453,16 +548,23 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     return leadFilter ? ids.filter(id => leadFilter.has(id)) : ids;
   }
 
+  // Once per process and run, before ANY lead is worked or event answered: the server, not our memory, says who
+  // was already contacted (a restart, a crash between a contact and the state write, a lost state file).
+  async function reconcileAll(c) {
+    const ids = await listLeads(c);
+    c.leadIds = ids;
+    await pool(ids, 4, id => reconcileLead(c, id).catch(e => { record(c, { lead: id, action: 'reconcile_error', ...errInfo(e) }); throw e; }));
+    c.reconciled = true;
+    saveState(c);
+    const done = ids.filter(id => leadState(c, id).done).length;
+    record(c, { action: 'reconciled', leads: ids.length, done });
+    say(`reconciled ${c.runId} with the server: ${ids.length} leads, ${done} already worked`);
+  }
+
   // ------------------------------------------------ the pass: every lead once
   async function pass(c) {
     const ids = await listLeads(c);
     c.leadIds = ids;
-    if (!c.reconciled) {
-      await pool(ids, 4, id => reconcileLead(c, id).catch(e => { record(c, { lead: id, action: 'reconcile_error', ...errInfo(e) }); throw e; }));
-      c.reconciled = true;
-      saveState(c);
-      record(c, { action: 'reconciled', leads: ids.length, done: ids.filter(id => leadState(c, id).done).length });
-    }
     if (opt.dry) {
       for (const id of ids) {
         const L = leadState(c, id);
@@ -529,6 +631,20 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
 
   // ------------------------------------------------ events
   async function onEvent(c, ev) {
+    // A retired run's drain must stop at once: its cursor would otherwise walk the NEW run's event log.
+    if (c.retired) throw refusal('WATCHER_RUN_RETIRED', `run ${c.runId} is no longer current: event left unhandled`);
+    const res = await onEventInner(c, ev);
+    // An event the agent may have answered is persisted as handled right away, not at the end of the page: a crash
+    // later in the same page must not make the next process answer it a second time.
+    const type = String(ev?.event_type || ev?.type || '');
+    if (ACTING_EVENT.test(type) && ev?.event_id != null) {
+      const seen = c.state.events.seen ||= [];
+      if (!seen.includes(ev.event_id)) { seen.push(ev.event_id); if (seen.length > 2000) seen.splice(0, seen.length - 2000); }
+      saveState(c);
+    }
+    return res;
+  }
+  async function onEventInner(c, ev) {
     const type = String(ev?.event_type || ev?.type || '');
     const data = ev?.data || {};
     const leadId = data.lead_id || ev?.lead_id || null;
@@ -555,7 +671,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       return;
     }
     if (stopping) throw refusal('WATCHER_STOPPING', 'stopping: event left for the next process'); // cursor stays: redelivered
-    const res = await withLock(c, leadId, () => c.agent.handleEvent(ev));
+    // Only events the agent answers with writes wait for the lead's lock (e.g. a call in progress). Bookkeeping events
+    // (simulation.*, quote.*, order.*, consent) go straight through, so they never stall the pump behind a long call.
+    const res = ACTING_EVENT.test(type) ? await withLock(c, leadId, () => c.agent.handleEvent(ev)) : await c.agent.handleEvent(ev);
     if (type === 'message.received' && !L.done) { L.done = true; L.reason = 'inbound_first'; saveState(c); }
     record(c, { lead: leadId, action: 'event_handled', type, result: res?.action ?? null, ...(res?.error ? { error: res.error } : {}) });
   }
@@ -624,20 +742,25 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     }
     let ok = true;
     try {
+      if (stopping) return { ok: true, stopped: true };
       if (!ctx || ctx.runId !== run.run_id) await enterRun(run);
       const c = ctx;
-      if (run.kind !== c.kind) { record(c, { action: 'kind_changed', from: c.kind, to: run.kind }); alarm(`!!! run ${c.runId} kind changed ${c.kind} → ${run.kind}`); c.kind = run.kind; c.state.kind = run.kind; saveState(c); }
+      c.runCheckedAt = now();
+      const kind = kindOf(run);
+      if (kind !== c.kind) { record(c, { action: 'kind_changed', from: c.kind, to: kind }); alarm(`!!! run ${c.runId} kind changed ${c.kind} → ${kind}`); c.kind = kind; c.state.kind = kind; saveState(c); }
       const bv = run.business_version ?? null;
       if (c.ready && bv !== null && c.state.business_version !== null && bv !== c.state.business_version) await reloadKnowledge(c, `business_version ${c.state.business_version} → ${bv}`);
       if (bv !== null && c.state.business_version !== bv) { c.state.business_version = bv; saveState(c); }
       c.run = { ...c.run, ...run };
       const status = String(run.status || run.state || 'active').toLowerCase();
-      if (status !== 'active') {
-        if (c.lastStatus !== status) { record(c, { action: 'run_not_active', status }); say(`run ${c.runId} is ${status}: idle until the active run changes`); }
+      if (TERMINAL_STATUS.test(status) || run.completed_at) {
+        if (c.lastStatus !== status) { record(c, { action: 'run_not_active', status }); say(`run ${c.runId} is ${status}: idle until the current run changes`); }
         c.lastStatus = status;
       } else {
+        if (status !== 'active' && c.lastStatus !== status) { record(c, { action: 'run_status_unusual', status }); alarm(`!!! run ${c.runId} status is "${status}" (not "active"); it is the team's current run, so it is worked`); }
         c.lastStatus = status;
         await prepare(c);
+        if (!c.reconciled) await reconcileAll(c); // throws → loop error, retried next loop; nothing is worked or answered before it
         if (opt.evaluateRequested && c.kind !== 'dev' && !c.evaluateRefusedLogged) { c.evaluateRefusedLogged = true; alarm(`!!! --evaluate refused: run ${c.runId} is ${c.kind} (only dev runs can be evaluated)`); }
         const due = !c.passDone || loops - c.lastPassLoop >= opt.rescanLoops;
         if (!c.passPromise && !stopping && due) {
@@ -647,7 +770,17 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         }
         if (waitPass && c.passPromise) await c.passPromise;
         if (opt.dry) await peekEvents(c);
-        else if (c.pump && !stopping) await c.pump.once();
+        else if (c.pump && !stopping && !c.retired && !c.drainPromise) {
+          // In the background: a drain can wait behind a lead's call, and the loop must keep watching /runs/current.
+          c.drainPromise = c.pump.once()
+            .catch(e => {
+              if (e?.refusedByWatcher) return; // stopping or run retired: the event is redelivered to whoever handles it next
+              failures++; lastError = e.code || e.message;
+              record(c, { action: 'events_error', ...errInfo(e) }); say(`events error: ${e.code || e.message} (retrying next loop)`);
+            })
+            .finally(() => { c.drainPromise = null; });
+        }
+        if (waitPass && c.drainPromise) await c.drainPromise;
       }
       await checkAudit(c);
       await countOrders(c);
@@ -688,30 +821,39 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   }
 
   // Graceful stop: no new lead starts, in-flight conversations get `grace` seconds, open sessions are ended, state flushed.
-  async function stop({ graceMs = opt.grace * 1000 } = {}) {
-    if (stopping && ctx?.stopPromise) return ctx.stopPromise;
+  // After the grace period every write is refused (`halted`), so nothing can change on the server behind the final
+  // state flush; a lead cut off before its first contact is reconciled against the server by the next process.
+  function stop({ graceMs = opt.grace * 1000 } = {}) {
+    if (stopPromise) return stopPromise;
     stopping = true;
     loopController?.abort();
-    const c = ctx;
-    const work = (async () => {
-      if (!c) return;
-      if (c.passPromise) await Promise.race([c.passPromise, sleep(graceMs)]);
-      for (const [simId, meta] of [...c.openSims]) {
-        try {
-          await baseClient.endSimulation(simId, { disposition: 'follow_up_requested' }, { scope: simId });
-          record(c, { lead: meta.lead, action: 'session_ended_on_stop', simulation_id: simId });
-          say(`ended open session ${simId} of ${meta.lead} on stop`);
-        } catch (e) { record(c, { lead: meta.lead, action: 'session_end_on_stop_error', simulation_id: simId, ...errInfo(e) }); }
-        c.openSims.delete(simId);
-        const L = leadState(c, meta.lead);
-        L.done = true; L.reason = L.reason || 'interrupted_by_stop'; L.finished_at = stamp();
+    stopPromise = (async () => {
+      const c = ctx;
+      if (c) {
+        const pending = [c.passPromise, c.drainPromise].filter(Boolean);
+        if (pending.length) {
+          const graceCtl = new AbortController(); // the grace timer is cancelled as soon as the work is done
+          await Promise.race([Promise.allSettled(pending), sleep(graceMs, graceCtl.signal)]);
+          graceCtl.abort();
+        }
+        halted = true;
+        for (const [simId, meta] of [...c.openSims]) {
+          try {
+            await baseClient.endSimulation(simId, { disposition: 'follow_up_requested' }, { scope: simId });
+            record(c, { lead: meta.lead, action: 'session_ended_on_stop', simulation_id: simId });
+            say(`ended open session ${simId} of ${meta.lead} on stop`);
+          } catch (e) { record(c, { lead: meta.lead, action: 'session_end_on_stop_error', simulation_id: simId, ...errInfo(e) }); }
+          c.openSims.delete(simId);
+          const L = leadState(c, meta.lead);
+          if (!L.done || !L.finished_at) { L.done = true; L.reason = 'interrupted_by_stop'; L.finished_at = stamp(); }
+        }
+        record(c, { action: 'stopped' });
+        saveState(c);
       }
-      record(c, { action: 'stopped' });
-      saveState(c);
+      halted = true;
+      say(statusLine());
     })();
-    if (c) c.stopPromise = work;
-    await work;
-    say(statusLine());
+    return stopPromise;
   }
 
   return {
