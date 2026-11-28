@@ -103,3 +103,53 @@ test('rewind fork: restating the quote sells, closing with a written follow-up l
   assert.match(r.prefix[r.prefix.length - 1].text_en, /price feels a bit high/);
   assert.ok(r.legal_moves.includes('follow_up') && r.legacy_move === 'quote');
 });
+
+// The reason must never contradict the move. Live defect (shadow trace, lead_010 turn 1, "Fiyat ne kadar? Bir indirim
+// var mı?", no quote open): p 0.945 < threshold 0.974, the reason said "one more ask is worth $161 against $151 for
+// asking now" and the move was ask_to_buy. With no open quote, quote and ask_to_buy are the same action (H5): one ask
+// candidate, compared against the best genuinely waiting move.
+test('over random states, the move is an ask exactly when the reason says asking now (p at or above the line, or no waiting move)', async () => {
+  const B = require('../src/gc/kairos/belief');
+  const weights = B.loadWeights(); const twin = T.loadTwin();
+  assert.ok(weights && twin, 'shipped weights and twin load');
+  let a = 0x9e3779b9 >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const SIG = ['s_asks_price', 's_ack', 's_objection_value', 's_objection_time', 's_defers', 's_yes_unconditional', 's_yes_conditional', 's_asks_logistics', 's_asks_discount', 's_wants_channel'];
+  const TEXTS = ['Evet, konuşabiliriz. Fiyat ne kadar? Bir indirim var mı?', 'Açıkçası pahalı geldi.', 'Tamam, anladım.', 'Biraz düşüneyim, sonra dönerim.', 'Tarihler ne zaman?', 'Olur, alalım.'];
+  const d = createDeciderFor(weights, twin);
+  let asks = 0, waits = 0;
+  for (let i = 0; i < 300; i++) {
+    const quote_open = rnd() < 0.5 ? 1 : 0;
+    const terms_presented = quote_open && rnd() < 0.9 ? 1 : 0;
+    const asked = rnd() < 0.2 ? 1 : 0;
+    const turns_left = 1 + Math.floor(rnd() * 8);
+    const features = { n_turn: Math.floor(rnd() * 6), turns_left, n_misses: Math.floor(rnd() * 3), quote_open, terms_presented, asked, ch_voice: 1,
+      n_objections_raised: Math.floor(rnd() * 3), n_objections_answered: 0 };
+    for (const s of SIG) if (rnd() < 0.2) features[s] = 1;
+    const legal = ['answer', ...(rnd() < 0.8 ? ['quote'] : []), ...(rnd() < 0.8 ? ['ask_to_buy'] : []), ...(rnd() < 0.5 ? ['follow_up', 'end'] : [])];
+    const r = await d.decide({ runId: 'run_rs', leadId: `lead_${i}`, channel: 'voice', turn: features.n_turn, turnsLeft: turns_left, customerText: TEXTS[i % TEXTS.length], msgId: `m${i}`,
+      intent: 'question', legacyMove: legal[0], legalMoves: legal, features, quote: quote_open ? { quote_id: 'q', total_usd: 231.2 } : null, lang: 'tr' });
+    const fsr = r.foresight;
+    assert.ok(legal.includes(r.move), `legal move (${i})`);
+    const isAskMove = !features.asked && (r.move === 'ask_to_buy' || (r.move === 'quote' && !features.terms_presented));
+    const saysAsk = /asking now is worth/.test(r.why);
+    if (fsr.ask_move) {
+      assert.equal(isAskMove, saysAsk, `state ${i}: move ${r.move}, reason "${r.why}"`);
+      if (isAskMove) {
+        asks++;
+        assert.equal(r.move, fsr.ask_move, `one ask candidate (${i})`);
+        assert.ok(fsr.p >= fsr.threshold - 0.0015 || fsr.best_wait === null, `ask below the line (${i}): p ${fsr.p} < ${fsr.threshold}`);
+      } else {
+        waits++;
+        assert.ok(fsr.p <= fsr.threshold + 0.0015, `wait above the line (${i}): p ${fsr.p} > ${fsr.threshold}`);
+        assert.match(r.why, /below the .* line/);
+      }
+    } else {
+      assert.ok(!saysAsk, `no ask available, yet the reason says asking now (${i})`);
+    }
+  }
+  assert.ok(asks > 10 && waits > 10, `both branches exercised (asks ${asks}, waits ${waits})`);
+});
+function createDeciderFor(weights, twin) {
+  return D.createDecider({ mode: 'control', weights, twin, trace: false, n: 60, seed: 3, readSignals: async () => ({}) });
+}

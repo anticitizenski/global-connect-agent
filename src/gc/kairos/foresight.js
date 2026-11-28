@@ -118,8 +118,13 @@ function foresee(opts = {}) {
   // Each future i is one sampled customer world (seeded by i, shared by every candidate and policy: common random
   // numbers), evaluated under every continuation policy k ∈ {0, 1, …, horizon−1}; a waiting move is worth its best
   // policy. The policy set only grows with the horizon, so the value of waiting never falls as turns_left grows.
+  // Every legal move that IS an ask in this state is the same action (with no open quote, ask_to_buy fetches the quote
+  // and presents the terms first: agent hard rule H5; with no terms shown, quote states them). They form ONE ask
+  // candidate, valued by the rule (value(ask now)); none of them may be simulated as a waiting move, or the ask would
+  // bypass the threshold disguised as "one more turn".
+  const isAskNow = m => !s0.asked && (m === 'ask_to_buy' || (m === 'quote' && !s0.terms_presented));
   const order = T.MOVES.filter(m => legal.has(m));
-  const waits = order.filter(m => m !== askMove);
+  const waits = order.filter(m => m !== askMove && !(askMove && isAskNow(m)));
   const sims = askMove ? [...waits, askMove] : waits;
   const per = sims.length ? Math.max(10, Math.floor(n / sims.length)) : 0;
   const policies = [];
