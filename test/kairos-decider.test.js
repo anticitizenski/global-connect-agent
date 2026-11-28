@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const T = require('../src/gc/kairos/twin-model');
 const trace = require('../src/gc/kairos/trace');
-const { createDecider, labelText } = require('../src/gc/kairos/decider');
+const { createDecider, labelText, labelByRules } = require('../src/gc/kairos/decider');
 const X = require('./kairos-twin-fixtures');
 
 const twin = T.fitTwin(X.genRows(X.MIX));
@@ -103,6 +103,17 @@ test('a spent ask shows the blocked candidate in the trace', async () => {
   assert.equal(line.foresight.candidates.filter(c => c.blocked).length, 1);
 });
 
+test('with the real signals.js and belief.js (no injection) the trace still validates', async () => {
+  const dir = tmp();
+  const d = createDecider({ twin, traceDir: dir, seed: 5 });
+  const r = await d.decide(ctx({ customerText: 'Bileti nasıl alabilirim? Ödeme linki gönderir misiniz?' }));
+  assert.ok(r.foresight, r.why);
+  assert.ok(ctx().legalMoves.includes(r.move));
+  const [line] = readLines(dir, 'run_t1');
+  assert.deepEqual(trace.validateTurn(line), []);
+  for (const c of line.readiness.contrib) assert.ok(Math.abs(c.delta) <= 1, 'delta is a share of 1, not points');
+});
+
 test('no weights or no twin: the legacy move and "no model loaded"', async () => {
   for (const o of [{ weights: null }, { twin: null }, { weights: null, twin: null }]) {
     const r = await mk({ trace: false, ...o }).decide(ctx({ legacyMove: 'discover' }));
@@ -141,7 +152,7 @@ test('labelText reads the customer engine\'s lines', () => {
   const cases = {
     'That price works. Yes, I would like to buy it, let us proceed.': 'yes',
     'Evet, eğer EARLY20 de uygulanırsa.': 'yes_if',
-    'Evet, buyrun. Networking benim sektörüme gerçekten uygun olacak mı?': 'question',
+    'Evet, buyrun. Programın detayları net değil gibi; neler planlanıyor?': 'question',
     'Yurt dışından İstanbul’a gelmek pahalı; uçak ve otel masrafına değer mi emin değilim.': 'objection',
     'Detayları WhatsApp ile gönderirseniz memnun olurum.': 'later',
     'Beklediğim cevapları alamadım, şimdilik ilgilenmiyorum. İyi günler.': 'no',
@@ -150,6 +161,26 @@ test('labelText reads the customer engine\'s lines', () => {
     'Bu cevap işime yaradı.': 'ack',
     '': 'silent',
   };
-  for (const [t, l] of Object.entries(cases)) assert.equal(labelText(t), l, t);
+  for (const [t, l] of Object.entries(cases)) {
+    assert.equal(labelText(t), l, `signals: ${t}`);
+    assert.equal(labelByRules(t), l, `fallback rules: ${t}`);
+  }
   assert.equal(labelText(null), 'silent');
+  // Builder A's reader is the one reader: a doubt about fit is an objection (s_objection_other) for the twin too.
+  assert.equal(labelText('Evet, buyrun. Networking benim sektörüme gerçekten uygun olacak mı?'), 'objection');
+});
+
+test('a 200,000-character customer line without punctuation is labelled in under 50 ms', async () => {
+  const long = 'detayları whatsapp e-posta gönder yaz send write '.repeat(4200).slice(0, 200000);
+  assert.equal(long.length, 200000);
+  for (const fn of [labelText, labelByRules]) {
+    const t0 = performance.now();
+    fn(long);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 50, `${fn.name}: ${ms.toFixed(1)} ms`);
+  }
+  const t0 = performance.now();
+  const r = await mk({ trace: false }).decide(ctx({ customerText: long }));
+  assert.ok(r.foresight, 'decide still runs');
+  assert.ok(performance.now() - t0 < 200);
 });

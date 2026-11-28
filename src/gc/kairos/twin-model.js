@@ -231,9 +231,9 @@ function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
       const members = famKeys.filter((_, i) => assign[i] === j);
       if (!members.length) continue;
       const hrows = members.flatMap(f => fam.get(f));
-      const { cells, moves } = countTables(hrows);
+      const { cells, moves, glob } = countTables(hrows);
       twin.hypotheses.push({ id: `h${twin.hypotheses.length + 1}`, label: names[j], prior: hrows.length / all.length, families: members.length,
-        centroid: Object.fromEntries(DIMS.map(d => [d, Math.round(cent[j][d] * 1000) / 1000])), cells, moves });
+        centroid: Object.fromEntries(DIMS.map(d => [d, Math.round(cent[j][d] * 1000) / 1000])), cells, moves, glob });
     }
   }
   // Hold-out by family: next-label log loss and accuracy against the label-frequency baseline.
@@ -241,17 +241,33 @@ function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
     const isHold = f => (fnv(`kairos-twin:${f}`) % 1000) / 1000 < holdout;
     const train = all.filter(r => !isHold(familyOf(r))); const test = all.filter(r => isHold(familyOf(r)));
     if (train.length && test.length) {
-      const t2 = { ...countTables(train), alpha, labels: LABELS };
-      let ll = 0, llb = 0, hit = 0;
+      // Three predictors of the next label on held-out families: the label frequency (baseline), the twin's cell,
+      // and the cell mixed over customer types weighed by Bayes on the conversation so far (what foresight uses).
+      const t2 = fitTwin(train, { k, alpha, holdout: 0 });
+      let ll = 0, llb = 0, llm = 0, hit = 0, hitm = 0;
       const base = probsFrom(t2.glob, null, 1);
-      for (const r of test) {
-        const p = cellProbs(t2, stateOf(r.features), r.move);
-        const li = LI[r.customer_next];
-        ll -= Math.log(p[li]); llb -= Math.log(base[li]);
-        if (p.indexOf(Math.max(...p)) === li) hit++;
+      const hmap = new Map(t2.hypotheses.map(h => [h.id, h]));
+      const convs = new Map();
+      for (const r of test) { const c = String(r.conv_id ?? ''); if (!convs.has(c)) convs.set(c, []); convs.get(c).push(r); }
+      for (const list of convs.values()) {
+        list.sort((x, y) => num(x.turn) - num(y.turn));
+        const hist = [];
+        for (const r of list) {
+          const s = stateOf(r.features); const li = LI[r.customer_next];
+          const p = cellProbs(t2, s, r.move);
+          const ws = hypotheses(t2, hist);
+          const pm = new Array(LABELS.length).fill(0);
+          for (const w of ws) cellProbs(t2, s, r.move, hmap.get(w.id) || null).forEach((x, i) => { pm[i] += w.weight * x; });
+          ll -= Math.log(p[li]); llb -= Math.log(base[li]); llm -= Math.log(Math.max(1e-12, pm[li]));
+          if (p.indexOf(Math.max(...p)) === li) hit++;
+          if (pm.indexOf(Math.max(...pm)) === li) hitm++;
+          hist.push({ state: s, move: r.move, label: r.customer_next });
+        }
       }
-      twin.metrics = { holdout_rows: test.length, holdout_families: new Set(test.map(familyOf)).size,
-        logloss: round(ll / test.length, 4), logloss_baseline: round(llb / test.length, 4), accuracy: round(hit / test.length, 4) };
+      const N = test.length;
+      twin.metrics = { holdout_rows: N, holdout_families: [...new Set(test.map(familyOf))].sort(),
+        logloss_baseline: round(llb / N, 4), logloss_cell: round(ll / N, 4), logloss_types: round(llm / N, 4),
+        accuracy_cell: round(hit / N, 4), accuracy_types: round(hitm / N, 4) };
     }
   }
   return twin;
@@ -273,15 +289,21 @@ function moveProbs(twin, move) {
 }
 // Posterior mean of the cell's Dirichlet. `hyp` (a hypothesis object) uses its own counts, backed off to an even mix
 // of the global cell and the type's own reply distribution for that move (so an unseen cell still tells types apart).
+// Nested shrinkage multiplies small numbers (a label never seen for a move ends near 1e-7 in a well-populated cell),
+// so every returned distribution keeps a uniform floor: EPS of the mass is spread evenly over all labels.
+const EPS = 0.02;
+const floor = p => p.map(x => (1 - EPS) * x + EPS / p.length);
 function cellProbs(twin, state, move, hyp = null) {
   const a = twin.alpha || ALPHA;
   const k = typeof state === 'string' ? state : keyOf(state);
   const mp = moveProbs(twin, move);
   const g = probsFrom(((twin.cells || {})[k] || {})[move], mp, a.cell);
-  if (!hyp) return g;
-  const hm = probsFrom((hyp.moves || {})[move], mp, a.move);
+  if (!hyp) return floor(g);
+  // The type's reply to this move, backed off to the type's replies overall, then to everyone's reply to this move.
+  const hg = probsFrom(hyp.glob, probsFrom(twin.glob, null, a.global), a.move);
+  const hm = probsFrom((hyp.moves || {})[move], hg.map((x, i) => 0.5 * x + 0.5 * mp[i]), a.move);
   const prior = g.map((x, i) => 0.5 * x + 0.5 * hm[i]);
-  return probsFrom(((hyp.cells || {})[k] || {})[move], prior, a.hyp);
+  return floor(probsFrom(((hyp.cells || {})[k] || {})[move], prior, a.hyp));
 }
 // How much the table actually knows about a cell (0 = nothing seen).
 function cellCount(twin, state, move) { return sum(((twin.cells || {})[typeof state === 'string' ? state : keyOf(state)] || {})[move] || zeros()); }
@@ -354,11 +376,12 @@ function readRows(files) {
 function main(argv) {
   const arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
   const corpus = arg('--corpus');
-  if (!corpus) { console.error('usage: twin-model.js --corpus "<glob>" [--out twin.json] [--holdout 0.2] [--k 5]'); return 2; }
+  if (!corpus) { console.error('usage: twin-model.js --corpus "<glob>" [--out twin.json] [--holdout 0.2] [--k 5] [--source "<where the rows came from>"]'); return 2; }
   const files = corpus.split(',').flatMap(expandGlob);
   if (!files.length) { console.error(`no corpus files match ${corpus}`); return 2; }
   const twin = fitTwin(readRows(files), { holdout: arg('--holdout') ? Number(arg('--holdout')) : 0.2, k: arg('--k') ? Number(arg('--k')) : 5 });
   twin.trained_on.files = files.map(f => path.basename(f));
+  twin.trained_on.corpus = arg('--source') || corpus;
   const out = arg('--out') || DEFAULT_PATH;
   fs.writeFileSync(out, `${JSON.stringify(twin)}\n`);
   console.log(JSON.stringify({ out, trained_on: twin.trained_on, metrics: twin.metrics, hypotheses: twin.hypotheses.map(h => ({ id: h.id, label: h.label, prior: round(h.prior), families: h.families })) }, null, 2));

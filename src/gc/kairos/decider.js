@@ -17,26 +17,49 @@ const F = require('./foresight');
 const trace = require('./trace');
 
 const r3 = x => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null);
-const usd = x => `$${Math.round(x)}`;
+const usd = x => `${x < 0 ? '-' : ''}$${Math.abs(Math.round(x))}`;
 const short = (s, n = 80) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const NOUN = { discover: 'question about the need', answer: 'answer', quote: 'quote', ask_to_buy: 'ask', follow_up: 'written follow-up', end: 'goodbye' };
 
 function tryRequire(name) { try { return require(name); } catch { return null; } }
 
 // ------------------------------------------------------------------ labelling a real customer line (for observe)
+// Customer text is untrusted input: every reader truncates it first, and no pattern has an unbounded gap.
+const MAX_TEXT = 2000;
+const clip = text => (text == null ? '' : String(text).slice(0, MAX_TEXT));
 const RE = {
   stop: /aramay[ıi]n|yazmay[ıi]n|mesaj atmay[ıi]n|göndermeyin|geçmeyin|ulaşmay[ıi]n|listeden çıkar|don.?t (?:call|text|e-?mail|message|contact)|do not (?:call|text|e-?mail|message|contact)|stop (?:call|messag|contact|text)|unsubscribe|remove me/i,
   no: /ilgilenmiyorum|ilgimi çekmiyor|vazgeçiyorum|not interested|no longer interested|almak istemiyorum|istemiyorum|no thanks|hayır/i,
-  later: /(?:gönder|yaz|ilet|send|write|e-?posta ile|by e-?mail|on whatsapp|whatsapp(?:’|')?tan)[^.?!]*(?:whatsapp|e-?posta|e-?mail|detay|details)|(?:whatsapp|e-?posta|e-?mail)[^.?!]*(?:gönder|yaz|send|write)|düşüneyim|düşünmem lazım|sonra (?:dönerim|konuşalım)|think about it|get back to you|later/i,
+  later: /(?:gönder|yaz|ilet|send|write|e-?posta ile|by e-?mail|on whatsapp|whatsapp(?:’|')?tan)[^.?!]{0,80}(?:whatsapp|e-?posta|e-?mail|detay|details)|(?:whatsapp|e-?posta|e-?mail)[^.?!]{0,80}(?:gönder|yaz|send|write)|düşüneyim|düşünmem lazım|sonra (?:dönerim|konuşalım)|think about it|get back to you|later/i,
   buy: /satın al|alıyorum|devam edelim|let(?:'| u)s proceed|let'?s do it|i(?:'| woul)d like to buy|i(?:'| wi)ll buy|yes,? please|book it/i,
   cond: /(?<!\p{L})(?:but|if|unless|provided|once|wait|ama|eğer|şayet|şartıyla|koşuluyla|ancak|fakat|dur|varsa|olursa)(?!\p{L})/iu,
   objection: /pahalı|yüksek geliyor|emin değilim|değer mi|kararsız|expensive|too high|not sure|worth it|is it worth|concern|endişe|garanti mi|guaranteed\?/i,
   bye: /görüşürüz|goodbye|\bbye\b|iyi günler|have a nice day|take care/i,
   yes: /^(?:\W*)(?:evet|yes|yeah|sure|elbette)(?!\p{L})/iu,
 };
-function labelText(text) {
-  if (text == null || !String(text).trim()) return 'silent';
-  const t = String(text);
+// Label of a customer line. One reader of customer text: builder A's rule signals (signals.readSignalsSync) when the
+// module is there, mapped to the twin's labels; the patterns below are only the fallback when it is not.
+const on = (s, k) => Number(s[k]) >= 0.5;
+function labelFromSignals(s, t) {
+  if (on(s, 's_stop')) return 'stop';
+  if (on(s, 's_no')) return 'no';
+  if (on(s, 's_yes_conditional')) return 'yes_if';
+  if (on(s, 's_yes_unconditional')) return 'yes';
+  if (on(s, 's_defers') || on(s, 's_wants_channel')) return 'later';
+  if (Object.keys(s).some(k => k.startsWith('s_objection_') && on(s, k))) return 'objection';
+  if (on(s, 's_asks_question') || on(s, 's_unanswered') || Object.keys(s).some(k => k.startsWith('s_asks_') && on(s, k))) return 'question';
+  return RE.bye.test(t) ? 'bye' : 'ack';
+}
+function labelText(text, ctx = {}) {
+  const t = clip(text);
+  if (!t.trim()) return 'silent';
+  const S = tryRequire('./signals');
+  if (S && S.readSignalsSync) { try { return labelFromSignals(S.readSignalsSync(t, ctx) || {}, t); } catch { /* fall back */ } }
+  return labelByRules(t);
+}
+function labelByRules(text) {
+  const t = clip(text);
+  if (!t.trim()) return 'silent';
   if (RE.stop.test(t)) return 'stop';
   if (RE.no.test(t)) return 'no';
   const buy = RE.buy.test(t);
@@ -101,7 +124,7 @@ function createDecider(opts = {}) {
     try {
       const st = leads.get(ctx.leadId);
       if (!st || !st.pending || st.pending.observed) return null;
-      const label = labelText(customerText);
+      const label = labelText(customerText, { lang: ctx.lang, channel: ctx.channel });
       st.pending.observed = true;
       st.history.push({ state: st.pending.state, move: st.pending.move, label });
       const rec = { run_id: st.pending.run_id, lead_id: ctx.leadId, turn: st.pending.turn, actual_msg_id: msgId ?? null, actual_label: label, hit: label === st.pending.label };
@@ -121,12 +144,13 @@ function createDecider(opts = {}) {
       if (!st.belief) st.belief = newBelief();
       if (st.pending && !st.pending.observed && ctx.customerText !== undefined) observe(ctx, { msgId: ctx.msgId ?? null, customerText: ctx.customerText });
 
-      const signals = await readSignals(ctx.customerText || '', ctx);
+      const text = clip(ctx.customerText);
+      const signals = await readSignals(text, ctx);
       const features = { ...(ctx.features || {}), ...signals };
       if (features.turns_left === undefined && typeof ctx.turnsLeft === 'number') features.turns_left = ctx.turnsLeft;
       if (features.n_turn === undefined && typeof ctx.turn === 'number') features.n_turn = ctx.turn;
       if (ctx.quote && features.quote_open === undefined) features.quote_open = 1;
-      const b = st.belief.update(features, { msgId: ctx.msgId ?? null, text: ctx.customerText ?? null, turn: ctx.turn }) || {};
+      const b = st.belief.update(features, { msgId: ctx.msgId ?? null, text: ctx.customerText == null ? null : text, turn: ctx.turn }) || {};
       const p = typeof b.p === 'number' ? b.p : 0.5;
 
       const legal = Array.isArray(ctx.legalMoves) && ctx.legalMoves.length ? ctx.legalMoves : T.MOVES;
@@ -140,9 +164,10 @@ function createDecider(opts = {}) {
 
       // Contributions of the customer's words to readiness (signals read from this line).
       const sig = new Set(Object.keys(signals).filter(k => Number(signals[k]) > 0));
-      const fresh = (b.contrib || []).filter(c => c && sig.has(c.feature) && Math.abs(Number(c.delta) || 0) >= 0.005)
+      // belief.js reports delta in percentage points; the trace carries a share of 1 (+0.11 = +11 points).
+      const fresh = (b.contrib || []).filter(c => c && sig.has(c.feature) && Math.abs(Number(c.delta) || 0) >= 0.5)
         .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, 3)
-        .map(c => ({ msg_id: ctx.msgId ?? null, quote: short(ctx.customerText, 80), delta: r3(Number(c.delta)), signal: c.feature }));
+        .map(c => ({ msg_id: ctx.msgId ?? null, quote: short(text, 80), delta: r3(Number(c.delta) / 100), signal: c.feature }));
       st.contrib = [...st.contrib, ...fresh].slice(-6);
 
       // Prediction: the most likely next customer label for the chosen move, mixed over customer types.
@@ -200,4 +225,4 @@ function explain(fs, chosen) {
   return `readiness ${p} is below the ${th} line with ${turns}: one more ${NOUN[chosen.move] || chosen.move} is worth ${usd(chosen.value_usd)} against ${usd(fs.value_ask)} for asking now`;
 }
 
-module.exports = { createDecider, labelText, explain, traceCandidates };
+module.exports = { createDecider, labelText, labelByRules, labelFromSignals, MAX_TEXT, explain, traceCandidates };

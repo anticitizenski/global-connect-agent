@@ -58,10 +58,13 @@ const MIX = [{ type: 'buyer', families: 4, convs: 40 }, { type: 'objector', fami
   { type: 'deferrer', families: 3, convs: 40 }, { type: 'optout', families: 2, convs: 40 }];
 // Readiness weights in the README shape: an answered question raises it, a defer or objection lowers it.
 const WEIGHTS = { version: 1, intercept: -0.4, weights: { s_asks_how_to_buy: 2.2, s_yes_unconditional: 3, s_ack: 0.6, s_objection_value: -0.8, s_defers: -1, s_no: -3, s_stop: -4, quote_open: 0.3 } };
+// Same shape as belief.readiness: delta in percentage points.
 const logistic = (w, f) => {
   let z = w.intercept; const contrib = [];
-  for (const [k, v] of Object.entries(w.weights)) { const x = Number(f[k]) || 0; z += v * x; if (x) contrib.push({ feature: k, value: x, weight: v, delta: v * x }); }
-  return { p: 1 / (1 + Math.exp(-z)), logit: z, contrib };
+  for (const [k, v] of Object.entries(w.weights)) { const x = Number(f[k]) || 0; z += v * x; if (x) contrib.push({ feature: k, value: x, weight: v, dlogit: v * x }); }
+  const p = 1 / (1 + Math.exp(-z));
+  for (const c of contrib) c.delta = 100 * p * (1 - p) * c.dlogit;
+  return { p, logit: z, contrib };
 };
 
 module.exports = { genRows, TYPES, MIX, SIG, WEIGHTS, logistic, mulberry32 };

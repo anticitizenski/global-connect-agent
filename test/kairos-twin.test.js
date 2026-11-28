@@ -77,10 +77,11 @@ test('customer types are clustered from behaviour and weighed by Bayes', () => {
   assert.deepEqual(T.hypotheses({ hypotheses: [] }, []), [{ id: 'h1', label: 'average customer', weight: 1 }]);
 });
 
-test('fitTwin reports a hold-out by family that beats the label-frequency baseline', () => {
+test('fitTwin reports a hold-out by family: cell and type mixture beat the label-frequency baseline', () => {
   const twin = T.fitTwin(X.genRows(X.MIX));
   assert.ok(twin.metrics.holdout_rows > 0);
-  assert.ok(twin.metrics.logloss < twin.metrics.logloss_baseline, JSON.stringify(twin.metrics));
+  assert.ok(twin.metrics.logloss_types < twin.metrics.logloss_baseline, JSON.stringify(twin.metrics));
+  assert.ok(twin.metrics.logloss_cell < twin.metrics.logloss_baseline, JSON.stringify(twin.metrics));
   assert.equal(twin.trained_on.families, 16);
   assert.ok(twin.label_signals.question.s_asks_how_to_buy > 0.9, 'label → signal effect is learned from the next row');
 });
