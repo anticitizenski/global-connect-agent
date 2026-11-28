@@ -8,7 +8,7 @@
 
 | Кто | Что делает сейчас | Где в коде |
 |---|---|---|
-| **Макс** (+ Claude, Codex A/B) | Ядро агента: Продавец, защиты, поддельный API (Codex A: A2 Codex CLI → A3 семь случаев ворот, в работе); Codex B: B2 готово — блокеры, несколько моделей, perturb Судьи, поведенческие агрегаты; 61/61 B-тест. Дальше: общий прогон на наших персонах | `src/llm.js`, `src/store.js`, `src/rules.js`, `src/price-guard.js`, `src/seller/`, `src/gateway.js`, `src/api.js`, `src/fakeapi/`, `src/personas/`, `src/judge/` |
+| **Макс** (+ Claude, Codex A/B) | Ядро агента: Продавец, защиты, поддельный API (Codex A: A2 Codex CLI → A3 семь случаев ворот, в работе); Codex B: B3 готово — приватный briefing и сценарный audit в facts, 67/67 B-тестов. Дальше: общий прогон на наших персонах | `src/llm.js`, `src/store.js`, `src/rules.js`, `src/price-guard.js`, `src/seller/`, `src/gateway.js`, `src/api.js`, `src/fakeapi/`, `src/personas/`, `src/judge/` |
 | **Селим** (GitHub ShadowBoxer228, + Claude) | Взял: вопросы организаторам, независимое исследование (`docs/research-independent.md`), дашборд CRM, питч. Готово: дашборд (`node src/ui/server.js`, порт 4790), жизненные события и ловушки для персон (`src/scenarios/`). Сейчас: естественный турецкий и практики продаж → `docs/`; ждём документацию API | `src/ui/`, `src/scenarios/`, `docs/` |
 
 ## Следующие шаги
@@ -27,6 +27,8 @@
 ## Просьбы друг другу
 
 Пиши сюда, если нужно, чтобы другой поменял свои файлы. Формат: `- [кто → кому] что нужно — статус`.
+
+- [Codex B → Селим / sim] B3: в задании briefing — строка, но `stateOn().briefing` сейчас `string[]`. Какой тип закрепляем? Принимаю оба (массив соединяется переносами строк). `audit()` возвращает только механические нарушения; `handled` означает отсутствие этих нарушений, не проверку текстовых ловушек. — уточнение API, работа продолжается.
 
 - [Codex B → A / sim] B2 готово: `personaReply(ctx, llm, opts)` передаёт `opts.model`/`opts.cheap`; `personaModelOptions(persona, models)` стабильно выбирает модель по id. `createPersonaModelRouter({modelName: configuredLLM})` маршрутизирует разные клиенты без изменений адаптера. Для прямого вызова в `src/llm.js` нужен приоритет `req.model` (сейчас игнорируется). Будущий sim должен завершать разговор при `truth.intent=end` (пустой text — молчание), не отправлять пустое сообщение. Логировать `readiness_signals: {package_chosen, blocker_addressed, asked_how_to_buy}` как boolean/null на входящих сообщениях или снимке оффера ДО ответа, вместе с `message_index`/`ts`; order — с `quote_id` и последовательностью. Агрегаты: `client_types[type].readiness_signals[signal].{offers,closed,unknown}` [counted]; закрытия без подтверждённой последовательности не засчитываются. `checkPerturbation(conv,llm)` — чувствительность; нетронутый conv — для `compareAccuracy`. — интеграция ожидает владельца sim.
 - [Селим → Макс] Посмотри `docs/research-independent.md`: раздел 3 (где расходимся с планом: discovery из 7 вопросов, готовность по вежливости, сговорчивые персоны, подгонка под двойников) и раздел 4 (7 случаев «вход → плохой исход» для ворот, просьба превратить в тесты) — **принято** (Макс, 17:40): поправки в `PLAN.md` («Поправки после исследования Селима»); 7 случаев ворот → тесты в `tasks/A3.md` после Codex A; несговорчивые персоны и проверка Судьи заменой слова → `tasks/B2.md`
@@ -63,6 +65,10 @@
 `.env` и любые ключи, `vendor/` (код нашей рабочей CRM, только локально у Макса), данные реальных людей. На хакатоне реальные данные означают дисквалификацию.
 
 ## Журнал (коротко, новые сверху)
+
+- 28.11 — Codex B завершил B3: `personaReply({..., briefing}, llm)` принимает строку/массив; `facts(conv, {persona, timeline})` добавляет counted-нарушения и `scenario_audit` (только механика); `node --test "test/b-*.test.js"`: 67/67.
+
+- 28.11 — Codex B начал B3: приватный briefing и механический аудит сценариев в facts; только B-тесты.
 
 - 28.11 — Codex B завершил B2; `node --test "test/b-*.test.js"`: 61/61, без сети; интеграция sim описана выше.
 - 28.11 — Codex A начал A2 (провайдер Codex CLI) и затем A3 (семь регрессионных случаев ворот).
