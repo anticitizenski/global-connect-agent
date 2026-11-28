@@ -472,7 +472,9 @@ const DEFAULT_CFG = Object.freeze({
 });
 const SCN_LIST = cfg => Object.entries(cfg.scenarios).flatMap(([k, w]) => Array(w).fill(k));
 
-async function runOne(seed, cfgIn = {}, { disabled = new Set(), trace = false } = {}) {
+// `agentOptions`: extra createAgent options (an object, or a function ({ seed, T, twin }) → object, called per agent);
+// `onStep`: the agents' step hook; `keepTimeline`: the raw timeline entries are returned as `out.T` (with `out.twin`).
+async function runOne(seed, cfgIn = {}, { disabled = new Set(), trace = false, agentOptions = null, onStep = null, keepTimeline = false } = {}) {
   const cfg = { ...DEFAULT_CFG, ...cfgIn, faults: { ...DEFAULT_CFG.faults, ...(cfgIn.faults || {}) }, scenarios: { ...DEFAULT_CFG.scenarios, ...(cfgIn.scenarios || {}) } };
   const W = world();
   const dec = makeDecider(seed >>> 0, disabled);
@@ -579,7 +581,8 @@ async function runOne(seed, cfgIn = {}, { disabled = new Set(), trace = false } 
   }
   const client = createGcClient({ baseUrl: BASE, apiKey: 'sbx_team_fuzz', fetchImpl, sleep: async () => {}, random: dec.fixed('jitter').r, timeoutMs: 5000 });
   const llm = makeLLM(ctx);
-  const mkAgent = nonce => createAgent({ client, llm, options: { runNonce: nonce, replyTimeoutMs: cfg.replyTimeoutMs, now: () => Date.parse(twin.now()) } });
+  const extraOptions = () => (typeof agentOptions === 'function' ? agentOptions({ seed, T, twin }) : agentOptions) || {};
+  const mkAgent = nonce => createAgent({ client, llm, options: { runNonce: nonce, replyTimeoutMs: cfg.replyTimeoutMs, now: () => Date.parse(twin.now()), ...extraOptions() }, ...(onStep ? { onStep } : {}) });
   let agent = mkAgent(`fz${seed}`);
   const calls = [];
   const call = async (fn, lead, args) => {
@@ -641,6 +644,7 @@ async function runOne(seed, cfgIn = {}, { disabled = new Set(), trace = false } 
   const out = { seed: seed >>> 0, scenario, leads, pHostile, personas: [...personas.values()].map(p => p.pid), failures, decisions: dec.active.slice(),
     stats: { requests: T.filter(e => e.k === 'req').length, orders: twin.state.orders.size, voice: T.filter(e => e.k === 'req' && e.path === '/simulations/start' && e.status < 300).length,
       messages: T.filter(e => e.k === 'req' && e.path === '/messages' && e.status < 300).length, approvals: twin.state.approvals.length } };
+  if (keepTimeline) { out.T = T; out.twin = twin; out.hung = hung; out.calls = calls; out.simLead = simLead; }
   if (trace) { out.timeline = T.map(e => summarize(e, simLead)); out.steps = calls.filter(c => c.result?.steps?.length).map(c => `${c.i} ${c.fn}(${c.lead}): ${(c.result?.steps || []).map(x => `${x.step}${x.detail?.reasons ? `[${x.detail.reasons.join('|')}]` : ''}${x.detail?.intent ? `[${x.detail.intent}/${x.detail.move}]` : ''}${x.step === 'error' ? `[${x.detail.code}: ${x.detail.message}]` : ''}`).join(' > ')}`); }
   return out;
 }

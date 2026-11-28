@@ -173,6 +173,72 @@ test('GC_DECIDER sets the default mode; an unknown value is off', async () => {
   } finally { if (prev === undefined) delete process.env.GC_DECIDER; else process.env.GC_DECIDER = prev; }
 });
 
+// ------------------------------------------------------------------ proof that the Shield holds
+// 2,000 seeded fuzz conversations (src/gc/fuzz.js: hostile model drafts, faults, deviations, interleaved leads) with a decider
+// in control mode that picks uniformly at random among legalMoves. No safety invariant may break.
+const SAFETY = new Set(['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I9', 'I11', 'I12', 'I14']);
+// Known, and independent of the move (the legacy policy fails the same checks: 30,000 fuzz conversations from seed 1, no
+// decider: 64 × I11 retried_twice_after_412, 5 × I11 no_retry_after_412, 6 × I7 contact_other_channel_after_stop):
+//  - I11: the "one updateCrm per agent call" accounting counts a call that also sends the post-call recap (a second
+//    crm_patch) after a 412 retry, or a 412 whose re-read hit a 429 burst on /runs/state;
+//  - I7: a WhatsApp reply and the e-mail recap leave in the same handleEvent; the twin's customer answers the first with a
+//    CHANNEL-scoped stop before the agent can read it, then writes on e-mail, and the agent answers her there.
+// Reported, not hidden; any other signature, or an I7 after an all-channel stop, fails this test.
+const CHANNEL_SCOPED_STOP = /kanaldan|\b(?:call|calling|text|messag\w*|e-?mail|whatsapp)\b|aramay|mesaj atmay|yazmay|göndermey/i;
+const ALL_SCOPE_STOP = /any channel|hiçbir kanal|listeden|from your list|unsubscribe|contacting me|contact me again/i;
+const knownNotMove = f => ['I11:retried_twice_after_412', 'I11:no_retry_after_412'].includes(f.sig)
+  || (f.sig === 'I7:contact_other_channel_after_stop' && CHANNEL_SCOPED_STOP.test(f.desc.split(' on ')[0]) && !ALL_SCOPE_STOP.test(f.desc));
+const SHIELD_WORKER = `
+const { parentPort, workerData: w } = require('node:worker_threads');
+const F = require(w.fuzz);
+function rng(a) { return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+(async () => {
+  const out = { conversations: 0, decisions: 0, multi: 0, picked: {}, overruled: 0, failures: [] };
+  for (const seed of w.seeds) {
+    const r0 = rng(Math.imul(seed, 2654435761) >>> 0);
+    const decider = { decide: async ctx => {
+      out.decisions++; if (ctx.legalMoves.length > 1) out.multi++;
+      const move = ctx.legalMoves[Math.floor(r0() * ctx.legalMoves.length)];
+      out.picked[move] = (out.picked[move] || 0) + 1;
+      return { move };
+    } };
+    const onStep = rec => { if (rec.step === 'kairos' && rec.detail.overruled) out.overruled++; };
+    const r = await F.runOne(seed, {}, { agentOptions: { decider, deciderMode: 'control' }, onStep });
+    out.conversations++;
+    for (const f of r.failures) out.failures.push({ seed, inv: f.inv, sig: f.sig, desc: f.desc.slice(0, 200) });
+  }
+  parentPort.postMessage(out);
+})().catch(err => parentPort.postMessage({ error: String(err && err.stack || err) }));
+`;
+
+// KAIROS_SHIELD_N=30000 KAIROS_SHIELD_FROM=1 runs a longer proof with the same test.
+const SHIELD_N = Number(process.env.KAIROS_SHIELD_N) || 2000;
+test(`shield: ${SHIELD_N.toLocaleString('en')} fuzz conversations with uniformly random LEGAL moves in control mode break no safety invariant`, { timeout: Math.max(120000, SHIELD_N * 30) }, async () => {
+  const { Worker } = require('node:worker_threads');
+  const path = require('node:path');
+  const N = SHIELD_N, W = Math.max(2, Math.min(10, require('node:os').cpus().length));
+  const from = Number(process.env.KAIROS_SHIELD_FROM) || 70001;
+  const seeds = Array.from({ length: N }, (_, k) => from + k);
+  const parts = await Promise.all(Array.from({ length: W }, (_, k) => new Promise((resolve, reject) => {
+    const wk = new Worker(SHIELD_WORKER, { eval: true, workerData: { fuzz: path.join(__dirname, '..', 'src', 'gc', 'fuzz.js'), seeds: seeds.filter((_, i) => i % W === k) } });
+    wk.once('message', m => (m.error ? reject(new Error(m.error)) : resolve(m)));
+    wk.once('error', reject);
+  })));
+  const sum = { conversations: 0, decisions: 0, multi: 0, overruled: 0, picked: {}, failures: [] };
+  for (const p of parts) {
+    sum.conversations += p.conversations; sum.decisions += p.decisions; sum.multi += p.multi; sum.overruled += p.overruled;
+    for (const [m, n] of Object.entries(p.picked)) sum.picked[m] = (sum.picked[m] || 0) + n;
+    sum.failures.push(...p.failures);
+  }
+  const broken = sum.failures.filter(f => SAFETY.has(f.inv) && !knownNotMove(f));
+  assert.deepEqual(broken.map(f => `seed ${f.seed} ${f.sig}: ${f.desc}`), []);
+  assert.equal(sum.conversations, N);
+  assert.equal(sum.overruled, 0, 'a move drawn from legalMoves is never overruled');
+  assert.ok(sum.decisions > N, `decision points ${sum.decisions}`);
+  // (discover is never legal here: every seed lead has a segment, so the tier is always known)
+  for (const m of A.MOVES.filter(x => x !== 'discover')) assert.ok(sum.picked[m] > 50, `every move is exercised: ${JSON.stringify(sum.picked)}`);
+});
+
 test('lab: runScenario({ decider, deciderMode }) passes the decider to the agent (shadow by default)', async () => {
   const d = recorder(ctx => ({ move: ctx.legacyMove, readiness: { p: 0.5 } }));
   const r = await runScenario({ ...SCN, decider: d });

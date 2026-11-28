@@ -1242,16 +1242,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     return decider;
   }
-  // Conversation state the features need and memory does not keep elsewhere (per lead, reset with the run).
-  function noteKairosTurn(mem, text) {
-    const k = mem.kairos || (mem.kairos = { turns: 0, misses: 0, raised: 0, answered: 0, open: false });
+  // Conversation state the features need and memory does not keep elsewhere (per lead, reset with the run). Kept only
+  // while the hook is on. Same definitions as the corpus built from logs (src/gc/kairos/corpus.js): every customer line
+  // with an objection counts as raised; objections on earlier lines (the agent has replied to them) count as answered.
+  // An objection is read by the signal reader (src/gc/kairos/signals.js, or opt.kairosSignals) when there is one, else by
+  // the agent's own objection rules.
+  let signalReader;
+  function objectionLine(text, channel) {
+    if (signalReader === undefined) {
+      signalReader = typeof opt.kairosSignals === 'function' ? opt.kairosSignals : null;
+      if (!signalReader) { try { signalReader = require('./kairos/signals').readSignalsSync; } catch { signalReader = null; } }
+    }
+    if (signalReader) {
+      try { const s = signalReader(text, { channel }) || {}; return Object.keys(s).some(k => k.startsWith('s_objection_') && s[k] >= 0.5); } catch { /* the agent's own rules */ }
+    }
+    return !!objectionIn(text);
+  }
+  function noteKairosTurn(mem, text, channel) {
+    if (deciderMode === 'off') return;
+    const k = mem.kairos || (mem.kairos = { turns: 0, misses: 0, raised: 0, answered: 0 });
     k.turns++;
-    const miss = UNANSWERED_RE.test(text);
-    if (miss) k.misses++;
-    if (k.open && !miss) k.answered++; // the objection was not asked again: it counts as answered
-    const obj = objectionIn(text);
-    if (obj && !miss) k.raised++;
-    k.open = !!obj || (miss && k.open);
+    if (UNANSWERED_RE.test(text)) k.misses++;
+    k.answered = k.raised;
+    if (objectionLine(text, channel)) k.raised++;
   }
   function moveContext(mem, { proposed, cheaper, reviewFiled, intent, wantsToBuy, question, turnsLeft }) {
     return {
@@ -1318,7 +1331,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null } = {}) {
     const turnStart = Date.now();
     dropExpiredQuote(mem);
-    if (customerText) noteKairosTurn(mem, customerText);
+    if (customerText) noteKairosTurn(mem, customerText, channel);
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
