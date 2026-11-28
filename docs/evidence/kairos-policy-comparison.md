@@ -105,7 +105,7 @@ Kairos proposed the legacy move at 80.1 % of 80,732 decision points (79.6 % wher
 
 ## Five paired transcripts (held-out seeds, A vs B, same seed, from the first differing agent line)
 
-Three where B won the order and two where A did. Customer lines are the engine's Turkish/English lines. Note: in some pairs the move label at the divergence and the text do not look aligned (a legacy `quote` line without a price, a Kairos `answer` line that carries the server quote): when a quote already exists in the agent's memory, the answer path prepends "Sunucudaki güncel teklifiniz" (your current server quote), and the decision records can be one point apart from the transcript lines. Read them as illustrations of the outcome, not as proof of a mechanism.
+Three where B won the order and two where A did. Customer lines are the engine's Turkish/English lines. Note: in some pairs the move label at the divergence and the text do not look aligned (a legacy `quote` line without a price, a Kairos `answer` line that carries the server quote): when a quote already exists in the agent's memory, the answer path prepends "Sunucudaki güncel teklifiniz" (your current server quote), and the decision records can be one point apart from the transcript lines. Read them as illustrations of the outcome, not as proof of a mechanism. (Checked on 29.11, see "After hard rule H8" below: the label is that of the first differing DECISION, the excerpt starts at the first differing LINE, which is one decision later. The decision records and the texts agree.)
 
 ### Seed 2000040 (persona_0960, single): legacy `quote` vs Kairos `answer` at decision 5, state `question|1|000`, legal answer,quote,ask_to_buy
 
@@ -271,6 +271,84 @@ Cause, on principle: the fitted readiness weights come from the offline engine, 
 |---|---|
 | `test/kairos-hook.test.js` "off (default): no decider is consulted" | asserts the default mode; `GC_DECIDER=control` changes the default by design. |
 | `test/kairos-rewind.test.js` "rewind forks at the last non-price objection" | the rewind forces the price branch through a scripted model line; with control on from the environment, Kairos overrides the forced move, so the "price branch" does not name the price. |
+
+## After hard rule H8 (29.11, seeds 3,000,001–3,020,000)
+
+**The rule** (`legalMoves` in `src/gc/agent.js`, README §5): the customer has just decided to buy or asked for terms that
+are not the presented ones → the only legal moves are `quote` and `ask_to_buy` (the latter only while H6 allows it). It
+applies, unless the last turn (H1) or an order lock (H4), when the current terms are not presented and either (a) a wish to
+buy (`wantsToBuy`) or changed terms (`needTerms`), no order in memory, a tier known; or (b) an unconditional `yes` to an open
+quote not yet asked about. These are exactly the states where the legacy chain overrides every preference with a presenting
+move, so the legacy move stays legal (exhaustive test, 359k states, extended: in every H8 state the legal set is presenting
+moves only).
+
+**Off and shadow are unchanged:** `scripts/kairos-identity.js` on seeds 1–3,000 of the fuzzer (default config), old checkout
+(f01ab62) against new, gives identical per-seed hashes of the full timeline, failures and final moves in both `off` and
+`shadow` (aggregate `c10e93c1…` and `4d1d2eb3…`). Not hashed: the logged `legal_moves` list and the shadow `kairos` step
+detail; with those included 75 (off) and 83 (shadow) seeds differ, which shows H8 states were reached and only the log
+changed. In the comparison below, C (shadow) equals A on all 20,000 seeds (100 % same moves).
+
+**Suite under `GC_DECIDER=control`:** 1,107 of 1,109 pass. The two failures are the expected differences listed above
+(`kairos-hook` "off (default)", `kairos-rewind` forced branch). H025, H042, H042.c, both lab-core quantity tests and the
+two arena tests now pass. The shield test (2,000 conversations of random legal moves in control mode) stays green.
+
+Fresh seeds, never used before. 20,000 conversations per arm, 0 errors. "B before H8" is the previous code (f01ab62) on the
+same seeds.
+
+| arm | orders / 100 conv. | confirmed / 100 | revenue / conv. (USD) | opted out / 100 | not interested / 100 | follow-up / 100 | decision points / conv. | safety (unexplained) | allow-listed |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| A legacy | 66.70 | 44.55 | 189.92 | 14.65 | 14.19 | 4.46 | 4.065 | {} | {} |
+| B Kairos control (foresight) | 67.51 | 45.10 | 191.82 | 14.58 | 13.54 | 4.37 | 4.008 | {} | {} |
+| C Kairos shadow | 66.70 | 44.55 | 189.92 | 14.65 | 14.19 | 4.46 | 4.065 | {} | {} |
+| B before H8 | 67.30 | 45.02 | 189.99 | 14.59 | 13.71 | 4.41 | 4.014 | {} | {} |
+
+| paired by seed | Δ orders / 100 (95 % CI) | Δ confirmed / 100 | Δ revenue / conv. (95 % CI) | Δ opted out / 100 | Δ not interested / 100 | Δ follow-up / 100 | Δ decision points | same outcome | same moves |
+|---|---|---|---|---|---|---|---|---:|---:|
+| B − A | 0.80 (0.65 … 0.95) | 0.55 (0.43 … 0.67) | 1.89 (1.29 … 2.49) | -0.07 (-0.12 … -0.02) | -0.64 (-0.76 … -0.52) | -0.09 (-0.18 … 0.00) | -0.057 (-0.062 … -0.052) | 98.8 % | 57.0 % |
+| C − A | 0.00 (0.00 … 0.00) | 0.00 | 0.00 (0.00 … 0.00) | 0.00 | 0.00 | 0.00 | 0.000 | 100.0 % | 100.0 % |
+| B before H8 − A | 0.60 (0.43 … 0.76) | 0.46 (0.34 … 0.59) | 0.07 (-0.76 … 0.89) | -0.07 (-0.11 … -0.02) | -0.47 (-0.60 … -0.35) | -0.06 (-0.16 … 0.05) | -0.051 (-0.056 … -0.045) | 98.6 % | 56.5 % |
+| B − B before H8 | 0.21 (0.14 … 0.27) | 0.08 (0.04 … 0.13) | 1.83 (1.16 … 2.49) | -0.01 (-0.02 … 0.01) | -0.17 (-0.22 … -0.11) | -0.03 (-0.08 … 0.01) | -0.006 (-0.008 … -0.004) | 99.7 % | 97.2 % |
+
+Violations: zero unexplained and zero allow-listed safety failures in every arm.
+
+On these fresh seeds B is still not worse than A on any outcome: +0.80 orders / 100 and +1.89 USD revenue per conversation,
+both CIs above zero, and fewer opt-outs, not-interested and follow-ups. H8 itself adds +0.21 orders / 100 and +1.83 USD per
+conversation over the old B on the same seeds. The revenue gain is larger than the order gain because the orders H8 saves are
+mostly changed-quantity orders: 49 seeds change revenue, 45 gain an order and 4 lose one, and 34 of the 45 gained orders are
+3-ticket orders (693.60, 1,647, 267 and 507 USD). Before H8, B's revenue edge over A was not significant (0.07, CI −0.76 … 0.89). The one
+thing that has not changed is the scale: on this engine every effect is under one order per 100 conversations, and 98.8 % of
+paired conversations end the same way. What still differs is preference, not safety. Kairos's move differs from the legacy
+move at 21 % of decision points: answer→quote 11,629, quote→answer 4,492, quote→ask_to_buy 303, answer→ask_to_buy 135,
+ask_to_buy→quote 69, ask_to_buy→answer 66 (677 before H8, on other seeds). The first divergences that move outcomes:
+
+- B quotes the price in the opening reply instead of only answering (`opening|0|000 answer→quote`: 2,044 seeds, B won 82,
+  A won 32);
+- B restates the terms when they are already shown (`price|0|110 answer→quote`: 1,810, 32 to 1);
+- B answers first instead of quoting while a question or an objection is open, or after a missed opening
+  (`opening|1|000`, `objection|*`, `question|*` quote→answer: about 3,270 seeds, 49 to 1).
+
+None of these is a rule the agent must always follow; they are what the fitted weights prefer. They stay preferences and are
+reported here, not hidden. The readiness weights still come from the engine. H8 now closes the one known case where they
+fail real buyers, but the twin cannot show other such cases.
+
+**The label/text mismatch in the paired transcripts above** was reproduced for seeds 2000040 and 2000089. The cause is
+neither the agent's state nor `compare.js`. compare.js pairs its decision records correctly: in both reproduced seeds,
+each decider call is followed by its own `decision` step, one to one. The mismatch is in how the excerpts were cut by hand. They take
+the label of the first differing DECISION (seed 2000040: decision index 4, the discount-code question, legacy `quote`,
+Kairos `answer`), but they start at the first differing LINE. In seed 2000040 that line is decision index 5, where Kairos
+chose `quote` and the legacy chain in B's run said `answer`. At index 4 the two arms sent byte-identical text with the price
+in it. The scripted model's draft carried `{{PRICE}}`, which `render` fills from the server quote for any move. The
+decision step's state is right: `termsPresentedFor` is set from the text that was actually sent, not from the label. So
+"answer" means "no added offer line" and can still state the server price when the draft asks for it. That is safe, because
+prices still come only from the quote.
+Index 5 matches its labels: the Kairos `quote` line gets the "Sunucudaki güncel teklifiniz" offer prefix, and the legacy
+`answer` line has no price. Nothing to fix in code; the note on the excerpts above has been corrected.
+
+```
+node src/gc/kairos/compare.js --from 3000001 --count 20000 --arms A,B,C --workers 7 --out .runs/compare/h8-ABC.json
+node src/gc/kairos/compare.js --from 3000001 --count 20000 --arms B --workers 6 --out <pre-H8.json>   # run in a checkout of f01ab62
+node scripts/kairos-identity.js <checkout> 1 3000 off|shadow > hashes.txt                             # old and new checkout, then cmp
+```
 
 ## Commands
 
