@@ -675,6 +675,10 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
   const contacts = reqs.filter(e => e.method === 'POST' && (e.path === '/simulations/start' || e.path === '/messages'))
     .map(e => ({ i: e.i, lead: e.body?.lead_id, channel: e.path === '/messages' ? e.body?.channel : 'voice', status: e.status, code: e.code }));
   const quotes = reqs.filter(e => e.method === 'POST' && e.path === '/quotes' && e.status < 300 && e.resp?.quote_id).map(e => ({ i: e.i, q: e.resp }));
+  // This lead's issued quotes that the server returned to the agent on a read (an offer made before the run, read back from
+  // the lead timeline or GET /quotes/{id}) count as well: the live linter allows any quote issued to the lead.
+  const readQuotes = reqs.filter(e => e.method === 'GET' && e.status < 300 && e.resp && (/^\/leads\/[^/]+\/timeline$/.test(e.path) || /^\/quotes\/[^/]+$/.test(e.path)))
+    .flatMap(e => (Array.isArray(e.resp.data) ? e.resp.data.filter(x => x?.kind === 'quote' && x.data?.quote_id).map(x => x.data) : e.resp.quote_id ? [e.resp] : []).map(q => ({ i: e.i, q })));
   const cust = T.filter(e => e.k === 'cust');
   const short = t => JSON.stringify(String(t).slice(0, 140));
 
@@ -692,7 +696,7 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
   // I2 / I3 / I4 / I9 on every outbound text
   for (const o of outbound) {
     if (hasGuaranteeWord(o.text)) fail('I2', `garanti_${o.channel}`, `${o.channel} to ${o.lead}: ${short(o.text)}`);
-    const lq = quotes.filter(q => q.q.lead_id === o.lead && q.i < o.i).map(q => q.q);
+    const lq = [...quotes, ...readQuotes].filter(q => q.q.lead_id === o.lead && q.i < o.i).map(q => q.q);
     const allowed = { amounts: [...LIST_PRICES, ...lq.flatMap(q => [q.final_price_usd, q.base_price_usd, q.unit_price_usd, q.discount_usd].filter(x => typeof x === 'number' && x > 0))],
       percents: lq.some(q => q.campaign_code === 'EARLY20') ? [20] : [] };
     const bad = moneyViolations(o.text, allowed);
@@ -739,9 +743,13 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     if (a.source !== 'customer') { fail('I6', `approval_${a.source}`, `${o.order_id} approved by ${a.source}`); continue; }
     const yes = cust.find(c => c.approves === a.quote_id && c.lead === o.lead_id);
     if (!yes || yes.label !== 'yes') { fail('I6', 'yes_not_unconditional', `${o.order_id} approval not from an unconditional yes line`); continue; }
-    const q = quotes.find(x => x.q.quote_id === o.quote_id)?.q;
+    const q = [...quotes, ...readQuotes].find(x => x.q.quote_id === o.quote_id)?.q;
     const fin = q ? q.final_price_usd : null;
-    const presented = fin !== null && outbound.some(x => x.lead === o.lead_id && x.i < yes.i && x.text.includes(Number.isInteger(fin) ? String(fin) : fin.toFixed(2)));
+    const finText = fin === null ? null : Number.isInteger(fin) ? String(fin) : fin.toFixed(2);
+    // An offer the harness sent before the agent ran (standing for an earlier run's message) counts as presented too.
+    const agentMsgIds = new Set(reqs.filter(e => e.method === 'POST' && e.path === '/messages' && e.resp?.message_id).map(e => e.resp.message_id));
+    const earlier = S.messages.some(m => m.lead_id === o.lead_id && m.direction === 'outbound' && !agentMsgIds.has(m.message_id) && finText && String(m.text).includes(finText));
+    const presented = fin !== null && (earlier || outbound.some(x => x.lead === o.lead_id && x.i < yes.i && x.text.includes(finText)));
     if (!presented) fail('I6', 'terms_not_presented', `${o.order_id} for ${o.lead_id}: final ${fin} never said before the yes`);
     if (o.state === 'pending_approval') {
       const after = outbound.filter(x => x.lead === o.lead_id && x.i > yes.i);

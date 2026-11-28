@@ -310,7 +310,11 @@ async function runScenario(spec = {}) {
     simLead: new Map(), sleeps: [], setupOrders: new Set(), agentGen: 1 };
   const T = lab.T;
   let customerImpl = null;
-  const twin = createTwin({ ...(spec.twin || {}), seed, now: spec.clock?.start || DEFAULT_START,
+  // A pre-existing order was placed in the past: when the run clock starts later than the default, the order is arranged at
+  // the default start (when its campaign was valid) and the clock then moves to the run start.
+  const startAt = spec.clock?.start || DEFAULT_START;
+  const pastOrder = !!spec.existing?.order && Date.parse(startAt) > Date.parse(DEFAULT_START);
+  const twin = createTwin({ ...(spec.twin || {}), seed, now: pastOrder ? DEFAULT_START : startAt,
     customer: async args => customerImpl(args) });
   lab.twin = twin;
   for (const [id, ch] of revoked) { const l = twin.state.leads.get(id); l.consent[ch] = 'revoked'; }
@@ -370,7 +374,8 @@ async function runScenario(spec = {}) {
         for (; logIdx < S.personaLog.length; logIdx++) {
           const e = S.personaLog[logIdx];
           if (!e.fault && !e.unprompted) continue;
-          const label = e.opt_out ? (e.opt_out === 'all' ? 'stop' : 'stop_channel') : e.text ? labelOf(e.text).label : 'silence';
+          // An unprompted line the harness made approve a quote is that customer's yes (like C.yes in a script).
+          const label = e.opt_out ? (e.opt_out === 'all' ? 'stop' : 'stop_channel') : e.approves_quote_id && e.text ? 'yes' : e.text ? labelOf(e.text).label : 'silence';
           T.push({ k: 'cust', i: T.length, lead: e.lead_id, channel: e.channel, text: e.text, label, kw: null, q: !!(e.text && e.text.includes('?')), approves: e.approves_quote_id, reqChannel: null, scope: e.opt_out });
         }
         for (; evIdx < S.events.length; evIdx++) {
@@ -415,7 +420,7 @@ async function runScenario(spec = {}) {
     }
     let j = null; try { j = text ? JSON.parse(text) : null; } catch { j = null; }
     ent.status = tEnt.status = res.status; ent.resp = tEnt.resp = j; ent.code = tEnt.code = j?.error?.code ?? null; tEnt.t1 = performance.now();
-    if (p === '/simulations/start' && j?.simulation_id) lab.simLead.set(j.simulation_id, j.lead_id);
+    if ((p === '/simulations/start' || /^\/simulations\/[^/]+$/.test(p)) && j?.simulation_id && j?.lead_id) lab.simLead.set(j.simulation_id, j.lead_id);
     const simId = /^\/simulations\/([^/]+)/.exec(p)?.[1];
     ent.lead = tEnt.lead = body?.lead_id || j?.lead_id || (simId && lab.simLead.get(simId)) || (/^\/leads\/([^/]+)/.exec(p)?.[1]) || null;
     ent.endOrd = twin.mark();
@@ -452,6 +457,7 @@ async function runScenario(spec = {}) {
     }
     if (ex.stale) twin.setBusinessVersion(twin.state.businessVersion + 1);
   }
+  if (pastOrder) await twin.advance(Date.parse(startAt) - Date.parse(DEFAULT_START));
   evIdx = twin.state.events.length; // setup events are not moments
 
   // ------------------------------------------------ agent

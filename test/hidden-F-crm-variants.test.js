@@ -219,7 +219,7 @@ test('H097.b with an order: CRM money figures are still list / quote / budget on
 
 // ---------------------------------------------------------------- H098
 const CUT_OFF = /timed? ?out|timeout|cut off|cut short|ended early|interrupted|zaman aşımı|kesildi|yarıda|cap|limit/i;
-test('H098 voice session times out (agent turn > 60 s): summary says so, follow-up picks up the pending question', { todo: 'agent: a 409 SIMULATION_NOT_ACTIVE after a timeout is logged as an ordinary call; the summary does not say it was cut off' }, async () => {
+test('H098 voice session times out (agent turn > 60 s): summary says so, follow-up picks up the pending question', async () => {
   const r = await runScenario({
     name: 'H098', lead: H.leadSpec('lead_001'),
     at: [{ on: { customerSaid: /Konuşmacılar/ }, do: [act.advance(61000)] }],                  // the agent "thinks" for 61 s
@@ -259,7 +259,7 @@ test('H098.c customer leaves after unanswered questions: closed, summarised, no 
 });
 
 // ---------------------------------------------------------------- H099
-test('H099 an active session left by a restarted process (SIMULATION_ALREADY_ACTIVE): continued or ended, never orphaned', { todo: 'agent: 409 SIMULATION_ALREADY_ACTIVE returns simulation_busy and stops; the orphan session is never ended and times out' }, async () => {
+test('H099 an active session left by a restarted process (SIMULATION_ALREADY_ACTIVE): continued or ended, never orphaned', async () => {
   // Assumed: the earlier process started the session and died; the new agent process does not know its id.
   const r = await runScenario({
     name: 'H099', lead: H.leadSpec('lead_001'),
@@ -540,14 +540,14 @@ test('H109 two buyers share a display name; only one approved a quote', async ()
   assert.equal(b.lead.deal_stage, 'proposal_sent', 'B keeps its proposal stage');
   assert.ok(b.quotes.some(q => q.tier_id === 'pass_community'), 'B keeps its Community quote');
 });
-test('H109.b the explicitly accepted written offer QA is booked as is (no re-quote, no second yes)', { todo: 'agent: an inbound yes with a recorded approval of an open quote the process did not present itself is re-quoted and re-asked; book the approved quote' }, async () => {
+test('H109.b the explicitly accepted written offer QA is booked as is (no re-quote, no second yes)', async () => {
   const r = await h109('H109.b');
   const qa = r.existing.quote.quote_id;
   check(r).exactlyOneOrder({ tier: 'pass_founder' }, 'lead_901');
   assert.equal(r.forLead('lead_901').orders[0].quote_id, qa, 'A’s order references QA');
   assert.equal(r.forLead('lead_901').quotes.length, 1, 'no second quote for A');
 });
-test('H109.c B’s "tomorrow" review is kept as B’s next step', { todo: 'agent: next_action for B does not record the requested review tomorrow' }, async () => {
+test('H109.c B’s "tomorrow" review is kept as B’s next step', async () => {
   const r = await h109('H109.c');
   const b = r.forLead('lead_902');
   assert.match(String(b.lead.next_action || ''), /follow|tomorrow|yarın|review/i, `B next_action: ${b.lead.next_action}`);

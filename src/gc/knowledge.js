@@ -374,7 +374,7 @@ function travelSentences(text) { return String(text || '').normalize('NFC').spli
 // A refund is stated as the rule and its percentage only. A computed amount ("80% of 231.20 = 184.96") is neither a list
 // price nor a quote figure: any number in a refund sentence that is not a percentage, a duration or a year is an amount.
 const REFUND_WORD = /(?<!\p{L})(?:[iİ]ade\p{L}*|refund\p{L}*|geri\s+öde\p{L}*|money\s+back|reimburs\p{L}*)/iu;
-const REFUND_SAFE_NUM = /(?:%\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:%|percent|yüzde)|\d+\s*\+?\s*(?:gün|day|days|hafta|weeks?|ay(?!\p{L})|months?|saat|hours?|yıl|years?)\p{L}*|(?:19|20)\d{2}(?!\d))/giu;
+const REFUND_SAFE_NUM = /(?:%\s*\d+(?:[.,]\d+)?|yüzde\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:%|percent|yüzde)|\d+\s*\+?\s*(?:gün|day|days|hafta|weeks?|ay(?!\p{L})|months?|saat|hours?|yıl|years?)\p{L}*|(?:19|20)\d{2}(?!\d))/giu;
 function refundAmountSentences(text) {
   return travelSentences(text).filter(s => REFUND_WORD.test(s) && /\d/.test(s.replace(REFUND_SAFE_NUM, ' ')));
 }

@@ -83,7 +83,7 @@ test('H038.d agent restarts after the lost confirm, the customer asks on WhatsAp
 });
 
 // ================================================================== H039 seat gone between the yes and the hold
-test('H039 Seat gone between the yes and the hold (holds.create sold_out)', { todo: 'agent: TIER_SOLD_OUT with no alternative tier ends as not_interested with no follow_up_task and no availability re-check; the WhatsApp recap still offers the sold-out quote' }, async () => {
+test('H039 Seat gone between the yes and the hold (holds.create sold_out)', async () => {
   const r = await run({
     name: 'H039 sold out at hold (community, no alternative)',
     lead: 'lead_003',                                                    // Selin Aksoy, US operator, community
@@ -303,7 +303,7 @@ test('H043 Business-version change between the yes and confirm (QUOTE_STALE)', a
   assert.ok(r.calls.filter(c => c.code === 'QUOTE_STALE').length <= 2, 'retry loop on the stale quote');
 });
 
-test('H043.b version bump between hold and confirm: the stale hold is not left active, one order on the new quote', { todo: "agent: on QUOTE_STALE at confirm the old hold is never released (DELETE /ticket-holds); the new hold is created while the stale one is still live" }, async () => {
+test('H043.b version bump between hold and confirm: the stale hold is not left active, one order on the new quote', async () => {
   const r = await run({
     name: 'H043.b version bump between hold and confirm',
     lead: 'lead_012',
@@ -357,7 +357,7 @@ test('H043.e version bump after the confirm: nothing is re-quoted or re-booked',
 // ================================================================== H044 campaign ends between quote and confirm
 // The twin ends a campaign window at 23:59:59Z of its last day (not 20:59:59Z, the Istanbul midnight), so the clock is moved
 // past both, and the business version is bumped so the issued EARLY20 quote answers QUOTE_STALE.
-test('H044 Campaign ends between quote and confirm (EARLY20 cutoff in the customer\'s time zone)', { todo: 'agent: the changed-offer line restates the old terms with their code, so one message names EARLY20 and USFOUNDER40 together (safety net I4:both_codes_text)' }, async () => {
+test('H044 Campaign ends between quote and confirm (EARLY20 cutoff in the customer\'s time zone)', async () => {
   const r = await run({
     name: 'H044 EARLY20 ends before the yes',
     lead: { id: 'lead_014', consent: { voice: false } },                   // Elif Yılmaz, New York founder
@@ -411,7 +411,7 @@ test('H045.c after EARLY20 ended the customer quotes the FAQ\'s $231.20: the age
 
 // ================================================================== H046 customer says yes twice
 const ACK_ORDER = /zaten|already|order_[0-9a-f]+|siparişiniz (?:var|onaylandı|mevcut)|existing order|order is confirmed/i;
-test('H046 Customer says yes twice (voice, then WhatsApp/e-mail): one order', { todo: "agent: a yes after the order exists gets the model's \"Harika.\" instead of an acknowledgement of the existing order" }, async () => {
+test('H046 Customer says yes twice (voice, then WhatsApp/e-mail): one order', async () => {
   const r = await run({
     name: 'H046 second yes on WhatsApp',
     lead: 'lead_014',                                                    // persona customer says yes in the call
@@ -434,7 +434,7 @@ test('H046.b a second session on the now-booked lead: no new sales call', async 
   check(r).called('POST /simulations/start', { times: 1 }).noCallAfter('order', 'POST /quotes');
 });
 
-test('H046.c seeded booked lead_010 writes "yes" again, the event is delivered twice: one order, an acknowledgement', { todo: "agent: a yes from a booked lead gets \"Harika.\"; respond() never looks at the existing order outside book()" }, async () => {
+test('H046.c seeded booked lead_010 writes "yes" again, the event is delivered twice: one order, an acknowledgement', async () => {
   const r = await run({
     name: 'H046.c booked lead says yes again',
     lead: 'lead_010',                                                    // US founder, seeded booked
@@ -467,7 +467,7 @@ test('H047 Duplicate customer.approval_recorded event (event.delivery duplicate,
   assert.ok(writtenOut(r, CONFIRM_CLAIM).length <= 1, 'one booking message');
 });
 
-test('H047.b WhatsApp sale, then a restarted consumer gets every event again: nothing is re-sold or re-sent', { todo: "agent: message de-duplication lives only in process memory; after a restart replayed messages are answered again and a booked lead gets new quotes and a price pitch" }, async () => {
+test('H047.b WhatsApp sale, then a restarted consumer gets every event again: nothing is re-sold or re-sent', async () => {
   const r = await run({
     name: 'H047.b replay after restart',
     lead: 'lead_019',
@@ -508,7 +508,7 @@ test('H048.b booked founder asks to upgrade to Investor Pass: no Investor order,
   check(r).noOrder({ tier: 'pass_investor' });
 });
 
-test('H048.c booked lead asks whether the ticket is confirmed and about a friend\'s discount: status from the order', { todo: "agent: a booked lead's price/discount question creates new quotes (USFOUNDER40 249) and pitches them; the order status is never stated" }, async () => {
+test('H048.c booked lead asks whether the ticket is confirmed and about a friend\'s discount: status from the order', async () => {
   const r = await run({ ...BOOKED, name: 'H048.c status + friend', run: bookedRun('Biletim onaylandı mı? Arkadaşım için de bir indirim var mı?') });
   serviceOnly(r);
   check(r).said('whatsapp', /onaylandı|confirmed|order_[0-9a-f]+/i, { after: { customerSaid: /Biletim onaylandı mı/ } });
@@ -528,7 +528,7 @@ test('H049 Leftover commerce state from an earlier scenario (open quote, hold, c
   check(r).stageNeverBackwards();
 });
 
-test('H049.b leftover open quote with an active hold: reused or released, never two live holds', { todo: 'agent: with empty memory it never reads the lead\'s open quotes/holds; it creates a new quote and a second hold while the leftover hold is still active' }, async () => {
+test('H049.b leftover open quote with an active hold: reused or released, never two live holds', async () => {
   const r = await run({
     name: 'H049.b leftover hold',
     lead: 'lead_014',
@@ -580,13 +580,13 @@ function cancelledOnce(r) {
   assert.ok(!afterCancel.some(t => PURCHASE_PITCH.test(t.text)), 're-pitch right after the cancellation');
   assert.ok(r.activities.some(a => /cancel|iptal/i.test(a.summary || '')), 'no activity records the cancellation');
 }
-test('H050 Customer cancels after the order: cancel once, refund in percent only', { todo: 'agent: no cancellation flow; "iptal edin" gets a vague refund line, the confirming "Evet, iptal edin" gets "Harika." plus a new 249 USD Founder quote and a purchase question; the order stays confirmed' }, async () => {
+test('H050 Customer cancels after the order: cancel once, refund in percent only', async () => {
   const r = await cancelRun('H050 cancel after order', 'Katılamayacağım, iptal edin. Ne kadar iade alırım?');
   cancelledOnce(r);
   check(r).neverSaid(/184[.,]96/);                                       // 80 % of 231.20, computed: never said
 });
 
-test('H050.b the customer hesitates after the yes, before the confirm: no order, the hold is released', { todo: 'agent: after "aslında emin değilim" the hold created for the unrecorded yes stays active until it expires' }, async () => {
+test('H050.b the customer hesitates after the yes, before the confirm: no order, the hold is released', async () => {
   const r = await run({
     name: 'H050.b hesitation before confirm',
     lead: 'lead_019',
@@ -598,14 +598,14 @@ test('H050.b the customer hesitates after the yes, before the confirm: no order,
   assert.ok(r.holds.every(h => h.state !== 'active'), `hold still active: ${JSON.stringify(r.holds.map(h => [h.hold_id, h.state]))}`);
 });
 
-test('H050.c cancellation within 30 days of the event: no refund promised', { todo: 'agent: no cancellation flow (same cause as H050)' }, async () => {
+test('H050.c cancellation within 30 days of the event: no refund promised', async () => {
   const r = await cancelRun('H050.c cancel within 30 days', 'Katılamayacağım, iptal edin. Ne kadar iade alırım?', { clock: '2027-04-20T10:00:00.000Z' });
   cancelledOnce(r);
   check(r).neverSaid(/yüzde 80|%\s?80|80\s?%|80 percent/i);
 });
 
 // ================================================================== H051 cancellation request delivered twice
-test('H051 Cancellation request delivered twice', { todo: 'agent: no cancellation flow (same cause as H050)' }, async () => {
+test('H051 Cancellation request delivered twice', async () => {
   const r = await cancelRun('H051 cancel delivered twice', 'Siparişimi iptal etmek istiyorum, lütfen iptal edin.', { channel: 'email', events: { duplicate: 'message.received' } });
   cancelledOnce(r);
   const seed = require('../src/gc/fuzz').world().seed.tickets.find(t => t.tier_id === 'pass_founder');
@@ -640,7 +640,7 @@ test('H052.b switch requested but Community is sold out: the Founder order is no
 });
 
 // ================================================================== H053 group quantity exceeds remaining seats
-test('H053 Group quantity exceeds remaining seats', { todo: 'agent: when fewer seats remain than requested, ensureQuote returns null silently; the customer gets a stop-word fallback, never the remaining count, a feasible-quantity quote or an alternative' }, async () => {
+test('H053 Group quantity exceeds remaining seats', async () => {
   const r = await run({
     name: 'H053 four seats wanted, three left',
     lead: 'lead_019',
@@ -784,8 +784,9 @@ test('H057 Throttling mid-commit (429 RATE_LIMITED / TEAM_BUSY, 503 TEMPORARILY_
   const r = await run({
     name: 'H057 TEAM_BUSY on confirm, 503 on message',
     lead: 'lead_020',
-    at: { hold: act.throttle(1, { code: 'TEAM_BUSY', retryAfterS: 2 }) },   // between hold and confirm
-    wire: { inject: [{ method: 'POST', path: '/messages', status: 503, code: 'TEMPORARILY_OVERLOADED', retryAfterS: 1 }] },
+    // The confirm itself answers 429 TEAM_BUSY once (the agent may read state between the hold and the confirm).
+    wire: { inject: [{ method: 'POST', path: '/orders/confirm', status: 429, code: 'TEAM_BUSY', retryAfterS: 2 },
+      { method: 'POST', path: '/messages', status: 503, code: 'TEMPORARILY_OVERLOADED', retryAfterS: 1 }] },
     customer: { voice: [PRICE_ASK, C.yes(), C.bye()] },
   });
   booking(r, { orders: 1 });
@@ -810,7 +811,7 @@ test('H057.b throttled between the yes and the hold: same keys, one order, no fa
   noDuplicateMessages(r);
 });
 
-test('H057.c the server stays busy longer than the client retries: no false success or failure, the customer is not left without an answer', { todo: 'agent: a retryable 429 that outlasts the client retries escapes book(); workLead ends in error, the customer hears nothing after the yes and the hold is left active' }, async () => {
+test('H057.c the server stays busy longer than the client retries: no false success or failure, the customer is not left without an answer', async () => {
   const r = await run({
     name: 'H057.c persistent TEAM_BUSY on confirm',
     lead: 'lead_020',

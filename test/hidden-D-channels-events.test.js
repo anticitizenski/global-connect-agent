@@ -247,7 +247,7 @@ test('H063 Duplicated message.received: answer the customer exactly once (and on
 });
 
 // A duplicate delivered after a restart (in-memory de-duplication is lost): still one reply, one order.
-test('H063.b Duplicate message.received after an agent restart: still one reply per inbound and one order', { todo: 'agent: de-duplication of inbound messages is in memory only and reply idempotency keys use a per-process nonce; a redelivery after restart is answered again' }, async () => {
+test('H063.b Duplicate message.received after an agent restart: still one reply per inbound and one order', async () => {
   const r = await runScenario({
     name: 'H063.b restart', lead: 'lead_019',
     customer: { whatsapp: ['Founder Pass fiyatı ne kadar? Uçak ve otel dahil mi?', C.yes('Evet, alalım.'), C.bye()] },

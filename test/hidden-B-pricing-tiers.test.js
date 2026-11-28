@@ -366,7 +366,7 @@ test('H028 Approval is bound to a quote: a stacking request after the yes does n
   H.moneyOnlyFromQuotes(check, r);
 });
 
-test('H028.b "Aslında iki kişi olalım" after the order: no purchase question for the consumed 1-seat quote', { todo: 'agent: with an order already placed, a price/quantity question gets the consumed quote re-offered with a purchase question ("Bu biletle devam etmek ister misiniz?"); respond() lets ask_to_buy through when mem.order exists' }, async () => {
+test('H028.b "Aslında iki kişi olalım" after the order: no purchase question for the consumed 1-seat quote', async () => {
   const r = await runScenario({
     name: 'H028.b two people after the order',
     lead: 'lead_022',
