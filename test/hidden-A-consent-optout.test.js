@@ -681,3 +681,22 @@ for (const [id, line] of [
     assert.match(crmText(r), /opted out of contact|closed channels: [^.]*email/i, 'the CRM records an all-channel stop, not a WhatsApp-only one');
   });
 }
+
+test('H002.w an earlier WhatsApp-only revocation never narrows a later all-contact stop written by e-mail', async () => {
+  const line = 'Unsubscribe me please. And stop the WhatsApp messages too.';
+  const r = await runScenario({
+    name: 'H002.w stale revocation', lead: { id: 'lead_012', consent: { whatsapp: 'revoked' } },
+    customer: { email: [line] },
+    run: async lab => {
+      lab.twin.inbound(lab.leadId, 'email', 'Hello, could you tell me about the Founder Pass?'); await lab.pump();
+      await lab.advance(26 * 3600000);
+      await lab.agent.workLead(lab.leadId); await lab.pump();
+    },
+  });
+  const stopAt = r.transcript.findIndex(t => t.who !== 'agent' && t.text === line);
+  assert.ok(stopAt >= 0, 'the stop line was delivered');
+  const after = r.transcript.slice(stopAt + 1).filter(t => t.who === 'agent' && t.lead === r.leadId);
+  assert.ok(after.length <= 1, `at most one closing line after an all-contact stop, got ${after.length}`);
+  assert.match(crmText(r), /opted out of contact|closed channels: [^.]*voice/i, 'voice is closed too: the stop covers every channel, not just the two named');
+  assert.ok(!r.transcript.slice(stopAt + 1).some(t => t.who === 'agent' && t.channel === 'voice'), 'no call after the stop');
+});

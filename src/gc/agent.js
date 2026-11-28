@@ -590,7 +590,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // Returns 'all' or a list of channels.
   async function stopChannels(mem, text, channel, textReading) {
     const before = K.consentOf(mem.lead);
-    try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code, after: 'stop' }); }
+    const wasClosed = mem.closed.has(channel);
+    let readOk = true;
+    try { await readLead(mem); } catch (err) { readOk = false; step(mem, 'consent_read_error', { code: err.code, after: 'stop' }); }
     const after = K.consentOf(mem.lead);
     if (after.optedOutAll) return 'all';
     const s = CH.stopScope(text);
@@ -601,7 +603,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // words point at a channel. A channel named in a side clause ("…also stop the WhatsApp messages") never narrows it.
     if (textReading === 'all') {
       const named = s?.scope === 'channel' ? (s.channel || channel) : null;
-      const serverScoped = named && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
+      // The server must have closed THIS channel (the one the line was said on and points at) as a result of this line:
+      // a revocation recorded earlier for another channel, or a failed consent re-read, never narrows an all-contact stop.
+      const serverScoped = readOk && named === channel && !wasClosed && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
       return serverScoped ? [...new Set([named, ...revoked, channel])] : 'all';
     }
     if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
