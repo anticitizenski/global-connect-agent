@@ -464,7 +464,10 @@ async function runScenario(spec = {}) {
   const agentSpec = spec.agent || {};
   const personaNum = spec.customer?.persona?.id || 1;
   const mkAgent = gen => createAgent({ client, llm: makeModel(spec.model || {}, lab),
-    options: { runNonce: `lab${gen}`, replyTimeoutMs: 500, maxTurns: 8, now: () => Date.parse(twin.now()), ...(agentSpec.options || {}) },
+    options: { runNonce: `lab${gen}`, replyTimeoutMs: 500, maxTurns: 8, now: () => Date.parse(twin.now()),
+      // The decision core (src/gc/kairos): `decider` / `deciderMode` at the top of the spec, or inside agent.options.
+      ...(spec.decider ? { decider: spec.decider, deciderMode: spec.deciderMode || 'shadow' } : spec.deciderMode ? { deciderMode: spec.deciderMode } : {}),
+      ...(agentSpec.options || {}) },
     onStep: rec => lab.steps.push({ ord: twin.mark(), gen, ...rec }) });
   lab.agent = mkAgent(1);
   lab.restart = () => { lab.agentGen++; lab.agent = mkAgent(lab.agentGen); return lab.agent; };

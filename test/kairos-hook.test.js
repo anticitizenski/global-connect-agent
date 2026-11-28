@@ -172,3 +172,13 @@ test('GC_DECIDER sets the default mode; an unknown value is off', async () => {
     assert.equal(d2.calls.length, 0);
   } finally { if (prev === undefined) delete process.env.GC_DECIDER; else process.env.GC_DECIDER = prev; }
 });
+
+test('lab: runScenario({ decider, deciderMode }) passes the decider to the agent (shadow by default)', async () => {
+  const d = recorder(ctx => ({ move: ctx.legacyMove, readiness: { p: 0.5 } }));
+  const r = await runScenario({ ...SCN, decider: d });
+  assert.ok(d.calls.length >= 1);
+  assert.ok(steps(r, 'kairos').every(s => s.detail.mode === 'shadow' && s.detail.agree));
+  const c = recorder(ctx => ({ move: ctx.legalMoves.includes('ask_to_buy') ? 'ask_to_buy' : ctx.legacyMove }));
+  const r2 = await runScenario({ ...SCN, decider: c, deciderMode: 'control' });
+  assert.ok(steps(r2, 'kairos').some(s => s.detail.mode === 'control' && s.detail.move === 'ask_to_buy' && !s.detail.agree));
+});
