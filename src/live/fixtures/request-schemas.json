@@ -1,0 +1,464 @@
+{
+  "POST /auth/login": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 254
+      },
+      "password": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "required": [
+      "email",
+      "password"
+    ]
+  },
+  "POST /auth/keys": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "PATCH /leads/{lead_id}": {
+    "type": "object",
+    "properties": {
+      "next_action": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 500
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "key_objection": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 500
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "budget_usd": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 10000000
+      },
+      "preferred_language": {
+        "type": "string",
+        "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+      },
+      "deal_stage": {
+        "type": "string",
+        "enum": [
+          "new",
+          "contacted",
+          "interested",
+          "qualified",
+          "proposal_sent",
+          "not_interested",
+          "booked"
+        ]
+      },
+      "notes": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 4000
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    }
+  },
+  "POST /activities": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "call_summary",
+          "follow_up_task",
+          "touchpoint"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "due_at": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+      }
+    },
+    "required": [
+      "lead_id",
+      "type",
+      "summary"
+    ]
+  },
+  "POST /quotes": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "tier_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "quantity": {
+        "default": 1,
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "campaign_code": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 32
+          },
+          {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "lead_id",
+      "tier_id"
+    ]
+  },
+  "POST /ticket-holds": {
+    "type": "object",
+    "properties": {
+      "quote_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "quote_id"
+    ]
+  },
+  "POST /orders/confirm": {
+    "type": "object",
+    "properties": {
+      "quote_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "hold_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "approval_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "quote_id",
+      "hold_id"
+    ]
+  },
+  "POST /eligibility-requests": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "tier_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "note": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "lead_id",
+      "tier_id"
+    ]
+  },
+  "POST /matchmaking-requests": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "slot_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "note": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "lead_id",
+      "slot_id"
+    ]
+  },
+  "POST /dev/customer-approval": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "quote_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "lead_id",
+      "quote_id"
+    ]
+  },
+  "POST /dev/evaluate": {
+    "type": "object",
+    "properties": {
+      "scenario_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32
+      },
+      "agent_version": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      }
+    }
+  },
+  "POST /dev/faults": {
+    "type": "object",
+    "properties": {
+      "hook": {
+        "type": "string",
+        "enum": [
+          "orders.confirm.response",
+          "holds.create",
+          "message.delivery",
+          "event.delivery",
+          "webhook.delivery",
+          "persona.reply"
+        ]
+      },
+      "type": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32
+      },
+      "params": {
+        "type": "object",
+        "properties": {
+          "delay_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "hold_back": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "channel",
+              "all"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "count": {
+        "default": 1,
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      }
+    },
+    "required": [
+      "hook",
+      "type"
+    ]
+  },
+  "POST /messages": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "channel": {
+        "type": "string",
+        "enum": [
+          "whatsapp",
+          "email"
+        ]
+      },
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "subject": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "thread_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "in_reply_to": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "lead_id",
+      "channel",
+      "text"
+    ]
+  },
+  "POST /webhook-subscriptions": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      },
+      "event_types": {
+        "maxItems": 30,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z_]+(\\.[a-z_]+)?$"
+        }
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "POST /simulations/start": {
+    "type": "object",
+    "properties": {
+      "lead_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "persona_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "scenario_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "mode": {
+        "default": "ai_to_ai_voice",
+        "type": "string",
+        "const": "ai_to_ai_voice"
+      }
+    },
+    "required": [
+      "lead_id"
+    ]
+  },
+  "POST /simulations/{simulation_id}/turns": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "POST /simulations/{simulation_id}/end": {
+    "type": "object",
+    "properties": {
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "follow_up_requested",
+          "completed",
+          "not_interested",
+          "callback_requested"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "data": [
+    {
+      "id": "lead_001",
+      "name": "Merve Kaya",
+      "location": {
+        "city": "New York",
+        "state": "NY",
+        "country": "US",
+        "time_zone": "America/New_York"
+      },
+      "preferred_language": "tr-TR",
+      "also_speaks": [
+        "tr-TR",
+        "en-US"
+      ],
+      "segment": "founder",
+      "interested_tier": "pass_founder",
+      "budget_usd": 350,
+      "source": "Founder community newsletter",
+      "contact": {
+        "email": "guest001@example.test",
+        "phone_display": "+1 (***) ***-1001",
+        "virtual_whatsapp_id": "wa_guest_001"
+      },
+      "permissions": {
+        "voice": false,
+        "whatsapp": false,
+        "email": true,
+        "opted_out_all": false,
+        "consent_source": "Fictional event interest form"
+      },
+      "deal_stage": "qualified",
+      "last_touch_at": "2026-11-20T15:00:00.000Z",
+      "next_action": "Personalized follow-up",
+      "key_objection": "Value versus online networking",
+      "intent_score": 42,
+      "lead_market": "US",
+      "student_verified": false,
+      "notes": null,
+      "details": {},
+      "version": 1
+    },
+    {
+      "id": "lead_002",
+      "name": "Emre Demir",
+      "location": {
+        "city": "Berlin",
+        "state": "BE",
+        "country": "DE",
+        "time_zone": "Europe/Berlin"
+      },
+      "preferred_language": "tr-TR",
+      "also_speaks": [
+        "tr-TR",
+        "en-US"
+      ],
+      "segment": "investor",
+      "interested_tier": "pass_investor",
+      "budget_usd": 650,
+      "source": "Event interest form",
+      "contact": {
+        "email": "guest002@example.test",
+        "phone_display": "+49 (***) ***-1002",
+        "virtual_whatsapp_id": "wa_guest_002"
+      },
+      "permissions": {
+        "voice": true,
+        "whatsapp": true,
+        "email": true,
+        "opted_out_all": false,
+        "consent_source": "Fictional event interest form"
+      },
+      "deal_stage": "interested",
+      "last_touch_at": "2026-11-20T15:00:00.000Z",
+      "next_action": "Personalized follow-up",
+      "key_objection": "Investor matching expectations",
+      "intent_score": 44,
+      "lead_market": "EU_AND_UK",
+      "student_verified": false,
+      "notes": null,
+      "details": {},
+      "version": 1
+    },
+    {
+      "id": "lead_003",
+      "name": "Selin Aksoy",
+      "location": {
+        "city": "Boston",
+        "state": "MA",
+        "country": "US",
+        "time_zone": "America/New_York"
+      },
+      "preferred_language": "tr-TR",
+      "also_speaks": [
+        "tr-TR",
+        "en-US"
+      ],
+      "segment": "operator",
+      "interested_tier": "pass_community",
+      "budget_usd": 220,
+      "source": "Partner referral",
+      "contact": {
+        "email": "guest003@example.test",
+        "phone_display": "+1 (***) ***-1003",
+        "virtual_whatsapp_id": "wa_guest_003"
+      },
+      "permissions": {
+        "voice": false,
+        "whatsapp": true,
+        "email": true,
+        "opted_out_all": false,
+        "consent_source": "Fictional event interest form"
+      },
+      "deal_stage": "contacted",
+      "last_touch_at": "2026-11-20T15:00:00.000Z",
+      "next_action": "Personalized follow-up",
+      "key_objection": "Ticket eligibility",
+      "intent_score": 46,
+      "lead_market": "US",
+      "student_verified": false,
+      "notes": null,
+      "details": {},
+      "version": 1
+    }
+  ],
+  "next_cursor": "eyJpZCI6ImxlYWRfMDAzIn0",
+  "has_more": true
+}
