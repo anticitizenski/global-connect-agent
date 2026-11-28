@@ -127,8 +127,9 @@ test('over random states, the move is an ask exactly when the reason says asking
       n_objections_raised: Math.floor(rnd() * 3), n_objections_answered: 0 };
     for (const s of SIG) if (rnd() < 0.2) features[s] = 1;
     const legal = ['answer', ...(rnd() < 0.8 ? ['quote'] : []), ...(rnd() < 0.8 ? ['ask_to_buy'] : []), ...(rnd() < 0.5 ? ['follow_up', 'end'] : [])];
+    const legacy = legal[Math.floor(rnd() * legal.length)];
     const r = await d.decide({ runId: 'run_rs', leadId: `lead_${i}`, channel: 'voice', turn: features.n_turn, turnsLeft: turns_left, customerText: TEXTS[i % TEXTS.length], msgId: `m${i}`,
-      intent: 'question', legacyMove: legal[0], legalMoves: legal, features, quote: quote_open ? { quote_id: 'q', total_usd: 231.2 } : null, lang: 'tr' });
+      intent: 'question', legacyMove: legacy, legalMoves: legal, features, quote: quote_open ? { quote_id: 'q', total_usd: 231.2 } : null, lang: 'tr' });
     const fsr = r.foresight;
     assert.ok(legal.includes(r.move), `legal move (${i})`);
     const isAskMove = !features.asked && (r.move === 'ask_to_buy' || (r.move === 'quote' && !features.terms_presented));
@@ -138,6 +139,7 @@ test('over random states, the move is an ask exactly when the reason says asking
       if (isAskMove) {
         asks++;
         assert.equal(r.move, fsr.ask_move, `one ask candidate (${i})`);
+        if (isAskNow(legacy, features)) assert.equal(r.move, legacy, `the ask carries the legacy move's rendering (${i})`);
         assert.ok(fsr.p >= fsr.threshold - 0.0015 || fsr.best_wait === null, `ask below the line (${i}): p ${fsr.p} < ${fsr.threshold}`);
       } else {
         waits++;
@@ -150,6 +152,7 @@ test('over random states, the move is an ask exactly when the reason says asking
   }
   assert.ok(asks > 10 && waits > 10, `both branches exercised (asks ${asks}, waits ${waits})`);
 });
+const isAskNow = (m, f) => !f.asked && (m === 'ask_to_buy' || (m === 'quote' && !f.terms_presented));
 function createDeciderFor(weights, twin) {
   return D.createDecider({ mode: 'control', weights, twin, trace: false, n: 60, seed: 3, readSignals: async () => ({}) });
 }

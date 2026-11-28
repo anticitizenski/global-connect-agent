@@ -198,7 +198,7 @@ function createDecider(opts = {}) {
       const legal = Array.isArray(ctx.legalMoves) && ctx.legalMoves.length ? ctx.legalMoves : T.MOVES;
       const priceUsd = (ctx.quote && Number(ctx.quote.total_usd)) || ctx.priceUsd || opts.priceUsd || 169;
       const lang = ctx.lang === 'en' ? 'en' : 'tr';
-      const fs = F.foresee({ twin, weights, readiness: readinessFn() || undefined, features, legalMoves: legal, priceUsd, n, depth, lang,
+      const fs = F.foresee({ twin, weights, readiness: readinessFn() || undefined, features, legalMoves: legal, legacyMove: ctx.legacyMove ?? null, priceUsd, n, depth, lang,
         seed: T.fnv(`${seed}|${leadId}|${ctx.turn ?? 0}`), history: st.history, p });
       let chosen = fs.candidates.find(c => c.id === fs.chosen) || null;
       let move = chosen ? chosen.move : ctx.legacyMove ?? null;
