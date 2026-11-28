@@ -94,6 +94,20 @@ test('arena 10 negative: "Investor Pass bana uygun mu?" still gets the criterion
   check(r).step('tier_fit_answer').noOrder();
 });
 
+// Round 78: "Her görüşme için karşı tarafın onayı gerekiyor mu?" got "Founder Pass kimler için … ayrıca bir onay süreci yok".
+test('arena 78: a question about a meeting needing the other side\'s approval is not answered with the ticket-fit text', async () => {
+  const r = await runScenario({
+    name: 'meeting approval', lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }),
+    customer: { voice: ['Merhaba, her görüşme için karşı tarafın onayı gerekiyor mu, kontrol edebilir misiniz?', C.bye()] },
+  });
+  check(r).noStep('tier_fit_answer');
+  const neg = await runScenario({
+    name: 'ticket approval', lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }),
+    customer: { voice: ['Merhaba, Founder Pass için onay gerekiyor mu?', C.bye()] },
+  });
+  check(neg).step('tier_fit_answer');
+});
+
 // ---------------------------------------------------------------- 5. a yes on a call beside a stop of ANOTHER channel
 // Round 48: "Evet, … alıyorum. Bu arada WhatsApp’tan artık yazmayın, onayı e-postama gönderin lütfen." said on the phone.
 test('arena 48: on a call, a yes plus a WhatsApp stop books once; the confirmation goes by e-mail, nothing on WhatsApp', async () => {

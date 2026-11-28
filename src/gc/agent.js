@@ -2240,7 +2240,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // "Am I eligible? Does it need approval?" (not a price question): the tier's criterion and whether it is reviewed.
     // A statement that buys ("549 dolar bana uygun. Evet, alıyorum.") asks nothing: it goes to the yes path, never here.
     const buys = !K.isQuestion(s) && (YES_WORD_RE.test(s) || BUY_WISH_RE.test(s)) && !conditionalIn(s);
-    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s) && !buys) {
+    // "Does each meeting need the investor's approval?" is about a meeting, not a ticket: not answered here.
+    const aboutMeeting = !named.length && /görüşme\p{L}*|meeting\p{L}*|eşleşme\p{L}*|matchmaking|karşı\s+taraf\p{L}*|the\s+other\s+side/iu.test(s);
+    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s) && !buys && !aboutMeeting) {
       const tierId = named.length === 1 ? named[0] : tierFor(mem);
       const t = tierId ? tierLines(mem, tierId) : null;
       if (!t || !t.crit) return null;
