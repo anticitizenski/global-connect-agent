@@ -382,6 +382,15 @@ const TOPIC_COVER = { refund: /[iİ]ade|refund/iu, venue: /mekân|mekan|venue|a�
 
 const lastTurn = c => c.turnsLeft !== null && c.turnsLeft !== undefined && c.turnsLeft <= 1;
 const newTermsPending = c => !!c.needTerms && !c.hasOrder && !!c.tier && !c.termsShown;
+// H8. The customer has just decided to buy, or asked for terms that are not the presented ones: the current server terms
+// must go in front of them now. Two cases, both read only from the snapshot (no order lock, H4):
+//   (a) a wish to buy (wantsToBuy: BUY_WISH_RE, or a ticket / post-ask yes, never yes_if / later) or changed terms
+//       (needTerms: quantity, tier, cheaper option, an expired or replaced quote) while no order exists, a tier is known
+//       and the current terms were not yet presented;
+//   (b) a yes (intent 'yes', conditionalIn already turned conditional ones into 'yes_if') to an open quote whose terms
+//       were not presented and not yet asked about (a late yes, a yes to a quote that changed under it).
+const mustPresentTerms = c => !c.orderLocked && !c.termsShown
+  && (((c.needTerms || c.wantsToBuy) && !c.hasOrder && !!c.tier) || (c.intent === 'yes' && !!c.quoteOpen && !c.purchaseAsked));
 
 // The moves the hard rules permit right now, whatever anyone prefers. Hard rule = a rule that today's chain never lets a
 // later preference undo (checked exhaustively by test/kairos-hook.test.js: the legacy move is always one of these).
@@ -390,6 +399,10 @@ function legalMoves(c) {
   if (lastTurn(c)) return ['end'];
   // H2. The customer deferred ("later"): the only move is the follow-up, unless changed terms still have to be presented.
   if (c.intent === 'later' && !newTermsPending(c)) return ['follow_up'];
+  // H8. A decision to buy or a request for other terms: only the moves that present the current server terms. H4 (order
+  //     lock) is inside mustPresentTerms, H5 holds (case a has a tier, case b an open quote; no server quote → answer after
+  //     the decision), H6 drops ask_to_buy once the purchase question was asked for these terms.
+  if (mustPresentTerms(c)) return c.purchaseAsked ? ['quote'] : ['quote', 'ask_to_buy'];
   const out = [];
   // H3. Discovery only while a fact that changes the ticket (the tier) is still missing.
   if (c.missing) out.push('discover');
