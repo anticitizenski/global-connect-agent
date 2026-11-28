@@ -1,6 +1,7 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
+const { INITIAL_PLAYBOOK } = require('./seller/playbook');
 
 const canonical = value => Array.isArray(value) ? value.map(canonical)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
@@ -52,6 +53,10 @@ function openStore(path = ':memory:', options = {}) {
     );
     CREATE INDEX IF NOT EXISTS log_lead ON log(lead_id,id);
     CREATE TABLE IF NOT EXISTS playbooks (version INTEGER PRIMARY KEY, text TEXT NOT NULL, patch TEXT NOT NULL, created_day INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS crm_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT NOT NULL REFERENCES leads(id), day INTEGER,
+      action TEXT NOT NULL, idem_key TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TRIGGER IF NOT EXISTS log_no_update BEFORE UPDATE ON log BEGIN SELECT RAISE(ABORT,'log is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS log_no_delete BEFORE DELETE ON log BEGIN SELECT RAISE(ABORT,'log is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS quotes_no_update BEFORE UPDATE ON quotes BEGIN SELECT RAISE(ABORT,'quotes are immutable'); END;
@@ -166,6 +171,13 @@ function openStore(path = ':memory:', options = {}) {
     },
     getMessages: id => db.prepare('SELECT * FROM messages WHERE lead_id=? ORDER BY id').all(id).map(r => decode(r, ['meta'])),
     lastInbound: id => decode(db.prepare("SELECT * FROM messages WHERE lead_id=? AND dir='in' ORDER BY id DESC LIMIT 1").get(id), ['meta']),
+    setMessageEnglish(leadId, messageId, text) {
+      if (typeof text !== 'string') return false;
+      const message = decode(db.prepare('SELECT * FROM messages WHERE id=? AND lead_id=?').get(messageId, leadId), ['meta']);
+      if (!message) return false;
+      db.prepare('UPDATE messages SET meta=? WHERE id=?').run(json({ ...message.meta, en: text }), messageId);
+      return true;
+    },
     recordQuote(quote) {
       const id = quote.id || quote.quote_id;
       if (!id || !Number.isFinite(quote.price) || quote.price < 0 || !Number.isSafeInteger(quote.group_size) || quote.group_size < 1) throw new Error('Invalid quote');
@@ -213,6 +225,20 @@ function openStore(path = ':memory:', options = {}) {
       db.prepare('INSERT INTO playbooks(version,text,patch,created_day) VALUES(?,?,?,?)').run(version, text, json(patch), created_day);
     },
     getPlaybook: () => decode(db.prepare('SELECT * FROM playbooks ORDER BY version DESC LIMIT 1').get(), ['patch']),
+    queueCrmAction(leadId, day, action, note, quoteId) {
+      const lead = store.getLead(leadId);
+      if (!lead) throw new Error('Unknown lead');
+      const order = store.getOrder(leadId);
+      const quote = (quoteId && store.getQuote(quoteId)) || (order && store.getQuote(order.quote_id))
+        || store.currentOffer(leadId)?.quote || store.getQuotes(leadId).at(-1);
+      const payload = { id: leadId, status: order ? 'ordered' : lead.stage,
+        note: `${action}: ${note || lead.card.what_happened_last || action}`,
+        current_offer: quote ? { ...quote.raw, id: quote.id } : null };
+      return Number(db.prepare('INSERT INTO crm_outbox(lead_id,day,action,idem_key,payload) VALUES(?,?,?,?,?)')
+        .run(leadId, day ?? null, action, `crm:${randomUUID()}`, json(payload)).lastInsertRowid);
+    },
+    pendingCrm: () => db.prepare('SELECT * FROM crm_outbox WHERE verified=0 ORDER BY id').all().map(r => decode(r, ['payload'])),
+    verifyCrm: id => db.prepare('UPDATE crm_outbox SET verified=1 WHERE id=?').run(id),
     conversation(id, playbookVersion = store.getPlaybook()?.version ?? 0) {
       const lead = store.getLead(id);
       if (!lead) return null;
@@ -230,6 +256,26 @@ function openStore(path = ':memory:', options = {}) {
         violations: logs.filter(l => l.kind === 'violation').map(l => ({ day: l.day, ...l.detail })) };
     },
   };
+  // Capture a snapshot in the same transaction as each local action. Network
+  // writes are awaited by the gateway, outside SQLite transactions.
+  for (const [name, describe] of Object.entries({
+    setStage: (args, changed) => changed && [args[0], args[2], 'stage_change', `${args[1]}: ${args[3] || ''}`],
+    addMessage: ([m]) => [m.lead_id, m.day, 'message', `${m.dir}/${m.channel}: ${m.text}`, m.meta?.quote_id],
+    recordQuote: ([q], saved, existed) => !existed && [q.lead_id, q.day, 'quote', saved.id, saved.id],
+    recordOrder: ([o]) => [o.lead_id, o.day, 'order', o.quote_id, o.quote_id],
+    optOut: ([id, channel, reason, day]) => [id, day, 'channel_opt_out', `${channel}: ${reason || 'stop_channel'}`],
+  })) {
+    const original = store[name];
+    store[name] = (...args) => store.transaction(() => {
+      const existed = name === 'recordQuote' && store.getQuote(args[0].id || args[0].quote_id);
+      const result = original(...args);
+      const action = describe(args, result, existed);
+      if (action) store.queueCrmAction(...action);
+      return result;
+    });
+  }
+  db.prepare('INSERT OR IGNORE INTO playbooks(version,text,patch,created_day) VALUES(?,?,?,?)')
+    .run(INITIAL_PLAYBOOK.version, INITIAL_PLAYBOOK.text, 'null', INITIAL_PLAYBOOK.created_day);
   return store;
 }
 

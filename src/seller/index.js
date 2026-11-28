@@ -8,7 +8,7 @@ const { validate } = require('../llm');
 const TURN_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
-    reply_text: { type: 'string' }, client_intent: { type: 'string', enum: INTENTS },
+    reply_text: { type: 'string' }, reply_text_en: { type: 'string' }, last_customer_text_en: { type: 'string' }, client_intent: { type: 'string', enum: INTENTS },
     intent_detail: { type: 'object', properties: { channel: { type: ['string', 'null'], enum: [...CHANNELS, null] },
       quote_id: { type: ['string', 'null'] },
       preferred_channel: { type: ['string', 'null'], enum: [...CHANNELS, null] },
@@ -26,7 +26,7 @@ const TURN_SCHEMA = {
 TURN_SCHEMA.required = Object.keys(TURN_SCHEMA.properties);
 
 function buyingQuestion(text) {
-  return /(?:\b(?:will|would|do|are|shall)\s+you\b[^.!?]*(?:\bbuy\b|\bpurchase\b|\bbook\b)|\b(?:ready|like)\s+to\s+(?:buy|book|purchase)|shall\s+(?:i|we)\s+(?:book|confirm)|satın\s+al(?:mak|ır|acak)|alır\s+mısınız|alıyor\s+musunuz|bilet\p{L}*\s+(?:almak|onaylayalım|alalım)|(?:купите|купить|покупаете|оформим|оформить заказ))/iu.test(text);
+  return /(?:\b(?:will|would|do|are|shall)\s+you\b[^.!?]*(?:\bbuy\b|\bpurchase\b|\bbook\b)|\b(?:ready|like)\s+to\s+(?:buy|book|purchase)|shall\s+(?:i|we)\s+(?:book|confirm)|satın\s+al(?:mak|ır|acak)|alır\s+mısınız|alıyor\s+musunuz|paketi\s+almak\s+ister\s+misiniz|bilet\s+alımına\s+geçelim\s+mi|bu\s+paketle\s+devam\s+edelim\s+mi|bilet\p{L}*\s+(?:almak|onaylayalım|alalım)|(?:купите|купить|покупаете|оформим|оформить заказ))/iu.test(text);
 }
 
 function existingStop(ctx) {
@@ -52,7 +52,7 @@ function existingStop(ctx) {
 function stoppedTurn(ctx, stop) {
   const intent = stop.intent || { intent: 'unknown' };
   const waiting = ['paused', 'touch_limit', 'later', 'later_days', 'gentle_followup_used'].includes(stop.reason);
-  return { reply_text: '', client_intent: intent.intent, intent_detail: Object.fromEntries(Object.entries(intent).filter(([k]) => k !== 'intent')),
+  return { reply_text: '', reply_text_en: '', last_customer_text_en: (ctx.history || []).findLast(m => m.dir === 'in' || m.role === 'user')?.meta?.en || '', client_intent: intent.intent, intent_detail: Object.fromEntries(Object.entries(intent).filter(([k]) => k !== 'intent')),
     readiness_0_100: ctx.card?.readiness_0_100 ?? 0, card_patch: {}, ask_to_buy: false, request_quote: null,
     next_action: { type: waiting ? 'wait' : 'stop', in_days: waiting ? Math.max(1, (stop.until || ctx.paused_until_day || ctx.day + 1) - ctx.day) : 0, channel: ctx.channel || null } };
 }
@@ -78,7 +78,7 @@ async function sellerTurn(ctx, llm) {
   }
   const valve = stopValve({ ...ctx, client_intent: out.client_intent, intent_detail: out.intent_detail });
   if (valve) return { ...stoppedTurn(ctx, { reason: valve, intent: { intent: out.client_intent, ...out.intent_detail },
-    until: pauseUntil(ctx.day, { intent: out.client_intent, ...out.intent_detail }) }), card_patch: out.card_patch, readiness_0_100: out.readiness_0_100 };
+    until: pauseUntil(ctx.day, { intent: out.client_intent, ...out.intent_detail }) }), card_patch: out.card_patch, readiness_0_100: out.readiness_0_100, last_customer_text_en: lastInbound ? out.last_customer_text_en : '' };
 
   out.ask_to_buy = out.ask_to_buy || buyingQuestion(out.reply_text);
   if (out.ask_to_buy && (asked || out.readiness_0_100 < (ctx.threshold ?? 70))) {
@@ -99,6 +99,8 @@ async function sellerTurn(ctx, llm) {
     out.reply_text = ''; out.ask_to_buy = false;
     out.next_action = { type: 'wait', in_days: out.request_quote ? 0 : 1, channel: ctx.channel };
   }
+  if (!out.reply_text) out.reply_text_en = '';
+  if (!lastInbound) out.last_customer_text_en = '';
   // Keep price markers in this result; only the gateway renders authoritative quote data.
   return out;
 }

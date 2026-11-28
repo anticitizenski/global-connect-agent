@@ -52,8 +52,45 @@ function createApiClient({ baseUrl, apiKey, fetchImpl = globalThis.fetch, paths 
     quote: (body, opts) => request('quote', 'POST', body, opts),
     confirmOrder: (body, opts) => request('confirmOrder', 'POST', body, opts),
     upsertLead: (body, opts) => request('upsertLead', 'POST', body, opts),
+    getLead: (id, opts) => request('upsertLead', 'GET', { id }, opts),
     events: since => request('events', 'GET', { since }),
     policies: () => request('policies', 'GET'),
   };
 }
-module.exports = { createApiClient, API_PATHS, ApiError };
+// Serialize write/read pairs, including concurrent gateway actions. The outbox
+// survives process restarts; retries reuse the saved key and exact snapshot.
+const crmFlushes = new WeakMap();
+function flushLeadTrail(store, api) {
+  const previous = crmFlushes.get(store) || Promise.resolve();
+  const pending = previous.catch(() => {}).then(async () => {
+    let verified = 0;
+    let entry;
+    while ((entry = store.pendingCrm()[0])) {
+      const detail = { action: entry.action, outbox_id: entry.id, key: entry.idem_key };
+      try {
+        if (!api?.upsertLead || !api?.getLead) throw new Error('CRM transport requires upsertLead and getLead');
+        await api.upsertLead(entry.payload, { idempotencyKey: entry.idem_key });
+        const response = await api.getLead(entry.lead_id);
+        const stored = response?.lead ?? response;
+        const fields = Object.keys(entry.payload).filter(key =>
+          require('./store').digest({ value: stored?.[key] }) !== require('./store').digest({ value: entry.payload[key] }));
+        if (fields.length) {
+          store.appendLog({ lead_id: entry.lead_id, day: entry.day, kind: 'violation',
+            detail: { ...detail, reason: 'crm_readback_mismatch', fields, expected: entry.payload, stored } });
+          return { ok: false, reason: 'crm_readback_mismatch', verified, pending: store.pendingCrm().length };
+        }
+        store.verifyCrm(entry.id);
+        store.appendLog({ lead_id: entry.lead_id, day: entry.day, kind: 'crm_verified', detail });
+        verified++;
+      } catch (error) {
+        store.appendLog({ lead_id: entry.lead_id, day: entry.day, kind: 'violation',
+          detail: { ...detail, reason: 'crm_sync_failed', error: error.message, status: error.status ?? null } });
+        return { ok: false, reason: 'crm_sync_failed', verified, pending: store.pendingCrm().length };
+      }
+    }
+    return { ok: true, verified, pending: 0 };
+  });
+  crmFlushes.set(store, pending);
+  return pending;
+}
+module.exports = { createApiClient, API_PATHS, ApiError, flushLeadTrail };

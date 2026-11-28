@@ -4,6 +4,7 @@ const { CHANNELS, stopValve, promiseFilter, classifyIntent, pauseUntil } = requi
 const { guard, MARKER } = require('./price-guard');
 const { LimitError } = require('./llm');
 const { buyingQuestion } = require('./seller');
+const { flushLeadTrail } = require('./api');
 
 const YES_SCHEMA = { type: 'object', properties: { yes: { type: 'boolean' } }, required: ['yes'], additionalProperties: false };
 function idempotencyKey({ lead_id, day, action = 'send', channel, text = '' }) {
@@ -70,6 +71,9 @@ function failure(store, request, key, error) {
   store.finishAttempt(key, uncertain ? 'uncertain' : 'failed', { status: status || null, error: error.name || 'Error' });
   if (status === 403 && request.channel) store.optOut(request.lead_id, request.channel, 'http_403', request.day);
   store.appendLog({ lead_id: request.lead_id, day: request.day, kind: 'transport_error', detail: { key, status: status || null, uncertain } });
+  store.queueCrmAction(request.lead_id, request.day,
+    store.getIdem(key)?.kind === 'send' && request.channel === 'call' ? 'call_result' : 'action_result',
+    `${store.getIdem(key)?.kind}: ${uncertain ? 'uncertain' : 'failed'}${status ? ` HTTP ${status}` : ''}`);
   return { ok: false, key, status: status || null, uncertain, reason: status === 403 ? 'http_403' : uncertain ? 'uncertain' : 'transport_failed' };
 }
 
@@ -107,12 +111,15 @@ function validQuote(quote, day) {
 }
 
 async function send(store, request, transport) {
+  // This translation describes the inbound that preceded this turn, never the
+  // new customer reply returned by simulate/sendMessage below.
+  recordSellerTurn(store, request);
   if (!Number.isSafeInteger(request.day) || request.day < 1 || typeof request.text !== 'string' || !request.text.trim()) return skip(store, request, 'invalid_request');
   const retry = retryAttempt(store, request, 'send');
   if (retry?.error) return skip(store, request, retry.error);
   const key = retry ? request.idempotencyKey : idempotencyKey({ ...request, action: 'send' });
   if (retry) request = { ...request, text: retry.request.text };
-  let rendered, asks, body;
+  let rendered, asks, body, english;
   const savedAttempt = retry && store.logs(request.lead_id).find(l => l.kind === 'send_attempt' && l.detail.key === key)?.detail;
   const offeredIds = savedAttempt?.quote_ids || [...new Set([...request.text.matchAll(MARKER)].map(m => m[1]))];
   const decision = store.transaction(() => {
@@ -125,6 +132,8 @@ async function send(store, request, transport) {
     const price = guard(request.text, store.getQuotes(request.lead_id).filter(q => validQuote(q, request.day)));
     if (!price.ok) return skip(store, request, price.reason, { blocked: price.blocked });
     rendered = price.text;
+    const mirror = guard(savedAttempt?.en ?? request.reply_text_en ?? '', store.getQuotes(request.lead_id));
+    english = mirror.ok ? mirror.text : '';
     reason = routingReason(store, request); if (reason) return skip(store, request, reason);
     if (request.idempotencyKey && request.idempotencyKey !== key) return skip(store, request, 'idempotency_key_mismatch', { key });
     const replay = replayDecision(store, request, prior, key); if (replay) return replay;
@@ -144,7 +153,7 @@ async function send(store, request, transport) {
       store.finishAttempt(key, 'failed', { reason: 'ask_to_buy_not_allowed' });
       return skip(store, request, 'ask_to_buy_not_allowed');
     }
-    store.appendLog({ lead_id: request.lead_id, day: request.day, kind: 'send_attempt', detail: { key, channel: request.channel, quote_ids: offeredIds, ask_to_buy: asks } });
+    store.appendLog({ lead_id: request.lead_id, day: request.day, kind: 'send_attempt', detail: { key, channel: request.channel, quote_ids: offeredIds, ask_to_buy: asks, en: english } });
     return null;
   });
   if (decision) return decision;
@@ -153,13 +162,14 @@ async function send(store, request, transport) {
   const response = dispatched.response;
   store.transaction(() => {
     store.finishAttempt(key, 'accepted', response);
-    store.addMessage({ ...body, dir: 'out', meta: { ask_to_buy: asks, idem_key: key, ...(offeredIds.length === 1 ? { quote_id: offeredIds[0] } : {}), readiness_0_100: store.getLead(request.lead_id).readiness } });
+    store.addMessage({ ...body, dir: 'out', meta: { en: english, ask_to_buy: asks, idem_key: key, ...(offeredIds.length === 1 ? { quote_id: offeredIds[0] } : {}), readiness_0_100: store.getLead(request.lead_id).readiness } });
     if (store.getLead(request.lead_id).stage === 'new') store.setStage(request.lead_id, 'called', request.day, 'first_contact');
     if (asks && !['lost', 'opted_out', 'ordered', 'paused'].includes(store.getLead(request.lead_id).stage)) store.setStage(request.lead_id, 'offered', request.day, 'ask_to_buy');
     if (response.reply?.text) store.addMessage({ lead_id: request.lead_id, day: request.day, channel: request.channel,
       dir: 'in', text: response.reply.text, intent: response.reply.intent || 'unknown', meta: { intent_detail: { ...(offeredIds.length === 1 ? { quote_id: offeredIds[0] } : {}), ...response.reply.intent_detail } } });
     for (const event of response.events || []) store.recordEvent(event);
     store.appendLog({ lead_id: request.lead_id, day: request.day, kind: 'sent', detail: { key, channel: request.channel } });
+    if (request.channel === 'call') store.queueCrmAction(request.lead_id, request.day, 'call_result', response.reply?.text || 'completed without a reply');
   });
   return { ok: true, key, response, text: rendered };
 }
@@ -240,4 +250,57 @@ async function confirmOrder(store, request, transport, llm = request.llm) {
   return { ok: true, key, order, response };
 }
 
-module.exports = { send, confirmOrder, idempotencyKey, YES_SCHEMA };
+// Also usable for a silent/quote-request seller turn, when send is not called.
+// Pass the id captured BEFORE sellerTurn to avoid attaching an older translation
+// to a newer inbound delivered while the model was running.
+function recordSellerTurn(store, request) {
+  const turn = request.turn || request;
+  if (request.retry || typeof turn.last_customer_text_en !== 'string') return false;
+  const id = request.last_customer_message_id ?? store.lastInbound(request.lead_id)?.id;
+  const message = store.getMessages(request.lead_id).find(m => m.id === id && m.dir === 'in');
+  return message ? store.setMessageEnglish(request.lead_id, id, turn.last_customer_text_en) : false;
+}
+
+async function requestQuote(store, request, transport) {
+  const stopped = activeReason(store, request);
+  if (stopped) return skip(store, request, stopped);
+  const retry = retryAttempt(store, request, 'quote');
+  if (retry?.error) return skip(store, request, retry.error);
+  const body = retry ? retry.request : { lead_id: request.lead_id, day: request.day, ticket: request.ticket,
+    group_size: request.group_size, condition: request.condition ?? null };
+  const key = retry ? request.idempotencyKey : idempotencyKey({ ...request, action: 'quote', text: JSON.stringify(body) });
+  if (request.idempotencyKey && request.idempotencyKey !== key) return skip(store, request, 'idempotency_key_mismatch', { key });
+  const prior = store.getIdem(key);
+  const replay = replayDecision(store, request, prior, key); if (replay) return replay;
+  if (prior) store.finishAttempt(key, 'pending');
+  else store.recordAttempt(key, 'quote', digest(body), body);
+  try {
+    const response = await invoke(transport, 'quote', body, key, store.options.transportTimeoutMs);
+    if (response.lead_id !== request.lead_id) throw new Error('Quote belongs to another lead');
+    const quote = store.transaction(() => {
+      const saved = store.recordQuote(response);
+      store.finishAttempt(key, 'accepted', response);
+      return saved;
+    });
+    return { ok: true, key, quote, response };
+  } catch (error) { return failure(store, request, key, error); }
+}
+
+function audited(action) {
+  return async (store, request, transport, ...rest) => {
+    let result;
+    try { result = await action(store, request, transport, ...rest); }
+    finally {
+      // Preserve the original action result even if CRM is unavailable. Pending
+      // snapshots and violation logs expose the failure without resending a sale.
+      const crm = await flushLeadTrail(store, transport);
+      if (result) result = { ...result, crm };
+    }
+    return result;
+  };
+}
+
+module.exports = { send: audited(send), confirmOrder: audited(confirmOrder), requestQuote: audited(requestQuote),
+  changeStage: audited((store, request) => ({ ok: true, changed: store.setStage(request.lead_id, request.stage, request.day, request.note) })),
+  receiveMessage: audited((store, request) => ({ ok: true, message_id: store.addMessage({ ...request, dir: 'in' }) })),
+  recordSellerTurn, flushLeadTrail, idempotencyKey, YES_SCHEMA };

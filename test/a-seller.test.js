@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { sellerTurn, blankCard, CARD_SCHEMA, buildPrompt } = require('../src/seller');
 const { createLLM, validate } = require('../src/llm');
 const base = () => ({ card: blankCard(), history: [], playbook: 'Listen carefully.', channel: 'call', mode: 'call', day: 1, days_left: 20, quotes: [], threshold: 70 });
-const turn = patch => ({ reply_text: 'Şirketiniz hangi aşamada?', client_intent: 'unknown', intent_detail: {}, readiness_0_100: 80,
+const turn = patch => ({ reply_text_en: 'What stage is your company at?', last_customer_text_en: '', reply_text: 'Şirketiniz hangi aşamada?', client_intent: 'unknown', intent_detail: {}, readiness_0_100: 80,
   card_patch: {}, ask_to_buy: false, request_quote: null, next_action: { type: 'call', in_days: 1, channel: 'call' }, ...patch });
 const fake = response => createLLM({ provider: 'fake', responses: [response] });
 

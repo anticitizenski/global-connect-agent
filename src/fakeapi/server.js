@@ -25,7 +25,8 @@ function createFakeApiServer(options = {}) {
   };
   const result = (status, body) => ({ status, body });
   const error = (status, message) => result(status, { error: message });
-  const publicLead = lead => ({ id: lead.id, persona_id: lead.persona_id, public: clone(lead.persona.public || {}), opted_out_channels: [...lead.optedOut] });
+  const publicLead = lead => ({ id: lead.id, persona_id: lead.persona_id, public: clone(lead.persona.public || {}), opted_out_channels: [...lead.optedOut],
+    status: lead.status ?? 'new', note: lead.note ?? '', current_offer: clone(lead.current_offer ?? null) });
 
   function applyInbound(lead, reply, channel, day) {
     const detected = classifyIntent(reply.text, channel);
@@ -64,6 +65,12 @@ function createFakeApiServer(options = {}) {
       const events = state.events.slice(index + 1);
       return result(200, { events: clone(events), next_since: events.at(-1)?.event_id || since || null });
     }
+    if (method === 'GET' && pathname === paths.upsertLead) {
+      const id = query.get('id') || query.get('lead_id');
+      if (!id) return error(400, 'Lead id required');
+      const lead = state.leads.get(id);
+      return lead ? result(200, { lead: publicLead(lead) }) : error(404, 'Unknown lead');
+    }
     if (method !== 'POST') return error(404, 'Unknown endpoint');
     if (pathname === paths.upsertLead) {
       const id = body.id || body.lead_id;
@@ -75,6 +82,7 @@ function createFakeApiServer(options = {}) {
         lead = { id, persona_id: personaId, persona: clone(persona), history: [], optedOut: new Set() };
         state.leads.set(id, lead);
       } else if (body.public) lead.persona.public = { ...lead.persona.public, ...body.public };
+      for (const field of ['status', 'note', 'current_offer']) if (Object.hasOwn(body, field)) lead[field] = clone(body[field]);
       for (const channel of body.opted_out_channels || []) if (CHANNELS.includes(channel)) lead.optedOut.add(channel);
       const e = event('lead_upserted', { lead_id: id });
       return result(200, { lead: publicLead(lead), event_id: e.event_id });
