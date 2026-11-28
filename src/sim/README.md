@@ -1,7 +1,7 @@
 # Joint local simulation
 
 ```sh
-node src/sim/run.js --personas 20 --days 5 --seed 1 --provider codex --db .runs/sim.db --out .runs/sim-report
+node src/sim/run.js --personas 20 --days 5 --seed 1 --concurrency 6 --provider codex --db .runs/sim.db --out .runs/sim-report
 GC_DB=.runs/sim.db node src/ui/server.js
 ```
 
@@ -9,11 +9,19 @@ The CLI loads `.env` and uses `src/llm.js` model settings. Providers are `fake`,
 `codex`, `openai`, and `anthropic`. Real providers are for coordinator runs.
 Use a **fresh database path** for each run; existing databases are rejected.
 `--call-turns` defaults to six and accepts 1–30. Days remain actual event days
-1–21 even when a shorter experiment stops early.
+1–21 even when a shorter experiment stops early. `--concurrency` defaults to
+`LLM_CONCURRENCY` (otherwise six). It bounds concurrent leads and daily judgments;
+each lead's seller/persona/order sequence is strictly sequential. Codex also
+retains its process-wide `LLM_CONCURRENCY` cap. In-flight work is drained on a
+failure before the report and database are closed.
 
 JSON and Markdown reports include daily metrics, final funnel, confirmed-quote
 revenue, every counted violation, independent judge accuracy, threshold changes,
-playbook patches and model statistics. A model LimitError halts all further model
+playbook patches and model statistics. Daily and total `wall_seconds` measure
+elapsed run time, including daily review. `touches_per_channel` counts bounded
+call sessions and written touches. Daily `open_untouched` lists open leads without
+a touch and counts paused / scheduled / no permitted channel reasons; the total
+uses the final-day snapshot. A model LimitError halts all further model
 work and writes a partial report; the CLI exits nonzero. Runtime errors also
 write a partial report when the store was opened. `.runs/sim.busy` is exclusively
 owned by the run and removed on success, exceptions, SIGINT and SIGTERM. As with
@@ -44,7 +52,7 @@ only supplied truth labels, with unknown predictions reported explicitly.
   other violations remain intact. Unscoped duplicate calls still violate limits.
 - The shared fake API rejects empty replies. When the injected persona explicitly
   ends silently, the transport records the delivered outbound with no inbound,
-  then ends that conversation. No placeholder text is sent to the seller. A
+  then suspends that conversation indefinitely without marking the lead lost. No placeholder text is sent to the seller. A
   separately captured provider error prevents the mock's generic HTTP 500 or
   gateway error result from swallowing a LimitError.
 - Scenario audit is evaluator-only and can expose a missed scenario cue; it is
@@ -62,3 +70,20 @@ only supplied truth labels, with unknown predictions reported explicitly.
   and accuracy do not measure real-model quality or calibrated buyer behavior.
 
 Run verification with `node --test "test/sim-*.test.js"`.
+
+## S2 evidence fixes
+
+Fake `/policies` supplies one `event_facts` object to every seller turn. Its dates,
+venue, programme and ticket inclusions are fictional fixtures, not organizer
+claims. Replace them at real-API integration; prices still come only from quotes.
+The prompt tells the seller to spell non-price numbers in words and acknowledge
+missing facts only once, then discuss a decision that can be made now or wait.
+Repeated missing-information replies are suppressed before sending.
+
+Inbound stop/pause rules run during gateway ingestion. A channel opt-out ends the
+current session and schedules an open channel for the next day, prioritizing the
+client's explicit request and then the card preference. Subsequent days use
+followup mode. A model `stop` does not close the lead; refusal, stop-all, orders
+and exhaustion of channels do. Group/budget discovery precedes quotes; an
+over-budget offer can be replaced once with a lighter quoted ticket before a
+final refusal. Explicit refusals still stop immediately.

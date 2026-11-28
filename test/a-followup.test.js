@@ -34,7 +34,7 @@ test('verbatim conditional Turkish block and version-one default; custom adaptiv
   assert.match(buildPrompt({}), /apply whenever the customer writes Turkish/);
   assert.ok(buildPrompt({}).includes(expected));
   assert.ok(buildPrompt({}).includes(INITIAL_PLAYBOOK.text));
-  assert.equal(INITIAL_RULES.length, 23);
+  assert.equal(INITIAL_RULES.length, 24);
   assert.match(buildPrompt({ playbook: { version: 2, text: 'CUSTOM TACTIC' } }), /CUSTOM TACTIC/);
   assert.ok(!buildPrompt({ playbook: 'CUSTOM' }).includes(INITIAL_PLAYBOOK.text));
   const s = openStore(); t.after(() => s.close());
@@ -99,7 +99,7 @@ test('every call, message, quote, order and stage snapshot is written then read 
   const q = quoted.quote;
   const sent = await send(store, request({ text: `Fiyat [[PRICE:${q.id}]]`, reply_text_en: `Price [[PRICE:${q.id}]]` }), api);
   assert.equal(sent.crm.ok, true);
-  assert.match(store.getMessages('L1').find(m => m.dir === 'out').meta.en, /149 USD group total/);
+  assert.match(store.getMessages('L1').find(m => m.dir === 'out').meta.en, /149 USD/);
   const order = await confirmOrder(store, { lead_id: 'L1', day: 1, quote_id: q.id }, api,
     createLLM({ provider: 'fake', responses: [{ yes: true }] }));
   assert.equal(order.ok, true); assert.equal(order.crm.ok, true);

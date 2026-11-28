@@ -47,13 +47,33 @@ function detectOptOut(text, channel = 'whatsapp') {
   for (const [target, phrases] of Object.entries(CHANNEL_STOP)) {
     if (phrases.includes(polite)) return { intent: 'stop_channel', channel: target };
   }
+  // Compound requests are matched clause-by-clause, never by a bare stop substring.
+  const clauses = polite.split(/[.!?;,]|\bbut\b|\bama\b/iu).map(normalize).filter(Boolean);
+  for (const clause of clauses) {
+    const clean = clause.replace(/^(?:please|lütfen|пожалуйста)[, ]+/, '');
+    if (ALL_STOP.has(clean)) return { intent: 'stop_all' };
+    for (const [target, phrases] of Object.entries(CHANNEL_STOP)) {
+      if (phrases.includes(clean)) return { intent: 'stop_channel', channel: target };
+    }
+    if (/^(?:(?:beni )?(?:telefonla )?(?:tekrar )?aramayın|telefonla görüşmeyi tercih etmiyorum|i don't want phone calls|don't call again)$/u.test(clean)) return { intent: 'stop_channel', channel: 'call' };
+  }
   if (GENERIC_STOP.has(polite)) return { intent: 'stop_channel', channel };
   return null;
 }
 
+function requestedChannel(text) {
+  const clauses = normalize(text).split(/[.!?;,]/u);
+  for (const clause of clauses) {
+    if (/don't|do not|göndermeyin|yazmayın|не пиш|не отправ/u.test(clause)) continue;
+    const channel = /whatsapp|ватсап|вотсап/u.test(clause) ? 'whatsapp' : /e-?mail|e-posta|почт/u.test(clause) ? 'email' : null;
+    if (channel && /send|write|message|email|yaz|gönder|paylaş|напиш|пришл|отправ/u.test(clause)) return { preferred_channel: channel, permission_channel: channel };
+  }
+  return {};
+}
 function classifyIntent(text, channel = 'whatsapp') {
+  const preferenceRequest = requestedChannel(text);
   const stop = detectOptOut(text, channel);
-  if (stop) return stop;
+  if (stop) return { ...stop, ...preferenceRequest };
   const s = normalize(text);
   if (!s) return { intent: 'unknown' };
   if (/^(?:yes|evet|да)[, ]+(?:please )?(?:send|email|write|gönder|yolla|пришл|отправ)/u.test(s)) return { intent: 'other' };
@@ -62,7 +82,7 @@ function classifyIntent(text, channel = 'whatsapp') {
   if (!/[?？]$/.test(String(text).trim()) && /^(?:yes|yes please|yes, please|yes i want to buy|yes, i want to buy|yes let's do it|i confirm|evet|evet lütfen|evet, lütfen|evet satın alıyorum|evet, satın alıyorum|evet, satın almak istiyorum|evet satın almak istiyorum|evet, alıyorum|evet alıyorum|да|да, покупаю|да покупаю|да, пожалуйста|подтверждаю)$/u.test(s)) return { intent: 'yes' };
   if (/^(?:no|no thanks|no thank you|not interested|no, not interested|hayır|hayir|hayır teşekkürler|hayır, teşekkürler|ilgilenmiyorum|нет|нет спасибо|нет, спасибо|не интересно|не интересует)$/u.test(s)) return { intent: 'no' };
   const preferred = /whatsapp|ватсап|вотсап/u.test(s) ? 'whatsapp' : /e-?mail|e-posta|почт/u.test(s) ? 'email' : null;
-  const contact = /(?:write|message|contact|call|email|yaz|ara|напиш|пиш|позвон|свяж)/u.test(s);
+  const contact = /(?:write|message|contact|call|email|send|yaz|ara|paylaş|gönder|напиш|пиш|позвон|свяж)/u.test(s);
   const preference = preferred && contact ? { preferred_channel: preferred, permission_channel: preferred } : {};
   if (contact && /next week|gelecek hafta|haftaya|на следующей неделе/u.test(s)) return { intent: 'later_days', days: 7, ...preference };
   const delay = /(?:in\s+(\d+)\s+days?|after\s+(\d+)\s+days?|(\d+)\s*gün\s+sonra|через\s+(\d+)\s+д(?:ень|ня|ней))/u.exec(s);

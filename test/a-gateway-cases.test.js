@@ -43,8 +43,8 @@ test('case 1: only unconditional consent bound to the current valid quote can or
 test('case 2: typed price units cannot turn group totals into per-person prices', () => {
   for (const text of ['400 USD per person', 'Per person: [[PRICE:Q1]]', '[[PRICE:Q1:group_total]] per person',
     'Kişi başı 400 USD', '400 USD с человека']) assert.equal(guard(text, [quote]).ok, false, text);
-  assert.equal(renderPrices('[[PRICE:Q1:group_total]]', [quote]), '400 USD group total (4 people)');
-  assert.equal(renderPrices('[[PRICE:Q1:per_person]]', [quote]), '100 USD per person');
+  assert.equal(renderPrices('[[PRICE:Q1:group_total]]', [quote]), '4 kişi için toplam 400 USD');
+  assert.equal(renderPrices('[[PRICE:Q1:per_person]]', [quote]), 'kişi başı 100 USD');
   assert.equal(guard('[[PRICE:Q1:per_person]]', [quote]).ok, true);
   assert.equal(guard('[[PRICE:Q1:group_total]] and [[PRICE:Q1:per_person]]', [quote]).ok, true);
   assert.equal(guard('[[PRICE:Q1:per_person]]', [{ ...quote, unit_price: undefined }]).ok, false);

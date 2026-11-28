@@ -93,7 +93,7 @@ test('WhatsApp stop prevents every subsequent WhatsApp send and attempt', async 
 
 test('LimitError inside persona stops the run and is reported despite mock error wrapping', async t => {
   let calls = 0;
-  const options = fixture(t, { fakeResponses(req) {
+  const options = fixture(t, { concurrency: 1, fakeResponses(req) {
     calls++;
     if (req.schemaName === 'persona_reply_v2') throw new LimitError();
     return fakeResponse(req);

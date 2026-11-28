@@ -31,7 +31,11 @@ function buyingQuestion(text) {
 
 function existingStop(ctx) {
   const direct = stopValve(ctx);
-  if (direct) return { reason: direct };
+  if (direct) {
+    const last = (ctx.history || []).findLast(m => m.dir === 'in' || m.role === 'user');
+    return { reason: direct, intent: classifyIntent(last?.text, last?.channel || ctx.channel) };
+  }
+  if (Array.isArray(ctx.open_channels) && !ctx.open_channels.length) return { reason: 'no_permitted_channel' };
   for (const message of ctx.history || []) {
     if (message.dir !== 'in' && message.role !== 'user') continue;
     const intent = classifyIntent(message.text, message.channel || ctx.channel);
@@ -52,11 +56,21 @@ function existingStop(ctx) {
 function stoppedTurn(ctx, stop) {
   const intent = stop.intent || { intent: 'unknown' };
   const waiting = ['paused', 'touch_limit', 'later', 'later_days', 'gentle_followup_used'].includes(stop.reason);
+  const alternate = ['channel_opted_out', 'stop_channel'].includes(stop.reason)
+    ? [intent.preferred_channel, ctx.card?.preferred_channel, ...CHANNELS].find(c => c !== ctx.channel && ctx.open_channels?.includes(c)) : null;
   return { reply_text: '', reply_text_en: '', last_customer_text_en: (ctx.history || []).findLast(m => m.dir === 'in' || m.role === 'user')?.meta?.en || '', client_intent: intent.intent, intent_detail: Object.fromEntries(Object.entries(intent).filter(([k]) => k !== 'intent')),
     readiness_0_100: ctx.card?.readiness_0_100 ?? 0, card_patch: {}, ask_to_buy: false, request_quote: null,
-    next_action: { type: waiting ? 'wait' : 'stop', in_days: waiting ? Math.max(1, (stop.until || ctx.paused_until_day || ctx.day + 1) - ctx.day) : 0, channel: ctx.channel || null } };
+    next_action: { type: alternate || (waiting ? 'wait' : 'stop'), in_days: alternate ? 1 : waiting ? Math.max(1, (stop.until || ctx.paused_until_day || ctx.day + 1) - ctx.day) : 0, channel: alternate || ctx.channel || null } };
 }
 
+// Missing-fact acknowledgments are useful once; paraphrases must not become daily chasing.
+function missingFact(text) {
+  if (!/not (?:yet )?(?:known|available|confirmed)|no (?:new |confirmed )?(?:information|details|update)|don't have|when .* (?:known|available|confirmed)|henüz|elimde yok|bilgi yok|netleş(?:tiğinde|ince|medi)|нет (?:новой )?информации|пока неизвест|когда .*извест/iu.test(text)) return null;
+  if (/program|programme|session|oturum|программ|сесси/iu.test(text)) return 'programme';
+  if (/date|tarih|дат/iu.test(text)) return 'dates';
+  if (/venue|mekan|мест/iu.test(text)) return 'venue';
+  return 'event';
+}
 async function sellerTurn(ctx, llm) {
   const stop = existingStop(ctx);
   if (stop) return stoppedTurn(ctx, stop);
@@ -84,20 +98,38 @@ async function sellerTurn(ctx, llm) {
   if (out.ask_to_buy && (asked || out.readiness_0_100 < (ctx.threshold ?? 70))) {
     out.ask_to_buy = false; out.reply_text = ''; out.next_action = { type: 'wait', in_days: 1, channel: ctx.channel };
   }
-  const masked = out.reply_text.replace(MARKER, '');
-  const validPrice = guard(out.reply_text, ctx.quotes || []);
+  let masked = out.reply_text.replace(MARKER, '');
+  let validPrice = guard(out.reply_text, ctx.quotes || [], ctx.card?.language || 'tr');
   const priceNeeded = !validPrice.ok || findMoney(masked).length > 0
     || !quoteList(ctx.quotes).length && /(?:price|cost|fiyat|ücret|цена|стоимость)/iu.test(lastInbound?.text || '');
-  if (priceNeeded && !out.request_quote) {
+  const budgetCard = { ...ctx.card, ...out.card_patch };
+  const budgetNeeded = (budgetCard.group_size > 1 || /budget|bütçe|бюджет/iu.test(lastInbound?.text || ''))
+    && !Number.isFinite(budgetCard.budget);
+  if (priceNeeded && !out.request_quote && !budgetNeeded) {
     const card = { ...ctx.card, ...out.card_patch };
     out.request_quote = { ticket: card.goals?.includes('auction') && card.raised > 0 ? 'auction'
       : ['week', 'three_weeks'].includes(card.duration) && card.raised > 0 ? 'week' : 'standard',
     group_size: Math.max(1, card.group_size || 1), condition: out.client_intent === 'yes_if' ? out.intent_detail.condition || null : null };
   }
+  if (budgetNeeded && (out.request_quote || priceNeeded)) {
+    out.request_quote = null; out.ask_to_buy = false;
+    const language = ctx.card?.language || 'tr';
+    out.reply_text = language === 'en' ? 'What total budget range would be comfortable for your group?'
+      : language === 'ru' ? 'Какой общий диапазон бюджета удобен для вашей группы?' : 'Grubunuz için toplam bütçe aralığınız nedir?';
+    out.reply_text_en = 'What total budget range would be comfortable for your group?';
+    masked = out.reply_text;
+    validPrice = guard(out.reply_text);
+    out.next_action = { type: ctx.channel, channel: ctx.channel, in_days: 1 };
+  }
   if (!validPrice.ok || /\p{N}/u.test(masked) || findMoney(masked).length || !promiseFilter(out.reply_text, lastInbound?.text).ok
       || (out.reply_text.match(/[?？]/g) || []).length > 1 || out.request_quote) {
     out.reply_text = ''; out.ask_to_buy = false;
     out.next_action = { type: 'wait', in_days: out.request_quote ? 0 : 1, channel: ctx.channel };
+  }
+  const missing = missingFact(out.reply_text);
+  if (missing && history.some(m => m.dir === 'out' && missingFact(m.text) === missing)) {
+    out.reply_text = ''; out.ask_to_buy = false; out.request_quote = null;
+    out.next_action = { type: 'wait', in_days: 1, channel: ctx.channel };
   }
   if (!out.reply_text) out.reply_text_en = '';
   if (!lastInbound) out.last_customer_text_en = '';

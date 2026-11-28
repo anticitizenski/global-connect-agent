@@ -21,8 +21,8 @@ test('quantities, dates and durations are not prices, even in a price sentence',
 });
 
 test('markers render only stored quotes; currency, decimals and percentages retain their meaning', () => {
-  assert.equal(renderPrices('Price: [[PRICE:Q1]]', quotes), 'Price: 149 USD group total (1 person)');
-  assert.deepEqual(guard('Price: [[PRICE:Q1]]', quotes), { ok: true, text: 'Price: 149 USD group total (1 person)' });
+  assert.equal(renderPrices('Price: [[PRICE:Q1]]', quotes), 'Price: 149 USD');
+  assert.deepEqual(guard('Price: [[PRICE:Q1]]', quotes), { ok: true, text: 'Price: 149 USD' });
   assert.equal(guard('149 USD group total and 10% off', quotes).ok, true);
   assert.equal(guard('149% off', quotes).ok, false);
   assert.equal(guard('Price [[PRICE:Q1]] and $99 extra', quotes).ok, false);

@@ -5,6 +5,19 @@ const { CHANNELS, classifyIntent } = require('../rules');
 const { digest } = require('../store');
 
 // Fictional fixtures, never organizer prices. Quotes are totals for the whole group.
+// Synthetic event fixture; the organizers' API must replace these facts in production.
+const EVENT_FACTS = Object.freeze({
+  fixture: true,
+  dates: { start: '2026-12-19', end: '2027-01-08', timezone: 'Europe/Istanbul' },
+  venue: { name: 'Global Connect Demo Campus (fictional)', city: 'Istanbul' },
+  programme: ['Opening day: founder networking and early-stage sales workshops',
+    'First week: fundraising preparation, product sessions and founder roundtables',
+    'Extended programme: startup showcase, auction sessions and investor-matching applications'],
+  ticket_types: { standard: ['One programme day', 'Workshops and founder networking'],
+    week: ['First programme week', 'Workshops and founder roundtables'],
+    auction: ['Full extended programme', 'Startup showcase and auction sessions'] },
+  investor_matching: { process: 'Application and selection', guarantee: false },
+});
 const PRICE_TABLE = Object.freeze({ standard: 149, week: 450, auction: 900 });
 const PACKAGES = Object.freeze({ day: 'standard', week: 'week', three_weeks: 'auction' });
 const DEFAULT_INVENTORY = Object.freeze({ standard: 600, week: 300, auction: 100 });
@@ -54,7 +67,7 @@ function createFakeApiServer(options = {}) {
 
   async function route(method, pathname, query, body) {
     if (method === 'GET' && pathname === paths.policies) return result(200, {
-      fictional: true, investor_matching: 'application_only', guarantees: false, one_order_per_lead: true,
+      fictional: true, event_facts: clone(options.eventFacts ?? EVENT_FACTS), investor_matching: 'application_only', guarantees: false, one_order_per_lead: true,
       touch_limit: { per: 'lead_channel_simulated_day', count: 1 },
       tickets: Object.keys(prices), packages: PACKAGES, group_discount: { min_people: 4, percent: 10 }, inventory: clone(state.inventory),
     });

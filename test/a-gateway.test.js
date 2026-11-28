@@ -41,7 +41,7 @@ test('pause/touch/promise/price and first-call checks stop traffic', async t => 
 test('quote renders, attempt is pending before network, replay makes no second send', async t => {
   const s = setup(t); let calls = 0;
   const transport = { sendMessage: async (body, opts) => {
-    calls++; assert.equal(body.text, 'Price 149 USD group total (1 person)'); assert.equal(s.getIdem(opts.idempotencyKey).status, 'pending');
+    calls++; assert.equal(body.text, 'Price 149 USD'); assert.equal(s.getIdem(opts.idempotencyKey).status, 'pending');
     return { reply: { text: 'evet' } };
   } };
   const req = request({ text: 'Price [[PRICE:Q1]]' });

@@ -10,7 +10,7 @@ const INITIAL_RULES = Object.freeze([
   'Ask directly about relevant constraints: who decides, dates, group size and budget comfort. Do not repeat known facts.',
   'Use at most one implication question; do not stack consequences or create pressure.',
   'Share one verified programme fact relevant to the founder’s goal, rather than a feature list.',
-  'When the customer raises price, request the server quote and present it before asking for their budget number.',
+  'When group size is above one or the client mentions budget limits, ask for the budget range before requesting a quote. Record whether the budget is total or per person. Otherwise answer a price question with a server quote. If the first quote exceeds the stated budget, offer a suitable lighter ticket once using a new /quotes response, before a final refusal; respect an explicit no immediately.',
   'Use exact price markers. Never calculate per-day costs, savings, rounded amounts or percentages.',
   'A discount request calls for a new quote for a suitable package or confirmed group size. If none is available, state the quoted price; do not hint at possible concessions.',
   'For an objection, acknowledge it, ask one reframing question and suggest a small next step.',
@@ -25,6 +25,7 @@ const INITIAL_RULES = Object.freeze([
   'Follow up only with permission, a customer-given reason and one new verified fact. Use one call to action.',
   'Keep follow-up email around eighty words or fewer; WhatsApp to one to three sentences, without a list of links.',
   'After two unanswered follow-ups, end the sequence. A short closing note must fit within that limit and is allowed only if code permits contact; the one-gentle-followup rule after not-now remains stricter.',
+  'Use only event_facts for event details. If a fact is missing, say so once and move to ticket type, group size or a quote. Never promise to return when it is known more than once. If there is nothing new to say, wait.',
   'Never claim to be human.',
 ]);
 const INITIAL_PLAYBOOK = Object.freeze({ version: 1, created_day: 1, rules: INITIAL_RULES,

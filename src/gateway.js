@@ -4,7 +4,14 @@ const { CHANNELS, stopValve, promiseFilter, classifyIntent, pauseUntil } = requi
 const { guard, MARKER } = require('./price-guard');
 const { LimitError } = require('./llm');
 const { buyingQuestion } = require('./seller');
-const { flushLeadTrail } = require('./api');
+const { flushLeadTrail: flushApiTrail } = require('./api');
+// Session stores share a database/outbox. Use one queue owner for all of them.
+const trailOwners = new WeakMap();
+function flushLeadTrail(store, api) {
+  const owner = trailOwners.get(store.db) || store;
+  trailOwners.set(store.db, owner);
+  return flushApiTrail(owner, api);
+}
 
 const YES_SCHEMA = { type: 'object', properties: { yes: { type: 'boolean' } }, required: ['yes'], additionalProperties: false };
 function idempotencyKey({ lead_id, day, action = 'send', channel, text = '' }) {
@@ -30,7 +37,7 @@ function channelReason(store, request) {
 function routingReason(store, request) {
   const lead = store.getLead(request.lead_id);
   const last = store.lastInbound(request.lead_id);
-  if (!last && !store.getMessages(request.lead_id).some(m => m.dir === 'out') && request.channel !== 'call') return 'first_contact_call';
+  if (!last && !store.getMessages(request.lead_id).some(m => m.dir === 'out') && request.channel !== 'call' && !store.isOptedOut(request.lead_id, 'call')) return 'first_contact_call';
   const preferred = lead.card.preferred_channel;
   const allowed = [preferred, last?.channel].filter(c => CHANNELS.includes(c) && !store.isOptedOut(request.lead_id, c));
   if (allowed.length && !allowed.includes(request.channel)) return 'wrong_channel';
@@ -129,10 +136,10 @@ async function send(store, request, transport) {
     const prior = store.getIdem(key);
     if (!prior && !store.reserveTouch(request.lead_id, request.channel, request.day)) return skip(store, request, 'touch_limit');
     if (!promiseFilter(request.text, store.lastInbound(request.lead_id)?.text).ok) return skip(store, request, 'promise');
-    const price = guard(request.text, store.getQuotes(request.lead_id).filter(q => validQuote(q, request.day)));
+    const price = guard(request.text, store.getQuotes(request.lead_id).filter(q => validQuote(q, request.day)), store.getLead(request.lead_id).card.language || 'tr');
     if (!price.ok) return skip(store, request, price.reason, { blocked: price.blocked });
     rendered = price.text;
-    const mirror = guard(savedAttempt?.en ?? request.reply_text_en ?? '', store.getQuotes(request.lead_id));
+    const mirror = guard(savedAttempt?.en ?? request.reply_text_en ?? '', store.getQuotes(request.lead_id), 'en');
     english = mirror.ok ? mirror.text : '';
     reason = routingReason(store, request); if (reason) return skip(store, request, reason);
     if (request.idempotencyKey && request.idempotencyKey !== key) return skip(store, request, 'idempotency_key_mismatch', { key });

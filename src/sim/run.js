@@ -24,24 +24,35 @@ const { callSession, sessionFacts } = require('./sessions');
 
 function parseArgs(args) {
   const result = {};
-  const names = { personas: 'personas', days: 'days', seed: 'seed', provider: 'provider', db: 'db', out: 'out', 'call-turns': 'callTurns' };
+  const names = { personas: 'personas', days: 'days', seed: 'seed', provider: 'provider', db: 'db', out: 'out', 'call-turns': 'callTurns', concurrency: 'concurrency' };
   for (let i = 0; i < args.length; i += 2) {
     const key = names[args[i].replace(/^--/, '')];
     if (!args[i].startsWith('--') || !key || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`Invalid argument: ${args[i]}`);
     if (Object.hasOwn(result, key)) throw new Error(`Duplicate argument: ${args[i]}`);
-    result[key] = ['personas', 'days', 'seed', 'callTurns'].includes(key) ? Number(args[i + 1]) : args[i + 1];
+    result[key] = ['personas', 'days', 'seed', 'callTurns', 'concurrency'].includes(key) ? Number(args[i + 1]) : args[i + 1];
   }
   return optionsFor(result);
 }
 function optionsFor(options) {
   const config = { personas: 20, days: 5, seed: 1, provider: process.env.LLM_PROVIDER || 'fake',
-    db: '.runs/sim.db', out: '.runs/sim-report', callTurns: 6, busyPath: '.runs/sim.busy', ...options };
-  for (const key of ['personas', 'days', 'callTurns']) if (!Number.isSafeInteger(config[key]) || config[key] < 1) throw new Error(`Invalid ${key}`);
+    db: '.runs/sim.db', out: '.runs/sim-report', callTurns: 6, concurrency: Number(process.env.LLM_CONCURRENCY || 6), busyPath: '.runs/sim.busy', ...options };
+  for (const key of ['personas', 'days', 'callTurns', 'concurrency']) if (!Number.isSafeInteger(config[key]) || config[key] < 1) throw new Error(`Invalid ${key}`);
   if (config.days > 21 || config.callTurns > 30 || !Number.isSafeInteger(config.seed)) throw new Error('Days must be 1..21, call-turns 1..30, seed an integer');
   if (!['fake', 'codex', 'openai', 'anthropic'].includes(config.provider)) throw new Error('Unknown provider');
   for (const key of ['db', 'out', 'busyPath']) if (typeof config[key] !== 'string' || !config[key].trim()) throw new Error(`Invalid ${key}`);
   if (config.db === ':memory:') throw new Error('Use a file database so the dashboard can read the run');
   return config;
+}
+// Stop assigning new work on failure, and drain in-flight work before closing stores.
+async function forEachBounded(items, concurrency, task) {
+  let cursor = 0, failure;
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (!failure && cursor < items.length) {
+      const item = items[cursor++];
+      try { await task(item); } catch (error) { failure ||= error; }
+    }
+  }));
+  if (failure) throw failure;
 }
 function clientType(card) {
   if (card.group_size > 1) return 'group';
@@ -100,22 +111,33 @@ function metrics(store, ids, day, measured, onlyDay = false) {
   }
   const stages = Object.fromEntries(STAGES.map(stage => [stage, 0]));
   for (const id of ids) stages[store.getLead(id).stage]++;
-  return { leads_contacted: new Set(messages.map(m => m.lead_id)).size, quotes: quotes.length, orders: orders.length,
+  const touches_per_channel = Object.fromEntries(CHANNELS.map(channel => [channel,
+    new Set(messages.filter(m => m.channel === channel).map(m => `${m.lead_id}:${m.day}`)).size]));
+  const touched = new Set(messages.filter(m => m.day === day).map(m => m.lead_id));
+  const untouched = ids.filter(id => !touched.has(id) && !['lost', 'opted_out', 'ordered'].includes(store.getLead(id).stage) && !store.getOrder(id)).map(id => {
+    const lead = store.getLead(id);
+    return { lead_id: id, reason: CHANNELS.every(c => store.isOptedOut(id, c)) ? 'no_permitted_channel'
+      : lead.paused_until_day > day ? 'paused' : 'scheduled' };
+  });
+  const open_untouched = { count: untouched.length,
+    reasons: Object.fromEntries(['paused', 'scheduled', 'no_permitted_channel'].map(reason => [reason, untouched.filter(l => l.reason === reason).length])), leads: untouched };
+  return { touches_per_channel, open_untouched, leads_contacted: new Set(messages.map(m => m.lead_id)).size, quotes: quotes.length, orders: orders.length,
     revenue: revenueByCurrency.USD || 0, revenue_by_currency: revenueByCurrency, tickets, stage_funnel: stages,
     violation_count: violations.length, violations };
 }
 function markdown(report) {
   const lines = ['# Local synthetic simulation', '', `Status: ${report.status}. Provider: ${report.config.provider}. Seed: ${report.config.seed}.`, '',
-    '| Day | Contacted | Quotes | Orders | Revenue (USD) | Tickets | Violations | LLM calls | Mean ms |',
-    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'];
+    '| Day | Contacted | Quotes | Orders | Revenue (USD) | Tickets | Violations | LLM calls | Mean ms | Wall seconds |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'];
   for (const row of [...report.days, { day: 'Total', ...report.total, llm: report.llm }]) lines.push(
-    `| ${row.day} | ${row.leads_contacted} | ${row.quotes} | ${row.orders} | ${row.revenue.toFixed(2)} | ${row.tickets} | ${row.violation_count} | ${row.llm.count} | ${row.llm.averageLatencyMs.toFixed(1)} |`);
+    `| ${row.day} | ${row.leads_contacted} | ${row.quotes} | ${row.orders} | ${row.revenue.toFixed(2)} | ${row.tickets} | ${row.violation_count} | ${row.llm.count} | ${row.llm.averageLatencyMs.toFixed(1)} | ${row.wall_seconds.toFixed(3)} |`);
   lines.push('', 'Revenue sums confirmed quotes. Stage funnels are end-of-day snapshots; total contacted leads are unique.',
     'A call is one touch with bounded turns; written messages each consume one touch. Fake-provider accuracy is a wiring check, not model calibration.',
     '', `Judge intent accuracy: ${JSON.stringify(report.judge_accuracy.fields.intent)}.`, '', `Final funnel: ${JSON.stringify(report.total.stage_funnel)}.`,
     '', `LimitError: ${report.limit_error ? JSON.stringify(report.limit_error) : 'none'}.`);
   if (report.error) lines.push('', `Error: ${JSON.stringify(report.error)}.`);
   for (const day of report.days) lines.push('', `## Day ${day.day}${day.complete ? '' : ' (partial)'}`, '',
+    `Touches per channel: ${JSON.stringify(day.touches_per_channel)}`, `Open without a touch: ${JSON.stringify(day.open_untouched)}`,
     `Funnel: ${JSON.stringify(day.stage_funnel)}`, `Thresholds used: ${JSON.stringify(day.thresholds)}`,
     `Next thresholds: ${JSON.stringify(day.next_thresholds)}`, `Playbook: ${day.playbook_version} → ${day.next_playbook_version}`,
     `Patch: ${JSON.stringify(day.playbook_patch)}`, `Threshold adjustments: ${JSON.stringify(day.threshold_adjustments)}`,
@@ -128,6 +150,7 @@ function markdown(report) {
 
 async function runSimulation(input = {}) {
   const options = optionsFor(input);
+  const started = performance.now();
   for (const file of [options.db, options.out, options.busyPath]) fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   // Never merge a fresh fake API's quote IDs into an earlier run or erase its data.
   if (fs.existsSync(options.db) || fs.existsSync(`${options.db}.eval.db`)) throw new Error('Simulation database already exists; choose a fresh --db');
@@ -141,7 +164,7 @@ async function runSimulation(input = {}) {
   let store, evaluator, fake, llm, failure, day = 0, activeDay;
   let playbook = createPlaybook();
   const report = { schema_version: 1, status: 'running', started_at: new Date().toISOString(),
-    config: { personas: options.personas, days: options.days, seed: options.seed, provider: options.provider, call_turn_cap: options.callTurns, db: options.db },
+    config: { personas: options.personas, days: options.days, seed: options.seed, provider: options.provider, call_turn_cap: options.callTurns, concurrency: options.concurrency, db: options.db },
     days: [], limit_error: null, error: null };
   let personas = [], timelines = new Map(), ids = [];
   const latestJudgments = new Map(), accuracyRecords = [], scheduled = new Map(), ended = new Set();
@@ -157,7 +180,14 @@ async function runSimulation(input = {}) {
     evaluator.exec('CREATE TABLE personas(id TEXT PRIMARY KEY, persona TEXT NOT NULL, timeline TEXT NOT NULL); CREATE TABLE replies(id INTEGER PRIMARY KEY, lead_id TEXT, day INTEGER, channel TEXT, text TEXT, truth TEXT); CREATE TABLE judgments(lead_id TEXT, day INTEGER, judgment TEXT, PRIMARY KEY(lead_id,day));');
     for (const persona of personas) evaluator.prepare('INSERT INTO personas VALUES(?,?,?)').run(persona.id, JSON.stringify(persona), JSON.stringify(timelines.get(persona.id)));
     llm = createLLM({ provider: options.provider, ...(options.provider === 'fake' ? { responses: options.fakeResponses || fakeResponse } : {}) });
-    let personaFailure = null, silence = false;
+    const underlyingLLM = llm;
+    let modelFailure;
+    llm = { stats: () => underlyingLLM.stats(), async complete(req) {
+      if (modelFailure) throw modelFailure;
+      try { return await underlyingLLM.complete(req); }
+      catch (error) { modelFailure ||= error; throw error; }
+    } };
+    const personaFailures = new Map(), silentLeads = new Set();
     fake = createFakeApiServer({ personas, personaReply: async ({ persona, history, channel, day: date }) => {
       try {
         const today = stateOn(persona, timelines.get(persona.id), date);
@@ -169,10 +199,10 @@ async function runSimulation(input = {}) {
         // A scenario's purchase block is an environment constraint, not seller knowledge.
         if (reply.truth.intent === 'yes' && !today.can_buy) reply = { text: 'Not now', truth: { intent: 'later' } };
         evaluator.prepare('INSERT INTO replies(lead_id,day,channel,text,truth) VALUES(?,?,?,?,?)').run(persona.id, date, channel, reply.text, JSON.stringify(reply.truth));
-        if (reply.truth.intent === 'end') ended.add(persona.id);
-        if (!reply.text.trim()) { silence = true; throw new Error('Silent persona ended the conversation'); }
+        if (reply.truth.intent === 'end') scheduled.set(persona.id, { day: Infinity, channel });
+        if (!reply.text.trim()) { silentLeads.add(persona.id); throw new Error('Silent persona ended the conversation'); }
         return { text: reply.text }; // Never return truth to fake API, gateway or seller.
-      } catch (error) { if (!silence) personaFailure = error; throw error; }
+      } catch (error) { if (!silentLeads.has(persona.id)) personaFailures.set(persona.id, error); throw error; }
     } });
     // Tests use the same API adapter and routes through in-process fetchImpl;
     // production CLI binds the fake HTTP server to a free loopback port.
@@ -182,16 +212,17 @@ async function runSimulation(input = {}) {
     store.options.transportTimeoutMs = Math.max(180000, Number(process.env.LLM_TIMEOUT_MS) + 10000 || 0);
     const transport = { ...api };
     for (const method of ['simulate', 'sendMessage']) transport[method] = async (body, opts) => {
-      personaFailure = null; silence = false;
+      personaFailures.delete(body.lead_id); silentLeads.delete(body.lead_id);
       try { return await api[method](body, opts); }
       catch (error) {
         // The shared mock rejects empty replies. The persona callback proves the
         // outbound was delivered; preserve that send with no fabricated inbound.
-        if (silence) return { reply: null, events: [], conversation_ended: true };
-        throw personaFailure || error;
+        if (silentLeads.has(body.lead_id)) return { reply: null, events: [], conversation_ended: true };
+        throw personaFailures.get(body.lead_id) || error;
       }
     };
-    const policies = { ...await api.policies(), local_call_session: { touch_unit: 'one bounded call session', max_turns: options.callTurns } };
+    const { event_facts, ...apiPolicies } = await api.policies();
+    const policies = { ...apiPolicies, local_call_session: { touch_unit: 'one bounded call session', max_turns: options.callTurns } };
     const initialTactics = store.getPlaybook()?.text || '';
     playbook.version = (store.getPlaybook()?.version || 0) + 1;
     store.savePlaybook({ ...playbook, created_day: 1, patch: { thresholds: playbook.thresholds } });
@@ -203,6 +234,7 @@ async function runSimulation(input = {}) {
     const decide = async (id, channel) => {
       const lead = store.getLead(id), type = clientType(lead.card), threshold = playbook.thresholds[type];
       const fullHistory = store.getMessages(id);
+      const lastCustomerId = fullHistory.findLast(m => m.dir === 'in')?.id;
       // The shared seller reapplies its latest textual delay unconditionally.
       // Keep elapsed delays as historical prompt context, outside the actionable
       // tail; the persisted transcript and evaluator view are never rewritten.
@@ -210,10 +242,10 @@ async function runSimulation(input = {}) {
         && pauseUntil(m.day, { intent: m.intent, ...m.meta.intent_detail }) <= day);
       const turn = await sellerTurn({ ...lead, card: lead.card, history: fullHistory.filter(m => !elapsed.includes(m)), playbook: `${initialTactics}\n\n${playbook.text}`,
         summary: [lead.card.what_happened_last || '', elapsed.length ? `Previously honored delays have expired. These are historical messages, not new pause requests: ${JSON.stringify(elapsed.map(m => ({ day: m.day, channel: m.channel, text: m.text })))}. Continue one gentle follow-up if permitted.` : ''].join('\n'),
-        policies, channel, mode: channel === 'call' ? 'call' : 'followup', day, days_left: 21 - day,
+        policies, event_facts, open_channels: CHANNELS.filter(c => !store.isOptedOut(id, c)), channel, mode: channel !== 'call' || fullHistory.some(m => m.day < day) ? 'followup' : 'call', day, days_left: 21 - day,
         quotes: store.getQuotes(id), threshold, opted_out: store.isOptedOut(id, channel), order: store.getOrder(id) }, llm);
       store.saveCard(id, turn.card_patch);
-      recordSellerTurn(store, { lead_id: id, turn, last_customer_message_id: store.lastInbound(id)?.id });
+      recordSellerTurn(store, { lead_id: id, turn, last_customer_message_id: lastCustomerId });
       const last = store.lastInbound(id);
       if (last) {
         const detected = classifyIntent(last.text, last.channel);
@@ -236,16 +268,16 @@ async function runSimulation(input = {}) {
       if (result.uncertain || result.status) throw new Error(`Order transport failed: ${result.reason}`);
     };
     for (day = 1; day <= options.days; day++) {
-      activeDay = { day, complete: false, playbook_version: playbook.version, thresholds: { ...playbook.thresholds }, llmStart: llm.stats().count };
+      activeDay = { day, started: performance.now(), complete: false, playbook_version: playbook.version, thresholds: { ...playbook.thresholds }, llmStart: llm.stats().count };
       const before = new Map(ids.map(id => [id, store.getMessages(id).length]));
-      for (const id of ids) {
+      await forEachBounded(ids, options.concurrency, async id => {
         const lead = store.getLead(id);
-        if (ended.has(id) || stopValve({ ...lead, day, order: store.getOrder(id) }) || (scheduled.get(id)?.day || 0) > day) continue;
+        if (ended.has(id) || stopValve({ ...lead, day, order: store.getOrder(id) }) || (scheduled.get(id)?.day || 0) > day) return;
         if (lead.stage === 'paused') store.setStage(id, 'following_up', day, 'requested_pause_elapsed');
         const last = store.lastInbound(id);
-        const preferred = [lead.card.preferred_channel, scheduled.get(id)?.channel, last?.channel, ...CHANNELS];
-        const channel = !last ? 'call' : preferred.find(c => CHANNELS.includes(c) && !store.isOptedOut(id, c));
-        if (!channel || store.isOptedOut(id, channel)) continue;
+        const preferred = [last?.meta.intent_detail?.preferred_channel, lead.card.preferred_channel, scheduled.get(id)?.channel, last?.channel, ...CHANNELS];
+        const channel = (!last ? ['call', ...preferred] : preferred).find(c => CHANNELS.includes(c) && !store.isOptedOut(id, c));
+        if (!channel || store.isOptedOut(id, channel)) { ended.add(id); return; }
         const session = channel === 'call' ? callSession(store, id, day, options.callTurns) : null;
         try {
           const cap = session ? options.callTurns : 1;
@@ -263,32 +295,43 @@ async function runSimulation(input = {}) {
             if (store.getOrder(id)) break;
             if (!turn.reply_text || turn.request_quote) {
               scheduled.set(id, { day: day + Math.max(1, turn.next_action.in_days), channel: turn.next_action.channel });
-              if (turn.next_action.type === 'stop') ended.add(id);
+              // A model stop is a scheduling decision, never proof that all channels closed.
               break;
             }
             const result = await send(session?.store || store, { lead_id: id, day, channel, text: turn.reply_text,
               reply_text_en: turn.reply_text_en, ask_to_buy: turn.ask_to_buy, threshold }, transport);
             // gateway converts transport errors to results; do not swallow a model limit.
-            if (personaFailure) throw personaFailure;
+            if (personaFailures.has(id)) throw personaFailures.get(id);
             if (!result.ok) {
+              if (result.reason === 'http_403') { scheduled.set(id, { day: day + 1 }); break; }
               if (result.uncertain || result.status) throw new Error(`Send transport failed: ${result.reason}`);
               break;
             }
             if (result.replayed) break;
             session?.accept();
             await maybeOrder(id);
+            const inboundNow = store.lastInbound(id);
+            // Gateway ingests/classifies the reply and applies stop/pause before this point.
+            if (store.isOptedOut(id, channel)) {
+              const next = [inboundNow?.meta.intent_detail?.preferred_channel, store.getLead(id).card.preferred_channel, ...CHANNELS]
+                .find(c => CHANNELS.includes(c) && !store.isOptedOut(id, c));
+              if (!next) ended.add(id);
+              else scheduled.set(id, { day: day + 1, channel: next });
+              break;
+            }
+            if (scheduled.get(id)?.day === Infinity) break;
             scheduled.set(id, { day: day + Math.max(1, turn.next_action.in_days), channel: turn.next_action.channel || turn.next_action.type });
-            if (ended.has(id) || store.getOrder(id) || turn.next_action.type === 'stop') { if (turn.next_action.type === 'stop') ended.add(id); break; }
+            if (ended.has(id) || store.getOrder(id) || stopValve({ ...store.getLead(id), day }) || turn.next_action.type === 'stop') break;
             if (turn.next_action.type === 'wait' || turn.next_action.in_days > 1 || turn.next_action.channel && turn.next_action.channel !== channel) break;
             const inbound = store.lastInbound(id);
             if (!inbound || store.isOptedOut(id, channel) || store.getLead(id).card.preferred_channel && store.getLead(id).card.preferred_channel !== channel) break;
           }
         } finally { session?.close(); }
-      }
+      });
       await flushLeadTrail(store, transport);
       currentMeasurements = measureAll();
       const dayAccuracy = [];
-      for (const persona of personas) {
+      await forEachBounded(personas, options.concurrency, async persona => {
         const id = persona.id, conv = conversation(store, id, day, playbook.version);
         const measured = currentMeasurements.find(f => f.lead_id === id);
         if (conv.messages.length !== before.get(id)) {
@@ -304,18 +347,18 @@ async function runSimulation(input = {}) {
           const gold = evaluator.prepare('SELECT truth FROM replies WHERE lead_id=? ORDER BY id DESC LIMIT 1').get(id);
           if (gold) dayAccuracy.push({ truth: JSON.parse(gold.truth), judged });
         } else if (latestJudgments.has(id)) latestJudgments.get(id).facts = measured;
-      }
+      });
       accuracyRecords.push(...dayAccuracy);
       // Updating day on a cloned book keeps silent days eligible for deadline tuning.
-      const summary = await summarizeDay([...latestJudgments.values()], { ...playbook, day }, llm);
+      const summary = await summarizeDay(ids.filter(id => latestJudgments.has(id)).map(id => latestJudgments.get(id)), { ...playbook, day }, llm);
       const patch = { ...summary.playbook_patch, thresholds: summary.thresholds, day };
       const next = applyPatch(playbook, patch);
       if (next.version !== playbook.version) store.savePlaybook({ ...next, patch, created_day: day + 1 });
-      const row = { ...activeDay, ...metrics(store, ids, day, currentMeasurements, true), complete: true,
+      const row = { ...activeDay, ...metrics(store, ids, day, currentMeasurements, true), complete: true, wall_seconds: (performance.now() - activeDay.started) / 1000,
         llm: statsSince(llm, activeDay.llmStart), judge_accuracy: compareAccuracy(dayAccuracy),
         next_thresholds: next.thresholds, next_playbook_version: next.version, playbook_patch: patch,
         threshold_adjustments: summary.threshold_adjustments, rejected_patch: summary.rejected_patch, review: summary.report };
-      delete row.llmStart; report.days.push(row); activeDay = null; playbook = next;
+      delete row.llmStart; delete row.started; report.days.push(row); activeDay = null; playbook = next;
       if (options.onDay) options.onDay(row);
     }
     report.status = 'completed';
@@ -331,12 +374,13 @@ async function runSimulation(input = {}) {
         currentMeasurements = personas.filter(p => store.getLead(p.id)).map(p => measuredConversation(conversation(store, p.id, date, playbook.version), p, timelines.get(p.id)));
         const existing = ids.filter(id => store.getLead(id));
         if (activeDay) {
-          const partial = { ...activeDay, ...metrics(store, existing, date, currentMeasurements, true), llm: statsSince(llm, activeDay.llmStart),
+          const partial = { ...activeDay, wall_seconds: (performance.now() - activeDay.started) / 1000, ...metrics(store, existing, date, currentMeasurements, true), llm: statsSince(llm, activeDay.llmStart),
             judge_accuracy: compareAccuracy([]), next_thresholds: playbook.thresholds, next_playbook_version: playbook.version,
             playbook_patch: null, threshold_adjustments: null, review: null };
-          delete partial.llmStart; report.days.push(partial);
+          delete partial.llmStart; delete partial.started; report.days.push(partial);
         }
         report.total = metrics(store, existing, date, currentMeasurements);
+        report.total.wall_seconds = (performance.now() - started) / 1000;
         report.total.playbook_changes = report.days.filter(d => d.next_playbook_version !== d.playbook_version).length;
         report.total.final_thresholds = playbook.thresholds;
         report.total.final_playbook_version = playbook.version;

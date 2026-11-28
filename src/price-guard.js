@@ -87,7 +87,7 @@ function quoteList(quotes) {
 }
 
 // Money is never derived here. Both fields must come from the quote service.
-function priceField(q, unit) {
+function priceField(q, unit, language = 'tr') {
   const raw = q.raw || q;
   const basis = raw.price_basis || q.price_basis || 'group_total';
   unit ||= basis;
@@ -96,23 +96,29 @@ function priceField(q, unit) {
   if (!['per_person', 'group_total'].includes(unit) || !Number.isFinite(value) || value < 0 || !/^[A-Z]{3}$/.test(q.currency)) throw new Error('Invalid typed quote price');
   const size = q.group_size ?? raw.group_size ?? 1;
   if (!Number.isSafeInteger(size) || size < 1) throw new Error('Invalid quote group size');
-  return { value, unit, text: `${value} ${q.currency} ${unit === 'per_person' ? 'per person' : `group total (${size} ${size === 1 ? 'person' : 'people'})`}` };
+  const amount = `${value} ${q.currency}`;
+  const labels = {
+    tr: { per_person: `kişi başı ${amount}`, group_total: `${size} kişi için toplam ${amount}` },
+    en: { per_person: `${amount} per person`, group_total: `${amount} group total (${size} people)` },
+    ru: { per_person: `${amount} с человека`, group_total: `${amount} за группу из ${size} человек` },
+  };
+  return { value, unit, text: unit === 'group_total' && size === 1 ? amount : (labels[language] || labels.tr)[unit] };
 }
 const PER_PERSON = /per[ -]person|each|kişi başı|kişi başına|с человека|за человека/iu;
-const GROUP_TOTAL = /group[ _-]total|for (?:the|your) (?:whole )?group|grup toplam|за группу/iu;
+const GROUP_TOTAL = /group[ _-]total|for (?:the|your) (?:whole )?group|grup toplam|kişi için toplam|за группу/iu;
 function unitContext(text, start, end) {
-  const boundary = /[!?;\n]|\.(?=\s|$)|,\s+|\band\b/iu;
+  const boundary = /[!?;\n]|\.(?=\s|$)|,\s+|\band\b|\bve\b|(?<!\p{L})и(?!\p{L})/iu;
   return `${text.slice(Math.max(0, start - 48), start).split(boundary).at(-1)} ${text.slice(end, end + 48).split(boundary)[0]}`;
 }
 function units(text) {
   return { person: PER_PERSON.test(text), group: GROUP_TOTAL.test(text) };
 }
-function renderPrices(text, quotes) {
+function renderPrices(text, quotes, language = 'tr') {
   const byId = new Map(quoteList(quotes).map(q => [String(q.id || q.quote_id), q]));
   const rendered = String(text || '').replace(MARKER, (_, id, unit, offset, source) => {
     const q = byId.get(id);
     if (!q) throw new Error(`Unknown price quote: ${id}`);
-    const field = priceField(q, unit);
+    const field = priceField(q, unit, language);
     const nearby = units(unitContext(source, offset, offset + _.length).replace(MARKER, ''));
     if (field.unit === 'group_total' && nearby.person || field.unit === 'per_person' && nearby.group) throw new Error('Price unit mismatch');
     return field.text;
@@ -121,10 +127,10 @@ function renderPrices(text, quotes) {
   return rendered;
 }
 
-function guard(text, allowedQuotes = []) {
+function guard(text, allowedQuotes = [], language = 'tr') {
   const quotes = quoteList(allowedQuotes);
   let rendered;
-  try { rendered = renderPrices(text, quotes); }
+  try { rendered = renderPrices(text, quotes, language); }
   catch (error) { return { ok: false, reason: 'price_marker', blocked: error.message, text: '' }; }
   for (const hit of findMoney(rendered)) {
     const allowed = hit.value !== null && quotes.some(q => {
@@ -132,7 +138,8 @@ function guard(text, allowedQuotes = []) {
       if (hit.kind === 'percent') return [q.discount_percent, raw.discount_percent].some(v => typeof v === 'number' && v === hit.value);
       const nearby = units(unitContext(rendered, hit.start, hit.end));
       // A bare quoted amount is still ambiguous; require its quote-supplied unit.
-      if (nearby.person === nearby.group) return false;
+      const single = (q.group_size ?? raw.group_size ?? 1) === 1;
+      if (nearby.person && nearby.group || !nearby.person && !nearby.group && !single) return false;
       try {
         const field = priceField(q, nearby.person ? 'per_person' : 'group_total');
         return field.value === hit.value && (!hit.currency || currency(q.currency) === hit.currency);
