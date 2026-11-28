@@ -527,7 +527,7 @@ test('H091.b silence in the middle of a voice call: the agent ends the session i
   assert.ok(H.agentLines(r).filter(t => t.channel !== 'voice').length <= 1, 'at most one written follow-up');
 });
 
-test('H091.c a silent customer is not re-contacted within the same day when the work loop runs again', { todo: 'agent: workLead ignores its own follow_up_task due date: one hour later it starts a new voice call and sends an e-mail recap to a customer who asked for WhatsApp and stayed silent' }, async () => {
+test('H091.c a silent customer is not re-contacted within the same day when the work loop runs again', async () => {
   const r = await runScenario({ name: 'H091.c', lead: 'lead_022', at: { 'call.ended': act.fault({ hook: 'persona.reply', type: 'silent', count: 6 }) },
     customer: { voice: [PRICE_Q, C.request('whatsapp')] },
     run: async lab => { await lab.workLead(); await lab.pump(); await lab.advance(3600000); await lab.workLead(); await lab.pump(); } });
