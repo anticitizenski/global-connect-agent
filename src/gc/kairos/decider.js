@@ -4,6 +4,8 @@
 //   const d = createDecider({ mode: 'shadow', weights, twin, traceDir, decisions, seed });
 //   const { move, why, readiness, foresight } = await d.decide(ctx);   // ctx: README §5
 //   d.observe(ctx, { msgId, customerText });                            // the customer's next line → outcome line
+// ctx.leadName / ctx.customerTextEn (optional) fill the trace line's lead_name / customer_line_en; customer_line is
+// ctx.customerText cut at MAX_TEXT. Per-lead state is keyed by (runId, leadId): one decider can serve a whole process.
 //
 // Dependencies are injected; the defaults require the sibling modules lazily at call time:
 //   readSignals(text, ctx) → {s_*: 0..1}      default: signals.readSignals (with `decisions`) or signals.readSignalsSync
@@ -154,12 +156,15 @@ function createDecider(opts = {}) {
       },
     };
   }
+  // Per-lead state is kept per run: one decider serves a whole process (serve.js), and the same lead ids come back in
+  // every run and after every organizer reset.
   const leads = new Map();
-  const leadState = id => { if (!leads.has(id)) leads.set(id, { belief: null, history: [], pending: null, contrib: [] }); return leads.get(id); };
+  const keyOf = ctx => `${ctx.runId || 'run'}|${ctx.leadId || 'lead'}`;
+  const leadState = key => { if (!leads.has(key)) leads.set(key, { belief: null, history: [], pending: null, contrib: [] }); return leads.get(key); };
 
   function observe(ctx = {}, { msgId = null, customerText = null } = {}) {
     try {
-      const st = leads.get(ctx.leadId);
+      const st = leads.get(keyOf(ctx));
       if (!st || !st.pending || st.pending.observed) return null;
       const label = labelText(customerText, { lang: ctx.lang, channel: ctx.channel });
       st.pending.observed = true;
@@ -177,7 +182,7 @@ function createDecider(opts = {}) {
     if (!weights || !twin) return legacy(ctx, `no model loaded (${!weights && !twin ? 'weights and twin' : !weights ? 'weights' : 'twin'} missing): legacy move kept`);
     try {
       const leadId = ctx.leadId || 'lead';
-      const st = leadState(leadId);
+      const st = leadState(keyOf(ctx));
       if (!st.belief) st.belief = newBelief();
       if (st.pending && !st.pending.observed && ctx.customerText !== undefined) observe(ctx, { msgId: ctx.msgId ?? null, customerText: ctx.customerText });
 
@@ -234,6 +239,11 @@ function createDecider(opts = {}) {
       const record = {
         v: 1, run_id: runId, lead_id: leadId, turn: Number.isInteger(ctx.turn) ? ctx.turn : 0, at: now(), channel: trace.channelOf(ctx.channel), mode,
         legacy_move: T.MOVES.includes(ctx.legacyMove) ? ctx.legacyMove : null,
+        // The demo's conversation view: the customer's line in full (truncated), the lead's name, and the English rendering
+        // the seller model returned in the same call (null without a model, e.g. the offline stand-in).
+        lead_name: typeof ctx.leadName === 'string' && ctx.leadName ? ctx.leadName.slice(0, 120) : null,
+        customer_line: ctx.customerText == null ? null : text,
+        customer_line_en: typeof ctx.customerTextEn === 'string' && ctx.customerTextEn.trim() ? clip(ctx.customerTextEn) : null,
         readiness: { p: r3(p), prev: r3(b.prev ?? null), threshold: fs.threshold, contrib: st.contrib },
         offer: { tokens_left: s0.asked ? 0 : 1, fired: !!chosen && fs.ask_move === move, quote_id: (ctx.quote && ctx.quote.quote_id) || null },
         decision: { move: move || 'answer', chosen: chosen ? chosen.id : null, reason: why },

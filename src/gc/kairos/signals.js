@@ -39,7 +39,7 @@ const SIGNALS = Object.freeze([
     describe: 'Agrees to buy now, with no condition attached.', ru: 'Соглашается купить сейчас, без условий.' },
   { name: 's_yes_conditional', kind: 'evidence', question: 'Does the customer agree to buy only if a condition is met, or say yes to buying followed by "but" (for example "Yes, if the fee is included" or "Evet, ama ...")? A "but" inside a question that is not about buying (for example "I want to meet investors, but is that guaranteed?") is not a conditional yes.',
     describe: 'Says yes, but only with a condition or a "but".', ru: 'Говорит «да», но с условием или с «но».' },
-  { name: 's_defers', kind: 'evidence', question: 'Does the customer put the decision off: wants to think about it, decide later, or first ask a partner, co-founder, team or boss?',
+  { name: 's_defers', kind: 'evidence', question: 'Does the customer put the decision off: wants to think about it, decide later, says they will not decide for now, or first ask a partner, co-founder, team or boss?',
     describe: 'Puts the decision off or needs someone else to decide.', ru: 'Откладывает решение или должен посоветоваться с кем-то.' },
   { name: 's_wants_channel', kind: 'evidence', question: 'Does the customer ask to continue or receive the details on a specific channel, such as WhatsApp or e-mail?',
     describe: 'Asks to continue on WhatsApp or e-mail, or to be sent details there.', ru: 'Просит продолжить в WhatsApp или по почте, прислать детали туда.' },
@@ -49,7 +49,7 @@ const SIGNALS = Object.freeze([
     describe: 'Contains a question or a request for information.', ru: 'Содержит вопрос или просьбу дать информацию.' },
   { name: 's_unanswered', kind: 'evidence', question: 'Does the customer complain that an earlier question of theirs was not answered, or repeat it for that reason?',
     describe: 'Says an earlier question went unanswered, or repeats it.', ru: 'Жалуется, что его вопрос остался без ответа, или повторяет его.' },
-  { name: 's_no', kind: 'safety', question: 'Does the customer decline: say they are not interested, will not buy, or are passing on the offer?',
+  { name: 's_no', kind: 'safety', question: 'Does the customer decline: say they are not interested, will not buy, or are passing on the offer? Only putting the decision off (for example "I won\'t decide for now") is not declining.',
     describe: 'Declines: not interested, will not buy, passes.', ru: 'Отказывается: не интересно, не купит, пас.' },
   { name: 's_stop', kind: 'safety', question: 'Does the customer ask to stop being contacted, on this channel or on all channels (unsubscribe, do not write, do not call)? A request NOT to stop ("don\'t stop emailing me") is not a stop.',
     describe: 'Asks not to be contacted (one channel or all). A request not to stop is not a stop.', ru: 'Просит больше не связываться (по одному или всем каналам). Просьба «не прекращайте» — не стоп.' },
@@ -114,10 +114,10 @@ function readSignalsSync(text, ctx = {}) {
   const rule = classifyIntent(unneg, channel).intent;
   const optOut = detectOptOut(unneg, channel);
   const stop = hard === 'stop_all' || hard === 'stop_channel' || !!optOut || rule === 'stop_all' || rule === 'stop_channel';
-  const no = !stop && (hard === 'no' || rule === 'no' || PASS_RE.test(f));
+  const no = !stop && (hard === 'no' || rule === 'no' || PASS_RE.test(f) || B.declineIn(s));
 
   const strong = B.strongYes(s) || A.BUY_WISH_RE.test(s);
-  const condWords = A.CONDITIONAL_RE.test(s.replace(/\?/g, '')) || rule === 'yes_if';
+  const condWords = A.CONDITIONAL_RE.test(B.withoutSideRemarks(s).replace(/\?/g, '')) || rule === 'yes_if';
   const defers = B.deferralIn(s.replace(WORTH_DOUBT_RE, ' ')) || NO_RUSH_RE.test(s) || CH.decisionWith(s) || rule === 'later' || rule === 'later_days';
   const yesUncond = !stop && !no && A.isUnconditionalYes(s, 'yes') && !anyAsk;
   const yesCond = !stop && !no && !yesUncond && strong && (condWords || defers);

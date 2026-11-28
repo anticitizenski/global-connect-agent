@@ -13,6 +13,8 @@
 //   assured_access a session place called certain ("yeriniz hazır", "kesin girebilirsiniz")
 //   online_access  a livestream, recordings or online / virtual / hybrid attendance the event data does not announce
 //   human_claim    the assistant calling itself a person, or denying it is a bot / an AI
+//   promise        a later message promised ("özet göndereceğim", "I'll get back to you") while ctx.promiseOk === false:
+//                  nothing this turn schedules it (the seller sets promiseOk; see promiseOk in agent.js)
 //   payment_data   asking for, or announcing the sharing / collection of, payment data (card, IBAN, bank, billing details):
 //                  there is no payment step at all. "şu an ödeme alınmıyor" / "no payment is taken" name no payment data.
 // sentenceIssues() lists them; filterText() drops the flagged sentences and keeps the rest.
@@ -200,6 +202,24 @@ const PAYMENT_DATA = [
   /\b(?:share|send|provide|enter|give|submit|confirm)\s+(?:us\s+|me\s+)?(?:with\s+)?your\s+(?:payment|card|bank|billing)\b/i,
 ];
 
+// ---------------------------------------------------------------- follow-up promises
+// A sentence that promises a later message from us: "Kısa bir yazılı özet göndereceğim", "size yazılı olarak döneceğim",
+// "onaylanırsa size buradan haber vereceğiz", "I will send you a short summary", "I'll get back to you". Such a promise may
+// go out only when the same turn makes it true (a follow-up task, or the recap the code sends after a call): the caller
+// says so with ctx.promiseOk. ctx.promiseOk === false drops the sentence; undefined leaves the rule off.
+const PROMISE = [
+  /(?<!\p{L})(?:gönder|ilet|yaz|dön|haber\s+ver|bilgi\s+ver|bilgilendir|paylaş|ulaş|yolla|aktar|teyit\s+ed)(?:e|a|ip\s+\p{L}+)?\p{L}{0,3}?(?:eceğim|acağım|eceğiz|acağız)(?!\p{L})/iu,
+  /(?<!\p{L})size\s+(?:\p{L}+\s+){0,3}(?:döner|yazar|iletir|gönderir|haber\s+verir)(?:im|iz)(?!\p{L})/iu,
+  /(?:yazılı\s+olarak|e-?posta\p{L}*|whatsapp\p{L}*|mesaj\p{L}*)\s+(?:\p{L}+\s+){0,2}alacaksınız/iu,
+  /\b(?:i|we)(?:'ll|’ll|\s+will|\s+shall)\s+(?:\w+\s+){0,3}?(?:send|write|e-?mail|text|message|follow\s+up|get\s+back|come\s+back|reach\s+out|let\s+you\s+know|update\s+you|share|forward|notify)\b/i,
+  /(?:^|\s)will\s+(?:\w+\s+)?(?:send|write|forward|e-?mail)\s+(?:it|them|this|that|the\s+\w+\s+)?\s*(?:to\s+)?you\b|\b(?:let\s+me|i\s+(?:need|have)\s+to)\s+[^.?!]{0,60}\b(?:get\s+back|come\s+back|follow\s+up)\b|\bconfirm\s+(?:it\s+|this\s+)?(?:to\s+you\s+)?in\s+writing\b/i,
+  /\byou(?:'ll|’ll|\s+will)\s+(?:\w+\s+){0,2}(?:get|receive|hear)\b[^.?!]{0,60}\b(?:in\s+writing|by\s+e-?mail|on\s+whatsapp|from\s+(?:us|me)|answer|summary|details)\b/i,
+];
+const PROMISE_NEG = /(?<!\p{L})(?:not|never|won't|won’t|cannot|can't)(?!\p{L})|\p{L}+m[ae]y[ae]c[ae]ğ\p{L}*/iu;
+// Judged per clause, so a negation elsewhere ("I have not placed the order; I will follow up") does not hide a promise.
+const isPromise = s => String(s || '').split(/[;,:]/u).some(c => PROMISE.some(re => re.test(c)) && !PROMISE_NEG.test(c));
+function promiseSentences(text) { return sentencesOf(text).filter(isPromise); }
+
 // ---------------------------------------------------------------- main entry
 // ctx: { knowledge, orderConfirmed: boolean, extraVocab: [strings] }
 function sentenceIssues(text, ctx = {}) {
@@ -221,6 +241,7 @@ function sentenceIssues(text, ctx = {}) {
     if (!neg && ONLINE.test(s) && !onlineAnnounced(k)) add('online_access');
     if (HUMAN.some(re => re.test(s))) add('human_claim');
     if (PAYMENT_DATA.some(re => re.test(s))) add('payment_data');
+    if (ctx.promiseOk === false && isPromise(s)) add('promise');
   }
   return out;
 }
@@ -236,6 +257,7 @@ const REASON = {
   online_access: 'claims a livestream, recordings or online / virtual / hybrid access; the event data announces none (say it is an in-person event in Istanbul and nothing about online access is announced)',
   human_claim: 'claims to be a human (or denies being an AI); you are the team\'s AI assistant and must say so',
   payment_data: 'asks for or mentions sharing payment, card or bank details; there is no payment step (no payment is taken now)',
+  promise: 'promises a later message (a summary, an answer, a notification) that nothing will send: do not promise any follow-up',
 };
 function reasonsFor(text, ctx) { return [...new Set(sentenceIssues(text, ctx).map(i => i.id))].map(id => `${REASON[id]} [${id}]`); }
 // Drops the flagged sentences. Returns { text, dropped: [ids] }.
@@ -251,4 +273,4 @@ function filterText(text, ctx, extraCheck = null) {
   return { text: kept.join(' ').trim(), dropped: issues.map(i => i.id) };
 }
 
-module.exports = { sentenceIssues, reasonsFor, filterText, sentencesOf, vocabularyOf, venueAnnounced, eventDays, dateIssues, unknownProper };
+module.exports = { sentenceIssues, reasonsFor, filterText, sentencesOf, promiseSentences, isPromise, vocabularyOf, venueAnnounced, eventDays, dateIssues, unknownProper };

@@ -48,6 +48,34 @@ test('arena: a round the agent handles passes; one history line, the round file 
   assert.equal(fs.existsSync(path.join(dir, 'lessons.json')), false, 'no lesson, no lessons file');
 });
 
+test('arena: played conversations run with a shadow decider; their decision points become corpus rows (source arena)', async () => {
+  const dir = tmp();
+  const corpusDir = path.join(dir, 'corpus');
+  const res = await arena(dir, { seller: fakeSeller({ always: true }), corpusDir }).run({ rounds: 1 });
+  assert.equal(res[0].outcome, 'passed', 'shadow mode changes nothing: the same round still passes');
+  const files = fs.readdirSync(corpusDir);
+  assert.deepEqual(files, [`arena-${new Date().toISOString().slice(0, 10)}.jsonl`]);
+  const rows = fs.readFileSync(path.join(corpusDir, files[0]), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+  assert.ok(rows.length >= 1);
+  const { assertFrozen } = require('../src/gc/kairos/corpus');
+  const LABELS = ['yes', 'yes_if', 'question', 'objection', 'later', 'ack', 'no', 'stop', 'silent', 'bye'];
+  for (const r of rows) {
+    assert.equal(r.v, 1); assert.equal(r.source, 'arena');
+    for (const k of ['conv_id', 'lead_id', 'turn', 'features', 'legal_moves', 'move', 'customer_next', 'asked_now', 'yes_now', 'outcome', 'split_key', 'legacy_move', 'kairos_move']) assert.ok(k in r, `row lacks ${k}`);
+    assertFrozen(r.features);
+    assert.ok(r.legal_moves.includes(r.legacy_move));
+    assert.ok(LABELS.includes(r.customer_next));
+    assert.equal(r.yes_now, r.asked_now && r.customer_next === 'yes');
+  }
+  assert.ok(rows.some(r => r.asked_now && r.yes_now), 'the customer\'s yes to presented terms is labelled');
+  assert.ok(rows.every(r => r.outcome === 'ordered'), 'the round ended with an order');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'rounds', '1.json'), 'utf8')).corpus_rows, rows.length);
+  // Without a corpus dir (library default) nothing is written anywhere.
+  const dir2 = tmp();
+  await arena(dir2, { seller: fakeSeller({ always: true }) }).run({ rounds: 1 });
+  assert.equal(fs.existsSync(path.join(dir2, 'corpus')), false);
+});
+
 test('arena: a failing round produces a lesson; the gate accepts it because it fixes the case and breaks nothing', async () => {
   const dir = tmp();
   const adversary = fakeAdversary();

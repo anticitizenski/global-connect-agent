@@ -173,8 +173,8 @@ function orderStatusAnswer(order, tierName, lang) {
   const pending = /pending/.test(st);
   const name = tierName || (lang === 'tr' ? 'Bilet' : 'ticket');
   if (pending) return lang === 'tr'
-    ? `${name} siparişiniz organizatör onayı bekliyor; henüz kesinleşmedi. Karar verildiğinde size haber vereceğim.`
-    : `Your ${name} order is pending organizer approval; it is not confirmed yet. I will let you know once they decide.`;
+    ? `${name} siparişiniz organizatör onayı bekliyor; henüz kesinleşmedi.`
+    : `Your ${name} order is pending organizer approval; it is not confirmed yet.`;
   if (/cancel|reject/.test(st)) return lang === 'tr' ? `${name} siparişiniz aktif değil.` : `Your ${name} order is not active.`;
   return lang === 'tr' ? `${name} siparişiniz onaylandı (sipariş ${order.order_id}).` : `Your ${name} order is confirmed (order ${order.order_id}).`;
 }

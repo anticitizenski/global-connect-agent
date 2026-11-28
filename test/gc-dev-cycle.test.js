@@ -208,6 +208,33 @@ test('dev-cycle refuses a hidden run, a demo run and a run without a kind: zero 
   }
 });
 
+test('dev-cycle with a shadow Kairos runtime and lessons: the record carries mode, decisions, agreement, API numbers; trace lines are written', async () => {
+  const KR = require('../src/gc/kairos/runtime');
+  const trace = require('../src/gc/kairos/trace');
+  const w = world({ scenarios: { sc_07: ['Evet, buyrun.', 'Founder Pass fiyatı ne kadar?', 'YES'] } });
+  const out = tmpDir();
+  const root = tmpDir();
+  const kairos = KR.createKairosRuntime({ mode: 'shadow', root, env: {} });
+  const seen = [];
+  const lines = [];
+  const rec = await createDevCycle({ client: w.client(), llm: model(), outDir: out, log: l => lines.push(l), ...fast, scenariosOnly: true, kairos,
+    lessons: [{ id: 'l1', kind: 'do', text: 'Answer the question asked before anything else.' }],
+    makeAgent: a => { seen.push(a.options); return createAgent(a); }, meta: { decider: 'shadow' } }).runCycle();
+  assert.equal(seen[0].deciderMode, 'shadow');
+  assert.equal(seen[0].decider, kairos.decider, 'the process-wide decider is handed to the cycle\'s agent');
+  assert.equal(seen[0].lessons.length, 1);
+  assert.equal(rec.kairos.mode, 'shadow');
+  assert.ok(rec.kairos.decisions > 0, 'Kairos decisions were counted');
+  assert.ok(rec.kairos.agreement >= 0 && rec.kairos.agreement <= 100);
+  assert.equal(rec.kairos.api, null, 'no OPENAI_API_KEY: signals by rules');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'cycles.jsonl'), 'utf8').trim()).kairos.decisions, rec.kairos.decisions);
+  assert.ok(lines.some(l => /CYCLE 1: .*kairos shadow: \d+ decisions/.test(l)), lines.join('\n'));
+  const dir = path.join(root, '.runs', 'foresight');
+  const turns = fs.readdirSync(dir).filter(f => !f.startsWith('handoffs-')).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n')).map(l => JSON.parse(l)).filter(l => !l.kind);
+  assert.equal(turns.length, rec.kairos.decisions);
+  for (const t of turns) assert.deepEqual(trace.validateTurn(t), []);
+});
+
 test('dev-cycle: a run switch mid-cycle stops every further write (run gate); an unwritable out dir does not kill the cycle', async () => {
   const w = world();
   const c = devOnlyClient(w.client(), 'run_dev_cycle', { checkMs: 0 });
@@ -243,6 +270,26 @@ test('dev-cycle: a drain that never comes back cannot stall the cycle; it evalua
   assert.ok(Date.now() - t0 < 20000, 'the cycle ended');
   assert.ok(lines.some(l => /settling: \d+ events handled, \d+ replies sent, \d+ s left/.test(l)), lines.join('\n'));
   assert.ok(lines.some(l => /did not go quiet/.test(l)));
+});
+
+test('dev-cycle: another agent working the run right after the reset → the cycle is not run and says so', async () => {
+  const w = world({});
+  const out = tmpDir();
+  const lines = [];
+  const foreign = w.client();
+  let slept = 0;
+  // While the cycle only watches (its first sleep), somebody else's agent starts a session on the same run.
+  const sleep = async () => { if (slept++ === 0) await foreign.startSimulation({ lead_id: 'lead_002', channel: 'voice' }); };
+  const from = w.log.length;
+  const cyc = createDevCycle({ client: w.client(), llm: model(), outDir: out, log: l => lines.push(l), ...fast, sleep,
+    meta: { commit: 'abc1234', uncommitted_src: false, model: 'stand-in', effort: 'n/a', route: 'sub', decider: null } });
+  const rec = await cyc.runCycle();
+  assert.equal(rec.failed_at, 'foreign_agent', JSON.stringify(rec));
+  assert.ok(rec.foreign_agent.after.simulations > rec.foreign_agent.before.simulations);
+  assert.ok(lines.some(l => /ANOTHER AGENT/.test(l)));
+  const ours = w.writes(from).filter(e => e.path !== `/runs/run_dev_cycle/reset`);
+  assert.equal(ours.length, 1, `only the foreign session start was written: ${JSON.stringify(ours.map(e => e.path))}`);
+  assert.ok(!w.log.some(e => e.path === '/dev/evaluate'), 'a contaminated cycle is not evaluated');
 });
 
 test('dev-cycle CLI flags', () => {
