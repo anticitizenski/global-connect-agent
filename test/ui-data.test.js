@@ -108,3 +108,16 @@ test('the HTTP handler is read-only and serves the page and the API', () => {
   assert.equal(handle({ method: 'GET', url: '/api/lead?id=x' }, ':memory:').status, 404);
   assert.equal(handle({ method: 'GET', url: '/nope' }, ':memory:').status, 404);
 });
+
+test('messages carry the English version from meta.en and fall back to null', () => {
+  const db = seeded();
+  db.prepare('INSERT INTO messages(lead_id, day, channel, dir, text, meta) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('L2', 4, 'whatsapp', 'in', 'Bir hafta gelebilirim.', JSON.stringify({ en: 'I can come for a week.' }));
+  const s = snapshot(db);
+  assert.equal(s.feed[0].text, 'Bir hafta gelebilirim.');
+  assert.equal(s.feed[0].text_en, 'I can come for a week.');
+  assert.equal('meta' in s.feed[0], false);
+  assert.equal(s.feed[1].text_en, null);
+  const card = leadCard(db, 'L2');
+  assert.equal(card.messages.at(-1).text_en, 'I can come for a week.');
+});

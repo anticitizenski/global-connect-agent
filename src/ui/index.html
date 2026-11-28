@@ -45,6 +45,7 @@
   .msg .d { font-family: var(--mono); color: var(--dim); }
   .msg .t { white-space: pre-wrap; overflow-wrap: anywhere; }
   .msg.in .t { color: #cfd6e4; } .msg.out .t { color: var(--text); }
+  .t .orig { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
   .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
   .tag.call { color: var(--call); } .tag.whatsapp { color: var(--whatsapp); } .tag.email { color: var(--email); }
   .empty { color: var(--dim); font-style: italic; }
@@ -74,7 +75,7 @@
   <section class="funnel"><h2>Funnel by stage</h2><div id="funnel"></div></section>
   <section class="channels"><h2>Channels (all three must work)</h2><table id="channels"></table></section>
   <section class="side"><h2>Regions</h2><table id="regions"></table><h2 style="margin-top:14px">Playbook versions (judge)</h2><div id="playbooks"></div></section>
-  <section class="feed"><h2>Live conversations · click a row for the customer card</h2><div class="msgs" id="feed"></div></section>
+  <section class="feed"><h2>Live conversations · English first, original below · click a row for the customer card</h2><div class="msgs" id="feed"></div></section>
   <section class="violations"><h2>Rule violations (must stay empty)</h2><div id="violations"></div><h2 style="margin-top:14px">Gateway log</h2><table id="kinds"></table></section>
 </main>
 <dialog id="dlg"><div class="dlg-head"><b id="dlg-title"></b><button id="dlg-close">Close</button></div><div class="dlg-body" id="dlg-body"></div></dialog>
@@ -86,6 +87,9 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); return n; };
 const money = (rev) => { const parts = Object.entries(rev || {}).map(([c, v]) => `${Math.round(v).toLocaleString('en-US')} ${c}`); return parts.length ? parts.join(' + ') : '0'; };
 const row = (cells, tag = 'td') => { const tr = el('tr'); for (const c of cells) { const o = c !== null && typeof c === 'object' ? c : { text: c }; const td = el(tag, o.cls, o.text); if (o.node) td.appendChild(o.node); tr.appendChild(td); } return tr; };
+
+// English first (the team reads English), the original underneath. Falls back to the original alone.
+function textCell(m) { const t = el('span', 't', m.text_en || m.text); if (m.text_en && m.text_en !== m.text) t.appendChild(el('span', 'orig', m.text)); return t; }
 
 function render(s) {
   $('day').textContent = s.stats.currentDay || '–';
@@ -118,7 +122,7 @@ function render(s) {
   for (const x of s.playbooks) { const d = el('div', 'pb'); d.appendChild(el('b', '', 'v' + x.version)); d.appendChild(el('span', '', '  day ' + (x.created_day == null ? '–' : x.created_day))); if (x.patch) { const n = (x.patch.add || []).length + (x.patch.change || []).length + (x.patch.remove || []).length; d.appendChild(el('span', '', '  · ' + n + ' rule change(s)')); } p.appendChild(d); }
 
   const fd = clear($('feed')); if (!s.feed.length) fd.appendChild(el('div', 'empty', 'no conversations yet'));
-  for (const m of s.feed) { const d = el('div', 'msg ' + m.dir); d.appendChild(el('span', 'd', 'd' + m.day)); d.appendChild(el('span', 'tag ' + m.channel, m.channel)); d.appendChild(el('span', 'd', (m.dir === 'out' ? '→ ' : '← ') + m.lead_id)); d.appendChild(el('span', 't', m.text)); d.onclick = () => openLead(m.lead_id); fd.appendChild(d); }
+  for (const m of s.feed) { const d = el('div', 'msg ' + m.dir); d.appendChild(el('span', 'd', 'd' + m.day)); d.appendChild(el('span', 'tag ' + m.channel, m.channel)); d.appendChild(el('span', 'd', (m.dir === 'out' ? '→ ' : '← ') + m.lead_id)); d.appendChild(textCell(m)); d.onclick = () => openLead(m.lead_id); fd.appendChild(d); }
 
   const v = clear($('violations')); if (!s.violations.length) v.appendChild(el('div', 'okline', '0 violations'));
   for (const x of s.violations) v.appendChild(el('div', 'viol', `day ${x.day} · ${x.lead_id || ''} · ${typeof x.detail === 'string' ? x.detail : JSON.stringify(x.detail)}`));
@@ -132,7 +136,7 @@ async function openLead(id) {
   const block = (title, value) => { body.appendChild(el('h2', '', title)); body.appendChild(el('pre', '', typeof value === 'string' ? value : JSON.stringify(value, null, 2))); body.appendChild(el('div', '', ' ')); };
   block('Customer card', d.lead.card);
   block('Offers (from /quotes)', d.quotes); block('Order', d.order || 'none'); block('Channel consent', d.channels);
-  block('Conversation', d.messages.map((m) => `d${m.day} ${m.channel} ${m.dir === 'out' ? '→' : '←'} ${m.text}`).join('\n') || 'empty');
+  block('Conversation', d.messages.map((m) => `d${m.day} ${m.channel} ${m.dir === 'out' ? '→' : '←'} ${m.text_en ? m.text_en + '\n      [original] ' + m.text : m.text}`).join('\n') || 'empty');
   block('Gateway log', d.log);
   $('dlg').showModal();
 }

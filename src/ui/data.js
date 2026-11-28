@@ -29,6 +29,13 @@ function parse(json, fallback) {
   try { return JSON.parse(json); } catch { return fallback; }
 }
 
+// Replace the raw meta column with the one field the panel shows: the English version of the text.
+function withEnglish(row) {
+  const { meta, ...rest } = row;
+  const en = parse(meta, {}).en;
+  return { ...rest, text_en: typeof en === 'string' && en.trim() ? en : null };
+}
+
 function snapshot(db, opts = {}) {
   const feedLimit = opts.feedLimit || 40;
   const r = reader(db);
@@ -88,10 +95,11 @@ function snapshot(db, opts = {}) {
   const uncertainWrites = (r.one("SELECT COUNT(*) AS n FROM idem WHERE status = 'uncertain'") || { n: 0 }).n;
   const logKinds = r.all('SELECT kind, COUNT(*) AS n FROM log GROUP BY kind ORDER BY n DESC');
 
+  // meta.en is an English gloss written by the agent in the same model call as the reply (no extra calls here).
   const feed = r.all(
-    'SELECT id, lead_id, day, channel, dir, text, intent, ts FROM messages ORDER BY id DESC LIMIT ?',
+    'SELECT id, lead_id, day, channel, dir, text, intent, meta, ts FROM messages ORDER BY id DESC LIMIT ?',
     feedLimit
-  );
+  ).map(withEnglish);
   const playbooks = r.all('SELECT version, created_day, patch FROM playbooks ORDER BY version DESC LIMIT 12')
     .map((p) => ({ version: p.version, created_day: p.created_day, patch: parse(p.patch, null) }));
 
@@ -137,7 +145,7 @@ function leadCard(db, leadId) {
   return {
     lead: { ...lead, card: parse(lead.card, {}) },
     channels: r.all('SELECT channel, opted_out, reason FROM channel_state WHERE lead_id = ?', leadId),
-    messages: r.all('SELECT day, channel, dir, text, intent, ts FROM messages WHERE lead_id = ? ORDER BY id', leadId),
+    messages: r.all('SELECT day, channel, dir, text, intent, meta, ts FROM messages WHERE lead_id = ? ORDER BY id', leadId).map(withEnglish),
     quotes: r.all('SELECT id, day, ticket, price, currency, group_size FROM quotes WHERE lead_id = ? ORDER BY day', leadId),
     order: r.one('SELECT quote_id, day, status FROM orders WHERE lead_id = ?', leadId),
     log: r.all('SELECT at, day, kind, detail FROM log WHERE lead_id = ? ORDER BY id DESC LIMIT 40', leadId)
