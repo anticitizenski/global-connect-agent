@@ -55,8 +55,15 @@ function requestedChannel(text) {
   return null;
 }
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
-const CLOSING_RE = /^(?:(?:thanks?|thank\s+you|tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un)?|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care)[\s,.!]*)+$/u;
-const isClosingLine = text => CLOSING_RE.test(foldStop(text).trim());
+// A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
+// starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?)[\s,.!]*)+$/u;
+const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
+const isClosingLine = text => {
+  const t = foldStop(text).replace(EMOJI_RE, ' ').trim();
+  if (!t) return EMOJI_RE.test(String(text || '')); // emoji only
+  return CLOSING_RE.test(t);
+};
 
 const REPEAT_REASON = 'repeats an earlier reply word for word';
 // A question about what was agreed / discussed / offered earlier (answered by restating the open offer).
@@ -149,6 +156,14 @@ function tierWishIn(text) {
   const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id);
   return named.length === 1 ? named[0] : null;
 }
+// "Am I eligible?", "Does the Founder Pass need approval?", "Community Pass bana uygun mu?" (never "is the price OK?").
+const FIT_Q_RE = /uygun\s+mu(?:yum|yuz|dur|sun)?(?!\p{L})|bana\s+uygun|uygun\s+olur\s+mu|eligib\p{L}*|qualif\p{L}*|onay\p{L}*\s+(?:mı\s+|mi\s+)?gerek\p{L}*|onay\s+gerektir\p{L}*|needs?\s+(?:an?\s+)?approval|requires?\s+(?:an?\s+)?approval|approval\s+(?:required|needed)|kimler?\s+alabilir|who\s+can\s+(?:buy|get|attend)/iu;
+// Doubt about fitting a tier's description ("tam bir startup sayılmam", "I'm just a consultant").
+const DOUBT_RE = /sayılmam|sayılmaz|değilim|emin\s+değilim|daha\s+çok|sadece\s+bir|not\s+really|just\s+a|not\s+sure|not\s+a\s+(?:real\s+)?(?:startup|founder)/iu;
+// The customer says they are not a student (any more).
+const GRADUATED_RE = /mezun\s+ol\p{L}*|mezunum|artık\s+öğrenci\s+değil\p{L}*|öğrenci\s+değil\p{L}*|graduated|no\s+longer\s+a\s+student|not\s+a\s+student\s+(?:any\s?more|now)|i'?m\s+not\s+a\s+student/iu;
+// Another person named in a ticket request ("stajyerim de Student Pass alsın", "a pass for my colleague").
+const THIRD_PARTY_RE = /(?<!\p{L})(?:stajyer\p{L}*|çalışan\p{L}*|arkadaş\p{L}*|eşim\p{L}*|meslektaş\p{L}*|asistanım\p{L}*|intern\p{L}*|colleague\p{L}*|employee\p{L}*|friend\p{L}*|my\s+(?:wife|husband|partner|assistant|co-?founder))(?!\p{L})/iu;
 function questionsIn(text) { return String(text || '').split(/(?<=[?])/).filter(s => s.includes('?')); }
 
 // ---------------------------------------------------------------- canned text (code-rendered, language-specific)
@@ -300,17 +315,88 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return knowledgePromise;
   }
 
+  function freshMemory(leadId) {
+    return {
+      leadId, lead: null, etag: null, closed: new Set(), allClosed: false, facts: {}, language: null,
+      purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
+      threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
+      followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
+      steps: [],
+    };
+  }
   function memoryFor(leadId) {
-    if (!memories.has(leadId)) {
-      memories.set(leadId, {
-        leadId, lead: null, etag: null, closed: new Set(), allClosed: false, facts: {}, language: null,
-        purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
-        threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
-        followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
-        steps: [],
-      });
-    }
+    if (!memories.has(leadId)) memories.set(leadId, freshMemory(leadId));
     return memories.get(leadId);
+  }
+
+  // ------------------------------------------------------------ organizer reset of the run
+  // The jury's loop is "reset the run → inject → talk → check → repeat with another persona" on the SAME run id, while
+  // this process keeps running. After a reset everything this agent remembers about the run is wrong: opt-outs it learned
+  // from text, quotes, holds, threads, order flags, the last event sequence, follow-up dates. A reset is seen from the
+  // server alone, by signals that never happen inside one run: the event log is shorter than an event we already saw
+  // (GET /runs/{id}/state last_event_sequence, or an event whose sequence went backwards), a lead version went down, or
+  // the run's own reset marker changed. Then ALL per-run memory is dropped and the run is worked as new; consent comes
+  // from the server's run state (the only source of truth for opt-outs after a reset).
+  let epoch = 0;
+  const baseNonce = opt.runNonce;
+  const runSeen = { maxSeq: 0, versions: new Map(), marker: undefined };
+  let eventMaxSeq = 0; // highest sequence of an event handed to handleEvent (reordering is checked against this)
+  const RESET_MARKERS = ['reset_at', 'last_reset_at', 'reset_count', 'resets', 'epoch', 'created_at'];
+  const markerOf = run => (run && typeof run === 'object' ? JSON.stringify(RESET_MARKERS.map(k => run[k] ?? null)) : undefined);
+  function resetSignal(st) {
+    const why = [];
+    const seq = Number(st?.last_event_sequence);
+    if (Number.isFinite(seq) && seq < runSeen.maxSeq) why.push(`last_event_sequence ${seq} < ${runSeen.maxSeq} already seen`);
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
+      const id = e?.lead_id || e?.id, v = Number(e?.version);
+      if (id && Number.isFinite(v) && runSeen.versions.has(id) && v < runSeen.versions.get(id)) { why.push(`${id} version ${v} < ${runSeen.versions.get(id)}`); break; }
+    }
+    const marker = markerOf(st?.run);
+    if (marker !== undefined && runSeen.marker !== undefined && marker !== runSeen.marker) why.push('run reset marker changed');
+    return why;
+  }
+  function noteRunState(st, runId) {
+    if (runSeen.runId !== undefined && runSeen.runId !== runId) { runSeen.maxSeq = 0; runSeen.versions.clear(); runSeen.marker = undefined; }
+    runSeen.runId = runId;
+    const why = resetSignal(st);
+    if (why.length) resetAll(why.join('; '));
+    const seq = Number(st?.last_event_sequence);
+    if (Number.isFinite(seq)) runSeen.maxSeq = Math.max(runSeen.maxSeq, seq);
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
+      const id = e?.lead_id || e?.id, v = Number(e?.version);
+      if (id && Number.isFinite(v)) runSeen.versions.set(id, Math.max(runSeen.versions.get(id) ?? 0, v));
+    }
+    const marker = markerOf(st?.run);
+    if (marker !== undefined) runSeen.marker = marker;
+    return why.length > 0;
+  }
+  // Every memory is reset IN PLACE (a conversation in flight holds a reference to its memory object) and every other one
+  // is dropped. The idempotency scope moves to a new epoch, so no write of the new scenario can replay an old response.
+  function resetAll(reason) {
+    epoch++;
+    if (typeof client.noteRunReset === 'function') { try { client.noteRunReset(reason); } catch { /* ignore */ } }
+    eventMaxSeq = 0;
+    opt.runNonce = `${baseNonce}.e${epoch}`;
+    runSeen.maxSeq = 0; runSeen.versions.clear();
+    const kept = [];
+    for (const [id, mem] of memories) {
+      // Emptied in place: a conversation or an event handler in flight may hold this object.
+      const keep = { personaId: mem.personaId, steps: mem.steps, knowledge: mem.knowledge };
+      for (const k of Object.keys(mem)) delete mem[k];
+      Object.assign(mem, freshMemory(id), keep, { runStart: 0 });
+      if (running.has(id)) kept.push(id);
+    }
+    const rec = { lead_id: null, step: 'run_reset_detected', detail: { reason, epoch, kept_in_flight: kept }, at: new Date(opt.now()).toISOString(), agent_version: opt.agentVersion ?? null };
+    for (const id of kept) memories.get(id).steps.push({ ...rec, lead_id: id });
+    if (onStep) { try { onStep(rec); } catch { /* ignore */ } }
+    if (typeof opt.onRunReset === 'function') { try { opt.onRunReset({ reason, epoch }); } catch { /* the watcher's hook must never break the agent */ } }
+  }
+  // An event whose sequence is below one already seen is either reordered delivery or a reset: the run state decides.
+  async function checkRunReset() {
+    try {
+      if (!stateRunId) stateRunId = await K.currentRunId(client);
+      return noteRunState(await client.runState(stateRunId), stateRunId);
+    } catch { return false; }
   }
 
   function step(mem, name, detail = {}) {
@@ -327,13 +413,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // consent re-read before a confirm or after a stop always sees the latest state. Only the run id is remembered: one
   // agent instance serves one run (serve.js makes a new agent per run).
   let stateRunId = null;
+  // Each read also feeds the reset detector (last_event_sequence, lead versions, reset marker).
+  async function readRunState() {
+    const st = await client.runState(stateRunId);
+    noteRunState(st, stateRunId);
+    const map = new Map();
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) if (e && (e.lead_id || e.id)) map.set(e.lead_id || e.id, e);
+    return map;
+  }
   async function runStateLeads() {
     if (!stateRunId) stateRunId = await K.currentRunId(client);
-    try { return await K.runStateLeads(client, stateRunId); } catch (err) {
+    try { return await readRunState(); } catch (err) {
       if (err?.status !== 404 && err?.code !== 'RUN_NOT_FOUND') throw err;
       // The team's active run changed under this agent: look it up once more.
       stateRunId = await K.currentRunId(client);
-      return K.runStateLeads(client, stateRunId);
+      return readRunState();
     }
   }
 
@@ -358,8 +452,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     mem.consentUnknown = null;
     mem.lead = lead; mem.etag = K.versionOf(lead) ?? r.version ?? r.etag ?? null; // live ETag is "1-zstd": use lead.version
-    // A lead version below the one our own last write produced: the run was reset; what we wrote is gone.
-    if (mem.crm && mem.etag !== null && Number(mem.etag) < mem.crm.version) { step(mem, 'crm_reset_seen', { version: mem.etag, ours: mem.crm.version }); mem.crm = null; }
+    // A lead version below the one our own last write produced: the run was reset; what we wrote is gone, and so is
+    // everything else remembered about the run (the lead read itself is kept: it is the server's fresh state).
+    if (mem.crm && mem.etag !== null && Number(mem.etag) < mem.crm.version) {
+      const ours = mem.crm.version, fresh = { lead: mem.lead, etag: mem.etag };
+      resetAll(`${mem.leadId} version ${mem.etag} < ${ours} written by this agent`);
+      Object.assign(mem, fresh);
+      step(mem, 'crm_reset_seen', { version: mem.etag, ours });
+    }
     if (!mem.language) mem.language = K.languageOf(lead);
     // Old lead shape only: budget and objection are no longer readable live; they come from the conversation (mem.facts).
     const budget = K.budgetOf(lead);
@@ -429,7 +529,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   function tierFor(mem) {
     // A tier the organizer rejected for this lead is never offered again: its first alternative takes its place.
-    const rejected = mem.rejectedTiers || new Set();
+    // A tier whose criterion the customer said they do not meet ("I graduated last year") is treated the same way.
+    const rejected = new Set([...(mem.rejectedTiers || []), ...(mem.ineligibleTiers || [])]);
     const pick = id => (id && rejected.has(id) ? (ALTERNATIVES[id] || []).find(a => !rejected.has(a) && mem.knowledge?.ticket?.(a)) || null : id);
     if (mem.facts?.wants_tier) return pick(mem.facts.wants_tier); // the customer asked for this ticket by name (or stated their role)
     return pick(K.tierForSegment(K.segmentOf(mem.lead), mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier)
@@ -452,8 +553,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function missingFacts(mem) { return tierFor(mem) ? [] : ['segment']; }
 
   // ------------------------------------------------------------ quoting
+  // A quote past its expires_at (run clock) is no offer any more: it is never presented, held or confirmed from memory.
+  // When its terms were on the table, the next offer is new terms that need their own yes.
+  const quoteExpired = q => { const t = Date.parse(q?.expires_at || ''); return Number.isFinite(t) && opt.now() >= t; };
+  function dropExpiredQuote(mem) {
+    if (!mem.quote || B.isActiveOrder(mem.order) || !quoteExpired(mem.quote)) return false;
+    const presented = mem.termsPresentedFor === mem.quote.quote_id;
+    step(mem, 'quote_expired', { quote_id: mem.quote.quote_id, expires_at: mem.quote.expires_at, presented });
+    mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false;
+    if (presented) mem.needTerms = true;
+    return true;
+  }
   async function ensureQuote(mem, { tierId = null, force = false } = {}) {
     const k = mem.knowledge;
+    dropExpiredQuote(mem);
     // One order per customer: a booked (or just cancelled) customer is never quoted again in this run.
     if (B.isActiveOrder(mem.order) || mem.cancelledOrder) { step(mem, 'quote_skipped', { reason: mem.cancelledOrder ? 'order_cancelled' : 'order_exists' }); return null; }
     if (mem.quote && !force && (!tierId || mem.quote.tier_id === tierId)) return mem.quote;
@@ -1041,6 +1154,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
   async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0 } = {}) {
     const turnStart = Date.now();
+    dropExpiredQuote(mem);
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
@@ -1063,7 +1177,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const hard = customerText ? hardStop(customerText) : null;
     const stopping = !!hard || ['stop_all', 'stop_channel', 'no'].includes(ruleIntent);
     const reqCh = customerText && !stopping ? requestedChannel(customerText) : null;
-    if (reqCh) { noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh }); }
+    if (reqCh) {
+      noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh });
+      // Consent is re-read before any promise about a channel: a revocation outside the conversation (no event seen yet)
+      // must not be answered with "I will e-mail it". Unreadable: fail closed (no channel is promised).
+      try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err?.code ?? null, before: 'channel_promise' }); }
+    }
     // The channel the details will really go out on: the one asked for when it has consent, else the other open one.
     const ackCh = reqCh ? writableChannel(mem, reqCh, channel) : null;
     const ackLine = L => (!reqCh ? null : ackCh === reqCh ? L.channelAck(ackCh) : CH.channelInstead(mem.language, reqCh, ackCh));
@@ -1078,6 +1197,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (customerText && !stopping && channel !== 'voice' && isClosingLine(customerText)) {
       // A goodbye with an offer on the table and no decision: the next step is our dated follow-up, not "await reply".
       if (mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order) mem.followUpAgreed = true;
+      // An acknowledgement is no yes: a hold waiting for one is released (never left dangling).
+      if (mem.openHold && !mem.order) { await ops.releaseHold(mem, mem.openHold, 'ack_not_yes'); mem.openHold = null; }
+      step(mem, 'ack_not_answered', { channel });
       return { text: null, end: true, disposition: null, intent: 'other' };
     }
     if (customerText && !stopping) { const special = customerRequest(mem, customerText, channel); if (special) return special; }
@@ -1343,6 +1465,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (q) { mem.quote = q; mem.termsPresentedFor = q.quote_id; step(mem, 'quote_adopted', { quote_id: q.quote_id }); }
     }
     if (stop) return { intent, result: null };
+    // A pending order is decided by the organizer after the conversation: its state is read from the server on every
+    // customer turn, never assumed from memory. A rejection is told plainly, once; that tier is not offered again.
+    if (mem.order?.order_id && B.isPendingOrder(mem.order)) {
+      const decided = await refreshPendingOrder(mem);
+      if (decided) return { intent: 'other', result: decided };
+    }
     const order = B.isActiveOrder(mem.order) ? mem.order : null;
     if (!order) {
       // Cancelled in this run: a repeated cancel / yes / no needs no second message, and nothing is sold again.
@@ -1359,6 +1487,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (pending.order_id === order.order_id && (isUnconditionalYes(text, 'yes') || B.cancelRequestIn(text))) return { intent: 'no', result: await cancelForCustomer(mem, order) };
       step(mem, 'cancel_not_confirmed', { order_id: order.order_id });
       if (intent === 'no' || hard === 'no' || B.cancelTopicIn(text)) return { intent: 'other', result: { text: unusedLine(mem, [L2.cancelKept(order), `${L2.cancelKept(order)} ${L2.cancelHow}`]), end: false, disposition: null, intent: 'other' } };
+    } else if (B.cancelRequestIn(text) && B.isPendingOrder(order)) {
+      // Withdrawing an application that is still under review (no seat confirmed, nothing taken): the explicit request is
+      // the decision, so it is done at once and acknowledged once. A confirmed order still asks one confirmation question.
+      step(mem, 'pending_order_withdrawn', { order_id: order.order_id });
+      return { intent: 'no', result: await cancelForCustomer(mem, order) };
     } else if (B.cancelRequestIn(text)) {
       mem.cancelPending = { order_id: order.order_id };
       step(mem, 'cancel_confirm_asked', { order_id: order.order_id });
@@ -1382,6 +1515,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     step(mem, 'order_service', { order_id: order.order_id, topics, buy });
     const reply = unusedLine(mem, [lines.join(' '), `${L2.already} ${status}`, status]);
     return { intent: buy ? 'yes' : intent, result: { text: reply, end: false, disposition: 'completed', intent: buy ? 'yes' : intent } };
+  }
+  // Reads the pending order again. Approved: mem.order follows the server (the status answer then says confirmed).
+  // Rejected (or cancelled elsewhere): the order is gone from memory; a rejection returns the one reply that tells it.
+  async function refreshPendingOrder(mem) {
+    let fresh;
+    try { fresh = await client.order(mem.order.order_id); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); return null; }
+    const o = fresh?.order || fresh;
+    const st = String(o?.state || o?.status || '').toLowerCase();
+    if (!st || B.isPendingOrder(o)) return null;
+    if (B.isActiveOrder(o)) { mem.order = { ...mem.order, ...o }; step(mem, 'order_decided', { order_id: mem.order.order_id, state: st }); return null; }
+    const old = mem.order;
+    mem.order = null;
+    step(mem, 'order_decided', { order_id: old.order_id, state: st });
+    if (/cancel/.test(st)) { mem.cancelledOrder = { ...old, ...o }; return null; }
+    const tierId = old.tier_id;
+    mem.rejectedTiers = new Set([...(mem.rejectedTiers || []), tierId]);
+    mem.eligibility = { ...(mem.eligibility || {}), tier_id: tierId, state: 'rejected' };
+    if (mem.quote?.tier_id === tierId) { mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false; }
+    if (mem.facts.wants_tier === tierId) delete mem.facts.wants_tier;
+    mem.followUpAgreed = true;
+    const alt = tierFor(mem);
+    const text = F.text(mem.language).eligibilityRejected(renderTierName(mem, tierId), alt && alt !== tierId && !needsApproval(mem, alt) ? renderTierName(mem, alt) : null);
+    return { text: unusedLine(mem, [text]), end: false, disposition: null, intent: 'other' };
   }
   async function cancelForCustomer(mem, order) {
     const L2 = B.text(mem.language);
@@ -1710,6 +1866,71 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.humanRequested = true;
       step(mem, 'human_requested', { channel });
       return { text: CH.humanReply(lang), end: false, disposition: null, intent: 'question' };
+    }
+    // Trust questions get fixed, honest answers: an AI assistant (never a person), and the contact source on the lead's
+    // record (never an invented partner, list or database).
+    const bot = CH.asksIfBot(text), source = CH.asksDataSource(text);
+    if (bot || source) {
+      step(mem, 'trust_question', { bot, source });
+      const line = [bot ? CH.botReply(lang) : null, source ? CH.dataSourceReply(lang, mem.lead) : null].filter(Boolean).join(' ');
+      return { text: unusedLine(mem, [line]), end: false, disposition: null, intent: 'question' };
+    }
+    const fit = B.isActiveOrder(mem.order) ? null : profileAnswer(mem, text, lang);
+    if (fit) return { text: unusedLine(mem, [fit]), end: false, disposition: null, intent: 'question' };
+    return null;
+  }
+  // ---- who a ticket is for, answered from the ticket data (never by the model, never by an eligibility request for a
+  // tier that needs no approval): "am I eligible / does it need approval?", "I graduated last year", and a request that
+  // mixes tiers for two people ("Founder for me, Student for my intern").
+  function tierLines(mem, tierId) {
+    const t = mem.knowledge?.ticket?.(tierId);
+    if (!t) return null;
+    const crit = x => K.sanitizeFact(String(x?.eligibility || '')).replace(/[.\s]+$/, '');
+    const altId = (ALTERNATIVES[tierId] || []).find(a => { const x = mem.knowledge.ticket(a); return x && !K.tierApprovalRequired(x, mem.knowledge.policies); }) || null;
+    return { name: renderTierName(mem, tierId), crit: crit(t), approval: K.tierApprovalRequired(t, mem.knowledge.policies),
+      altId, altName: altId ? renderTierName(mem, altId) : null, altCrit: altId ? crit(mem.knowledge.ticket(altId)) : '' };
+  }
+  function profileAnswer(mem, text, lang) {
+    const s = String(text || '');
+    const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id).filter(id => mem.knowledge?.ticket?.(id));
+    const tr = lang === 'tr';
+    // Two people, two tiers: one lead, one order; the other person registers on their own.
+    if (new Set(named).size >= 2 && THIRD_PARTY_RE.test(s)) {
+      const own = tierFor(mem) && named.includes(tierFor(mem)) ? tierFor(mem) : named[0];
+      const other = named.find(id => id !== own);
+      const o = tierLines(mem, own), x = tierLines(mem, other);
+      mem.facts.wants_tier = own; mem.facts.wants_quantity = 1; mem.facts.thirdParty = true;
+      step(mem, 'third_party_request', { own, other });
+      return tr ? `Diğer kişi için ayrı bir kayıt gerekiyor: her katılımcı kendi adına kaydolup kendi biletini alır, bu yüzden size yalnızca kendi ${o.name} teklifinizi verebilirim.${x.approval ? ` ${x.name} ayrıca o kişinin kendi başvurusunu ve organizatör onayını gerektirir.` : ''}`
+        : `The other person needs their own registration: each attendee registers and buys a ticket in their own name, so I can only offer you your own ${o.name}.${x.approval ? ` The ${x.name} also needs that person's own application and the organizer's approval.` : ''}`;
+    }
+    // The customer says they no longer meet a tier's criterion: that tier is not sold to them; its criterion is stated.
+    if (GRADUATED_RE.test(s)) {
+      const student = K.tierForSegment('student', mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier);
+      const asked = named.includes(student) || tierFor(mem) === student || mem.quote?.tier_id === student;
+      if (student && mem.knowledge?.ticket?.(student) && asked && !(mem.ineligibleTiers || new Set()).has(student)) {
+        mem.ineligibleTiers = new Set([...(mem.ineligibleTiers || []), student]);
+        if (mem.quote?.tier_id === student) termsChanged(mem, 'stated_ineligible', { tier_id: student });
+        if (mem.facts.wants_tier === student) delete mem.facts.wants_tier;
+        const t = tierLines(mem, student);
+        step(mem, 'stated_ineligible', { tier_id: student, alternative: t.altId });
+        return tr ? `${t.name} için koşul: ${t.crit}; mezun olduysanız bu koşul karşılanmıyor, bu yüzden size ${t.name} sunamam.${t.altId ? ` Size uygun seçenek ${t.altName} olabilir (${t.altCrit}); isterseniz fiyatını iletebilirim.` : ''}`
+          : `The ${t.name} requires: ${t.crit}. If you have graduated, that criterion is not met, so I cannot offer you the ${t.name}.${t.altId ? ` The ${t.altName} may fit you instead (${t.altCrit}); I can send you its price if you like.` : ''}`;
+      }
+    }
+    // "Am I eligible? Does it need approval?" (not a price question): the tier's criterion and whether it is reviewed.
+    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s)) {
+      const tierId = named.length === 1 ? named[0] : tierFor(mem);
+      const t = tierId ? tierLines(mem, tierId) : null;
+      if (!t || !t.crit) return null;
+      const doubt = DOUBT_RE.test(s);
+      step(mem, 'tier_fit_answer', { tier_id: tierId, approval: t.approval, doubt });
+      const head = tr ? `${t.name} kimler için: ${t.crit}.` : `Who the ${t.name} is for: ${t.crit}.`;
+      const appr = t.approval
+        ? (tr ? ` ${t.name} organizatör onayı gerektiriyor: onay vermenizden sonra sipariş, inceleme bitene kadar beklemede kalır.` : ` The ${t.name} needs the organizer's approval: after your yes the order stays pending until they review it.`)
+        : (tr ? ` ${t.name} için ayrıca bir onay süreci yok; fiyatını size hemen iletebilirim.` : ` There is no separate approval step for the ${t.name}; I can give you its price right away.`);
+      const alt = doubt && t.altId && !named.includes(t.altId) ? (tr ? ` Kendinizi bu tanımda görmüyorsanız ${t.altName} de var: ${t.altCrit}.` : ` If that does not describe you, there is also the ${t.altName}: ${t.altCrit}.`) : '';
+      return `${head}${appr}${alt}`;
     }
     return null;
   }
@@ -2229,6 +2450,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const type = String(ev?.type || ev?.event_type || '');
     const data = ev?.data || ev?.payload || ev || {};
     const leadId = data.lead_id || ev?.lead_id;
+    // An event below the highest sequence already seen: reordered delivery, or a reset log that started again at 1.
+    const evSeq = Number(ev?.sequence);
+    if (Number.isFinite(evSeq)) {
+      if (evSeq < eventMaxSeq) await checkRunReset();
+      eventMaxSeq = Math.max(eventMaxSeq, evSeq);
+      runSeen.maxSeq = Math.max(runSeen.maxSeq, evSeq);
+    }
     if (!leadId) return null;
     const mem = memoryFor(leadId);
     mem.knowledge = mem.knowledge || await know();
@@ -2279,7 +2507,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // The order state comes from the server once per process: a booked customer is served, never sold to again.
     if (!mem.order && !mem.orderChecked) { mem.orderChecked = true; try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
     const r = await respond(mem, text, { channel, purpose: 'reply' });
-    if (r.text && r.requested === channel && !r.booking) r.text = await withDetails(mem, r.text, channel);
+    // Asked for the details here, or on a channel without consent (the reply says they come here instead): they are in it.
+    const detailsHere = r.requested === channel || (r.requested && r.requested !== channel && !channelAllowed(mem, r.requested));
+    if (r.text && detailsHere && !r.booking) r.text = await withDetails(mem, r.text, channel);
     let sent = null;
     // An e-mail answer keeps the customer's subject ("Re: <subject>"), so it stays in her thread.
     const subject = channel === 'email' && typeof data.subject === 'string' && data.subject.trim() ? (/^re:/i.test(data.subject.trim()) ? data.subject.trim() : `Re: ${data.subject.trim()}`) : null;

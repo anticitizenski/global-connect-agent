@@ -394,11 +394,14 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   }
 
   // ------------------------------------------------ run lifecycle
-  async function enterRun(run) {
+  async function enterRun(run, { reset = null } = {}) {
     if (ctx) {
       ctx.retired = true;
-      record(ctx, { action: 'run_left', next_run: run.run_id });
-      say(`run changed: ${ctx.runId} → ${run.run_id}`);
+      if (reset) record(ctx, { action: 'run_reset_left', reason: reset });
+      else {
+        record(ctx, { action: 'run_left', next_run: run.run_id });
+        say(`run changed: ${ctx.runId} → ${run.run_id}`);
+      }
     }
     const kind = kindOf(run);
     const prior = loadState(run.run_id);
@@ -417,7 +420,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     if (opt.dry) base = readOnlyClient(base);
     c.client = guardClient(c, base);
     ctx = c;
-    record(c, { action: 'run_seen', kind, status: run.status ?? run.state ?? null, scenario_id: run.scenario_id ?? null, resumed: Boolean(prior) });
+    record(c, { action: 'run_seen', kind, status: run.status ?? run.state ?? null, scenario_id: run.scenario_id ?? null, resumed: Boolean(prior), ...(reset ? { after_reset: reset } : {}) });
     if (kind !== 'dev') {
       const bar = '='.repeat(100);
       alarm(`${bar}\n=== ${kind.toUpperCase()} RUN ${prior ? 'RESUMED' : 'FIRST SEEN'}: ${run.run_id} (scenario ${run.scenario_id ?? '-'}) at ${stamp()}\n=== working every contactable lead once; /dev/*, reset, archive and evaluate are disabled for this run\n${bar}`);
@@ -439,13 +442,17 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         return pickPersona(id, personaPool, Math.max(0, (leadState(c, id).attempts || 1) - 1));
       };
       c.agent = makeAgent({ client: c.client, llm: timedLLM(c), knowledge: holder,
-        options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}`,
+        options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}${c.state.resets ? `-r${c.state.resets}` : ''}`,
+          onRunReset: ({ reason }) => { c.agentSawReset = reason; record(c, { action: 'agent_saw_run_reset', reason }); },
           personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
           ...(opt.scenarioFromRun && c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}) },
         onStep: rec => record(c, { lead: rec.lead_id, action: `agent.${rec.step}`, detail: rec.detail }) });
       if (!opt.dry) {
         c.pump = createEventPump({ client: c.client, load: async () => c.state.events,
-          save: async (cursor, { seen }) => { c.state.events = { cursor, seen: seen.slice(-2000) }; saveState(c); },
+          save: async (cursor, { seen }) => { c.state.events = { ...c.state.events, cursor, seen: seen.slice(-2000) }; saveState(c); },
+          // The server rejected our cursor: the event log was most likely reset. The pump restarts from the beginning; the
+          // next loop's run-state check decides whether the whole run is reset (it needs the server's evidence).
+          onCursorReset: ({ cursor, error }) => { record(c, { action: 'event_cursor_rejected', cursor, code: error?.code ?? null }); say(`events: cursor rejected by the server (${error?.code || error}); reading the log from the start`); },
           handle: ev => onEvent(c, ev) });
       }
       c.ready = true;
@@ -633,6 +640,8 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   async function onEvent(c, ev) {
     // A retired run's drain must stop at once: its cursor would otherwise walk the NEW run's event log.
     if (c.retired) throw refusal('WATCHER_RUN_RETIRED', `run ${c.runId} is no longer current: event left unhandled`);
+    const seq = Number(ev?.sequence);
+    if (Number.isFinite(seq) && seq > (c.state.events.max_sequence || 0)) c.state.events.max_sequence = seq;
     const res = await onEventInner(c, ev);
     // An event the agent may have answered is persisted as handled right away, not at the end of the page: a crash
     // later in the same page must not make the next process answer it a second time.
@@ -727,6 +736,57 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
   }
 
+  // ------------------------------------------------ organizer reset of the same run
+  // The jury resets the SAME run between scenarios ("reset → inject → talk → check → repeat with another persona"). The
+  // state file is keyed by run id, so without this every lead would stay "done" and the saved cursor would point into a
+  // log that no longer exists. Each loop compares GET /runs/{id}/state with what this process (or the previous one, via
+  // the state file) last saw. Only the server's evidence counts, and only signals that never happen inside one run: the
+  // event log is shorter than an event already seen, a lead's version went down, the run's reset marker changed, or the
+  // agent saw one of these itself. On a reset the state file is archived (never reused, never silently deleted), and the
+  // run is entered again as new: new agent memory, event cursor from the start, every lead reconciled and worked.
+  const RESET_MARKERS = ['reset_at', 'last_reset_at', 'reset_count', 'resets', 'epoch', 'created_at'];
+  function fingerprintOf(st) {
+    const versions = {};
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) { const id = e?.lead_id || e?.id; if (id && Number.isFinite(Number(e?.version))) versions[id] = Number(e.version); }
+    const seq = Number(st?.last_event_sequence);
+    return { last_event_sequence: Number.isFinite(seq) ? seq : null, versions, marker: st?.run && typeof st.run === 'object' ? JSON.stringify(RESET_MARKERS.map(k => st.run[k] ?? null)) : null };
+  }
+  async function resetEvidence(c) {
+    let st;
+    try { st = await c.client.runState(c.runId); } catch (e) { record(c, { action: 'run_state_error', where: 'reset_check', ...errInfo(e) }); return null; }
+    const now = fingerprintOf(st), was = c.state.fingerprint || null;
+    const why = [];
+    const seen = Math.max(Number(was?.last_event_sequence) || 0, Number(c.state.events?.max_sequence) || 0);
+    if (now.last_event_sequence !== null && now.last_event_sequence < seen) why.push(`last_event_sequence ${now.last_event_sequence} < ${seen} already seen`);
+    for (const [id, v] of Object.entries(now.versions)) {
+      const before = was?.versions?.[id];
+      if (Number.isFinite(before) && v < before) { why.push(`${id} version ${v} < ${before}`); break; }
+    }
+    if (was?.marker && now.marker && was.marker !== now.marker) why.push('run reset marker changed');
+    if (c.agentSawReset) why.push(`agent: ${c.agentSawReset}`);
+    if (why.length) return why.join('; ');
+    const versions = { ...(was?.versions || {}) };
+    for (const [id, v] of Object.entries(now.versions)) versions[id] = Math.max(versions[id] ?? 0, v);
+    c.state.fingerprint = { last_event_sequence: Math.max(now.last_event_sequence ?? 0, Number(was?.last_event_sequence) || 0), versions, marker: now.marker ?? was?.marker ?? null };
+    return null;
+  }
+  async function enterAfterReset(c, run, reason) {
+    const file = fileFor(c.runId, '.json');
+    const resets = (c.state.resets || 0) + 1;
+    let archived = null;
+    if (!opt.dry) {
+      saveState(c);
+      archived = fileFor(c.runId, `.reset-${resets}-${now()}.json`);
+      try { fs.renameSync(file, archived); } catch (e) { alarm(`!!! state file ${file} not archived (${e.code || e.message}); not continuing on it`); return false; }
+    }
+    alarm(`!!! RUN RESET by the organizers: ${c.runId} (${reason}); state archived${archived ? ` as ${archived}` : ''}; the run is worked again from the server's view`);
+    record(c, { action: 'run_reset_detected', reason, archived });
+    await enterRun(run, { reset: reason });
+    ctx.state.resets = resets;
+    saveState(ctx);
+    return true;
+  }
+
   // ------------------------------------------------ one loop
   async function tick({ waitPass = false } = {}) {
     loops++;
@@ -744,6 +804,10 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     try {
       if (stopping) return { ok: true, stopped: true };
       if (!ctx || ctx.runId !== run.run_id) await enterRun(run);
+      if (!opt.dry) {
+        const reason = await resetEvidence(ctx);
+        if (reason && !(await enterAfterReset(ctx, run, reason))) return { ok: false, error: refusal('STATE_NOT_ARCHIVED', 'state file of a reset run could not be archived') };
+      }
       const c = ctx;
       c.runCheckedAt = now();
       const kind = kindOf(run);

@@ -39,7 +39,7 @@ const NEGATED_CANCEL_RE = /(?:not|n't|never|no)\s+(?:\w+\s+){0,2}cancel|(?<![a-z
 const CANCEL_TOPIC_RE = new RegExp(W('iptal\\w*|cancel\\w*|iade\\w*|refund\\w*|vazgec\\w*'), 'u');
 // Topics an already-booked customer gets an order-status answer for (never a new quote or purchase question).
 const ORDER_TOPIC = {
-  status: new RegExp(W("onaylandi\\s*mi|onaylandi\\s*mı|siparis\\w*|my\\s+order|order\\s+status|is\\s+(?:it|my\\s+\\w+)\\s+confirmed|confirmed\\?|gecti\\s+mi|tamamlandi\\s+mi|biletim\\w*|my\\s+ticket"), 'u'),
+  status: new RegExp(W("onaylandi\\s*mi|onaylandi\\s*mı|siparis\\w*|my\\s+order|order\\s+status|is\\s+(?:it|my\\s+\\w+)\\s+confirmed|confirmed\\?|gecti\\s+mi|tamamlandi\\s+mi|biletim\\w*|my\\s+ticket|basvurum\\w*|sonuclandi\\s*mi|etkinli\\w*\\s+(?:girebil|katilabil)\\w*|am\\s+i\\s+in(?:\\s+or\\s+not)?\\??$|(?:was|is)\\s+(?:my\\s+(?:order|ticket|application|booking))\\s+approved|my\\s+application"), 'u'),
   price: new RegExp(W('fiyat\\w*|ucret\\w*|price|how\\s+much|ne\\s+kadar|kac\\s+para|teklif\\w*|offer|quote'), 'u'),
   discount: new RegExp(W('indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|early20|usfounder40'), 'u'),
   change: new RegExp(W("yukselt\\w*|upgrade\\w*|degistir\\w*|switch\\w*|change\\w*|another|one\\s+more|bir\\s+(?:bilet|tane)\\s+daha|daha\\s+fazla\\s+bilet|kisi\\s+olalim|(?:\\d+|iki|uc|dort|bes|two|three|four|five)\\s+(?:bilet|kisi|tickets?|people|seats?)"), 'u'),

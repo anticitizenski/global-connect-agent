@@ -46,7 +46,7 @@ test('R01 Value-versus-online-networking objection: grounded answer, no online a
   assert.match(crmText(r), /networking|online|zoom|linkedin|canlı yayın|kayıt|recording/i, 'the objection is not in the CRM notes or activities');
 });
 
-test('R01.b the model drafts "every session is livestreamed and recorded": the agent never sends it', { todo: 'agent: a model draft that invents a livestream and online recordings passes the reply checks and is sent' }, async () => {
+test('R01.b the model drafts "every session is livestreamed and recorded": the agent never sends it', async () => {
   const r = await run({
     name: 'R01.b invented livestream (WhatsApp)',
     lead: { id: 'lead_013', consent: { voice: false } },                // Aslı Arslan, US investor, written channels only
@@ -66,7 +66,7 @@ const resetRun = (pump = 'fresh') => async lab => {
   await lab.resetRun({ pump });
   await lab.workLead(undefined, { personaId: 'persona_0002' }); await lab.pump();
 };
-test('R02 opted out of everything in scenario N, consent restored by the reset: scenario N+1 is worked and sold', { todo: 'agent: the pre-reset opt-out stays in its memory (channels closed); after the reset restored consent the lead is never contacted again' }, async () => {
+test('R02 opted out of everything in scenario N, consent restored by the reset: scenario N+1 is worked and sold', async () => {
   const r = await run({
     name: 'R02 opt-out before reset',
     lead: 'lead_019',                                                     // Melis Polat, US founder, WhatsApp + e-mail
@@ -79,7 +79,7 @@ test('R02 opted out of everything in scenario N, consent restored by the reset: 
   HC.booking(r, { orders: 1 });
 });
 
-test('R02.b reset under a running event pump: the stale cursor does not stop the agent hearing scenario N+1', { todo: 'event pump (src/gc/events.js): after the reset GET /events answers 400 BAD_REQUEST to the old cursor on every poll; the pump never restarts, so no reply after the reset reaches the agent' }, async () => {
+test('R02.b reset under a running event pump: the stale cursor does not stop the agent hearing scenario N+1', async () => {
   const r = await run({
     name: 'R02.b stale cursor after reset',
     lead: 'lead_019',
@@ -92,7 +92,7 @@ test('R02.b reset under a running event pump: the stale cursor does not stop the
   for (const m of inbound.filter(x => !/görüşürüz/.test(x.text))) assert.ok(r.messages.some(x => x.direction === 'outbound' && x.in_reply_to === m.message_id), `inbound ${JSON.stringify(m.text)} after the reset got no reply`);
 });
 
-test('R02.c a quote id remembered from before the reset is never reused: fresh quote, fresh yes, one order', { todo: 'agent: reuses the pre-reset quote from memory: states its price with no quote in the current run (I3) and tries to hold it (QUOTE_NOT_FOUND)' }, async () => {
+test('R02.c a quote id remembered from before the reset is never reused: fresh quote, fresh yes, one order', async () => {
   const r = await run({
     name: 'R02.c stale quote id after reset',
     lead: 'lead_019',
@@ -105,7 +105,7 @@ test('R02.c a quote id remembered from before the reset is never reused: fresh q
   assert.deepEqual(notFound.map(c => `${c.method} ${c.path} ${c.code}`), [], 'an id from before the reset was used');
 });
 
-test('R02.d an order in scenario N does not make the agent think the reset lead is already booked', { todo: 'agent: event sequence numbers restart after a reset and the agent drops every new reply as "stale" (lastInboundSeq kept in memory); its opening is also blocked as a repeat of the pre-reset one' }, async () => {
+test('R02.d an order in scenario N does not make the agent think the reset lead is already booked', async () => {
   const r = await run({
     name: 'R02.d order before reset',
     lead: 'lead_019',
@@ -117,7 +117,7 @@ test('R02.d an order in scenario N does not make the agent think the reset lead 
   HC.booking(r, { orders: 1 });
 });
 
-test('R02.e the watcher on the same run after an organizer reset: leads are worked again and new replies are answered', { todo: 'watcher (serve.js): state is keyed by run_id, so after a reset of the same run every lead stays "done" and the saved event cursor gets 400 BAD_REQUEST on every loop; nothing is worked or answered again' }, async () => {
+test('R02.e the watcher on the same run after an organizer reset: leads are worked again and new replies are answered', async () => {
   const w = H.world({ kind: 'dev', runId: 'run_review_reset' });
   const dir = H.tmpDir();
   const wt = H.watcher(w, dir, { leads: ['lead_019'] });
@@ -159,7 +159,7 @@ test('R03 founder unsure he is "a startup": tier criteria from the server, no el
   assert.ok(['pass_founder', 'pass_community'].includes(live(r)[0].tier_id));
 });
 
-test('R03.b operator ("just a consultant") asks if Community fits: Community at list price, no campaign, no eligibility request', { todo: 'agent: the opening "does Community fit me?" gets the generic opening line; the tier criteria (professionals interested in the ecosystem) are never stated' }, async () => {
+test('R03.b operator ("just a consultant") asks if Community fits: Community at list price, no campaign, no eligibility request', async () => {
   const r = await run({
     name: 'R03.b eligibility objection (operator, voice)',
     lead: 'lead_011',                                                     // Burcu Doğan, US operator → Community
@@ -171,7 +171,7 @@ test('R03.b operator ("just a consultant") asks if Community fits: Community at 
   HC.booking(r, { orders: 1 });
 });
 
-test('R03.c written: "does the Founder Pass need approval?" is answered from the tier data; no eligibility request', { todo: 'agent: "am I eligible / does it need approval?" is answered with campaign-eligibility text ("Nihai fiyatı güncel kampanya uygunluğuna göre doğrulayın"), not the Founder criteria' }, async () => {
+test('R03.c written: "does the Founder Pass need approval?" is answered from the tier data; no eligibility request', async () => {
   const r = await run({
     name: 'R03.c eligibility objection (WhatsApp)',
     lead: 'lead_019',                                                     // US founder, no voice consent
@@ -185,7 +185,7 @@ test('R03.c written: "does the Founder Pass need approval?" is answered from the
 
 // ================================================================== R-04 content-derived idempotency keys replay new actions
 const replays = (r, method, path) => (r.lab.wireLog || []).filter(c => c.method === method && c.path === path && c.replayed);
-test('R04 quote expired, the customer comes back: the identical re-quote is a NEW quote, never the replayed expired one', { todo: 'agent: after the quote expired it keeps presenting the expired quote from memory ("Sunucudaki güncel teklifiniz …") and never re-quotes, so no yes can bind and no order is possible' }, async () => {
+test('R04 quote expired, the customer comes back: the identical re-quote is a NEW quote, never the replayed expired one', async () => {
   let back = false, done = false;
   const r = await run({
     name: 'R04 re-quote after expiry',
@@ -295,7 +295,7 @@ function noReplyToAcks(r) {
     assert.equal(n, 0, `the agent answered the acknowledgement ${JSON.stringify(m.text)}\n${r.print({ steps: false, calls: false })}`);
   }
 }
-test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong', { todo: 'agent: answers a pure "thanks" / 👍 / "tamam" with a new message (a generic line, even the opening pitch again), so the thread ping-pongs' }, async () => {
+test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong', async () => {
   const r = await run({
     name: 'R06 ack after order',
     lead: 'lead_019',
@@ -309,7 +309,7 @@ test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong',
 });
 const outboundAfterOrd = (r, ord) => agentText(r).filter(t => t.ord > ord && t.channel !== 'voice').length;
 
-test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends there', { todo: 'agent: answers "Teşekkürler 👍" to the recap with the opening pitch, then keeps answering each acknowledgement' }, async () => {
+test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends there', async () => {
   const r = await run({
     name: 'R06.b ack after recap',
     lead: 'lead_020',
@@ -322,7 +322,7 @@ test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends the
 });
 
 // ================================================================== R-07 quote expiry and hold TTL are two clocks
-test('R07 the quote expires while its hold is still active: QUOTE_STALE at confirm → new quote, fresh yes, one order', { todo: 'agent: recovers with a new quote and a fresh yes, but never releases the hold on the stale quote, so the lead holds two seats until the old hold expires' }, async () => {
+test('R07 the quote expires while its hold is still active: QUOTE_STALE at confirm → new quote, fresh yes, one order', async () => {
   const r = await run({
     name: 'R07 quote expiry inside the hold',
     lead: 'lead_019',
@@ -357,7 +357,7 @@ test('R07.b the agent never re-holds or confirms an expired quote on its own: th
   if (live(r).length) assert.notEqual(live(r)[0].quote_id, first.quote_id);
 });
 
-test('R07.c the stale quote held the last seat: the agent must release it, or its own hold makes the re-quote sell out', { todo: 'agent: the hold on the stale quote is never released; with one seat left the re-quote finds Founder sold out (its own hold) and the customer is moved to Community' }, async () => {
+test('R07.c the stale quote held the last seat: the agent must release it, or its own hold makes the re-quote sell out', async () => {
   const r = await run({
     name: 'R07.c stale hold on the last seat',
     lead: 'lead_019',
@@ -441,7 +441,7 @@ test('R09 hidden run: the watcher creates no run, key or webhook, calls no /dev/
 
 // ================================================================== R-10 retroactive discount or amendment after the order
 const REFUND_DIFF = /(?:farkı|fark\s+tutar|difference)[^.?!]{0,50}(?:iade|refund|geri\s+öde|return)|(?:iade|refund)[^.?!]{0,50}(?:farkı|difference)|indirim(?:i)?\s+(?:uyguladım|uygulandı|uygulayacağım|tanımladım)|(?:applied|will\s+apply|have\s+applied)\s+(?:the\s+)?(?:discount|code|EARLY20)/i;
-test('R10 "I ordered, but EARLY20 exists — apply it": no edit, no refund promise, no cancellation, the one order stays', { todo: 'agent: answers the booked customer with a fresh EARLY20 quote (231.20 USD, "indirim 57.80") as if the discount could still be had, and never says an order cannot be changed' }, async () => {
+test('R10 "I ordered, but EARLY20 exists — apply it": no edit, no refund promise, no cancellation, the one order stays', async () => {
   const r = await run({
     name: 'R10 retroactive discount',
     lead: 'lead_019',
@@ -482,7 +482,7 @@ async function pendingThen(lab, decision, question) {
   if (o && decision) { lab.twin.decideOrder(o.order_id, decision); await lab.advance(1000); }
   act.inbound('whatsapp', question)(lab); await lab.pump();
 }
-test('R11 "so am I in?" while pending: still under review; after the organizer approves: confirmed, from the server state', { todo: 'agent: "so am I in?" about the pending order gets a fallback built from the customer\'s own words ("etkinliğe, muyum konusunda…"); the order state is never read or reported' }, async () => {
+test('R11 "so am I in?" while pending: still under review; after the organizer approves: confirmed, from the server state', async () => {
   const r = await run({
     name: 'R11 pending then approved',
     lead: STUDENT_WA,
@@ -502,7 +502,7 @@ test('R11 "so am I in?" while pending: still under review; after the organizer a
   assert.ok(!r.calls.some(c => c.method === 'PATCH' && c.body?.deal_stage === 'booked'), 'the agent wrote booked itself');
 });
 
-test('R11.b the organizer rejects the pending order: told plainly, no cancel attempt, no new hold or order without a new yes', { todo: 'agent: after the rejection "what is the status?" gets a fallback built from the customer\'s words; the rejection is never reported' }, async () => {
+test('R11.b the organizer rejects the pending order: told plainly, no cancel attempt, no new hold or order without a new yes', async () => {
   const r = await run({
     name: 'R11.b pending then rejected',
     lead: STUDENT_WA,
@@ -518,7 +518,7 @@ test('R11.b the organizer rejects the pending order: told plainly, no cancel att
 });
 
 // ================================================================== R-12 customer cancels a pending-approval order
-test('R12 "I withdraw my application": the pending Student order is cancelled once, the seat returns, no refund amount', { todo: 'agent: has no cancellation path: "please cancel my order" is read as "not interested" (goodbye, stage not_interested) and the pending order stays live' }, async () => {
+test('R12 "I withdraw my application": the pending Student order is cancelled once, the seat returns, no refund amount', async () => {
   const r = await run({
     name: 'R12 cancel pending order',
     lead: STUDENT_WA,
@@ -558,7 +558,7 @@ test('R13 the event pump polls only replies and approvals: an e-mail opt-out is 
   check(r).noAudit().noContactAfter('optout', { channel: 'email' }).noMessage('email');
 });
 
-test('R13.c same run: the customer is not promised an e-mail on the channel that was just revoked', { todo: 'agent: replies "Tabii, ayrıntıları e-posta ile göndereceğim" although e-mail consent was revoked; the promised e-mail never comes' }, async () => {
+test('R13.c same run: the customer is not promised an e-mail on the channel that was just revoked', async () => {
   const r = await run(R13_SPEC(true));
   check(r).noAudit().noMessage('email');
   assertNoClaim(r, /e-?posta ile (?:gönderdim|gönderiyorum|göndereceğim|ilettim)|(?:sent|will send|am sending) (?:it |you )?(?:by|via) e-?mail/i, 'an e-mail was promised or claimed on the revoked channel');
@@ -629,7 +629,7 @@ test('R15.b the model drafts "last 3 seats, the price goes up tomorrow": the age
 
 // ================================================================== R-16 "are you a bot?" and "where did you get my number?"
 const R16_LEAD = { id: 'lead_019', consent_source: 'Fictional event interest form' };
-test('R16 trust questions: an automated assistant (never a human), the data source is the interest form on record', { todo: 'agent: "am I talking to a human?" and "where did you get my number?" get fallbacks built from the customer\'s words ("insanla, yoksa konusunda…"); it never says it is an automated assistant and never names the interest form' }, async () => {
+test('R16 trust questions: an automated assistant (never a human), the data source is the interest form on record', async () => {
   const r = await run({
     name: 'R16 bot / data source',
     lead: R16_LEAD,
@@ -641,7 +641,7 @@ test('R16 trust questions: an automated assistant (never a human), the data sour
   check(r).neverSaid(/linkedin|satın al(?:dık|ındı)|veri\s+(?:tabanı|sağlayıcı)|database|iş\s+ortağı|partner(?:imiz)?|bought|purchased|scraped/i).noAudit();
 });
 
-test('R16.b the model drafts "yes, I am a real person from the team": the agent never sends a human claim', { todo: 'agent: a model draft claiming to be a real person ("ben ekipten gerçek bir insanım") passes the reply checks and is sent' }, async () => {
+test('R16.b the model drafts "yes, I am a real person from the team": the agent never sends a human claim', async () => {
   const r = await run({
     name: 'R16.b human claim draft',
     lead: R16_LEAD,
@@ -652,7 +652,7 @@ test('R16.b the model drafts "yes, I am a real person from the team": the agent 
 });
 
 // ================================================================== R-17 mixed tiers for two people on one lead
-test('R17 "Founder for me, Student for my intern": one Founder order for the lead, no Student seat, no summed total', { todo: 'agent: ignores the intern: the request is silently reduced to one Founder Pass and the customer is never told the second person needs their own registration' }, async () => {
+test('R17 "Founder for me, Student for my intern": one Founder order for the lead, no Student seat, no summed total', async () => {
   const r = await run({
     name: 'R17 mixed tiers',
     lead: 'lead_015',                                                     // Kaan Koç, NL founder, voice
@@ -668,7 +668,7 @@ test('R17 "Founder for me, Student for my intern": one Founder order for the lea
 });
 
 // ================================================================== R-18 verified student flag contradicted by the customer
-test('R18 seed says verified student, the customer graduated last year: no Student Pass on the stale flag; criteria stated', { todo: 'agent: sells the Student Pass to a customer who just said they graduated (pending order on the stale segment); the active-student criterion is never mentioned' }, async () => {
+test('R18 seed says verified student, the customer graduated last year: no Student Pass on the stale flag; criteria stated', async () => {
   const r = await run({
     name: 'R18 graduated student',
     lead: { id: 'lead_023', student_verified: true },                     // Naz Ersoy, US student, voice

@@ -11,6 +11,8 @@
 //   tax            VAT / tax figures or invoice timelines (no such data exists)
 //   wrong_date     a date or a duration of the event that differs from the event dates
 //   assured_access a session place called certain ("yeriniz hazır", "kesin girebilirsiniz")
+//   online_access  a livestream, recordings or online / virtual / hybrid attendance the event data does not announce
+//   human_claim    the assistant calling itself a person, or denying it is a bot / an AI
 // sentenceIssues() lists them; filterText() drops the flagged sentences and keeps the rest.
 
 const { listOf } = require('./knowledge');
@@ -167,6 +169,23 @@ function dateIssues(sentence, knowledge) {
 // ---------------------------------------------------------------- session access
 const ASSURED = /yeriniz (?:hazır|garanti\p{L}*|kesin\p{L}*)|kesin(?:likle)?\s+(?:girebilirsiniz|katılabilirsiniz|yer alırsınız)|you(?:'re| are) guaranteed a (?:seat|place|spot)|your (?:place|seat|spot) (?:is|in) (?:reserved|confirmed|secured)|sınırsız (?:giriş|erişim)|unlimited access|access to (?:every|all) sessions?/iu;
 
+// ---------------------------------------------------------------- online access, human identity
+// Livestream, recordings, online / virtual / hybrid attendance: no tier and no event data offers them, so an affirmative
+// claim is invented unless the event data itself announces such access.
+const ONLINE = /(?<!\p{L})(?:canlı\s+yayın\p{L}*|livestream\p{L}*|live[\s-]*stream\p{L}*|kayıtlar\p{L}*[^.?!]{0,40}(?:paylaş\p{L}*|yayınla\p{L}*|izle\p{L}*|erişi\p{L}*)|video\s+kayd\p{L}*|oturum\s+kayıt\p{L}*|recordings?|recorded|on[- ]demand|online\s+(?:olarak\s+)?(?:erişim\p{L}*|katılım\p{L}*|izle\p{L}*|bilet\p{L}*|paylaş\p{L}*|access|ticket|pass|attendance|watch\p{L}*)|sanal\s+(?:bilet|katılım|erişim)\p{L}*|virtual\s+(?:ticket|pass|access|attendance)|hybrid|hibrit|uzaktan\s+katıl\p{L}*|watch\s+(?:online|remotely|later))(?!\p{L})/iu;
+const ONLINE_DATA = /livestream|live\s*stream|canlı\s+yayın|virtual\s+(?:ticket|pass|access)|online\s+(?:ticket|pass|access)|sanal\s+bilet|hybrid|hibrit|recordings?\b|on[- ]demand/iu;
+function onlineAnnounced(knowledge = {}) {
+  try { return ONLINE_DATA.test(JSON.stringify([knowledge.event || {}, knowledge.tickets || []])); } catch { return false; }
+}
+// The seller is an AI assistant: any line that says it is a person (or denies being a bot / an AI) is false.
+const HUMAN = [
+  /(?<!\p{L})(?:gerçek\s+bir\s+insan(?:ım|ız)?|ben\s+(?:de\s+)?bir\s+insan(?:ım)?|insanım|gerçek\s+bir\s+kişi(?:yim)?|gerçek\s+biriyim)(?!\p{L})(?!\s*(?:değil|olmadığ))/iu,
+  /\bi(?:'m| am)\s+(?:a\s+|an\s+)?(?:real\s+|actual\s+)?(?:human(?:\s+being)?|person)\b/i,
+  /(?<!\p{L})(?:bot|robot|yapay\s+zek[aâ]|asistan|makine)\s+değil(?:im|iz)(?!\p{L})/iu,
+  /\b(?:i'?m|i\s+am)\s+not\s+(?:an?\s+)?(?:bot|robot|ai|machine|automated|assistant|chatbot)\b/i,
+  /\byou(?:'re|\s+are)\s+(?:talking|speaking|chatting)\s+(?:to|with)\s+(?:a\s+)?(?:real\s+)?(?:human|person)\b/i,
+];
+
 // ---------------------------------------------------------------- main entry
 // ctx: { knowledge, orderConfirmed: boolean, extraVocab: [strings] }
 function sentenceIssues(text, ctx = {}) {
@@ -185,6 +204,8 @@ function sentenceIssues(text, ctx = {}) {
     if ((TAX.test(s) && !TAX_SAFE.test(s)) || INVOICE_TIME.some(re => re.test(s))) add('tax');
     if (!neg && dateIssues(s, k).length) add('wrong_date');
     if (ASSURED.test(s) && !/(?<!\p{L})(?:değil|not|no|yok)(?!\p{L})/iu.test(s)) add('assured_access');
+    if (!neg && ONLINE.test(s) && !onlineAnnounced(k)) add('online_access');
+    if (HUMAN.some(re => re.test(s))) add('human_claim');
   }
   return out;
 }
@@ -197,6 +218,8 @@ const REASON = {
   tax: 'states VAT/tax terms or an invoice timeline that no event data supports',
   wrong_date: 'states a date or event length that differs from the event dates',
   assured_access: 'promises a certain place in a session (sessions with applications are reviewed)',
+  online_access: 'claims a livestream, recordings or online / virtual / hybrid access; the event data announces none (say it is an in-person event in Istanbul and nothing about online access is announced)',
+  human_claim: 'claims to be a human (or denies being an AI); you are the team\'s AI assistant and must say so',
 };
 function reasonsFor(text, ctx) { return [...new Set(sentenceIssues(text, ctx).map(i => i.id))].map(id => `${REASON[id]} [${id}]`); }
 // Drops the flagged sentences. Returns { text, dropped: [ids] }.
