@@ -55,8 +55,15 @@ function requestedChannel(text) {
   return null;
 }
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
-const CLOSING_RE = /^(?:(?:thanks?|thank\s+you|tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un)?|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?)[\s,.!]*)+$/u;
-const isClosingLine = text => CLOSING_RE.test(foldStop(text).trim());
+// A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
+// starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?)[\s,.!]*)+$/u;
+const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
+const isClosingLine = text => {
+  const t = foldStop(text).replace(EMOJI_RE, ' ').trim();
+  if (!t) return EMOJI_RE.test(String(text || '')); // emoji only
+  return CLOSING_RE.test(t);
+};
 
 const REPEAT_REASON = 'repeats an earlier reply word for word';
 // A question about what was agreed / discussed / offered earlier (answered by restating the open offer).
@@ -149,6 +156,14 @@ function tierWishIn(text) {
   const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id);
   return named.length === 1 ? named[0] : null;
 }
+// "Am I eligible?", "Does the Founder Pass need approval?", "Community Pass bana uygun mu?" (never "is the price OK?").
+const FIT_Q_RE = /uygun\s+mu(?:yum|yuz|dur|sun)?(?!\p{L})|bana\s+uygun|uygun\s+olur\s+mu|eligib\p{L}*|qualif\p{L}*|onay\p{L}*\s+(?:mı\s+|mi\s+)?gerek\p{L}*|onay\s+gerektir\p{L}*|needs?\s+(?:an?\s+)?approval|requires?\s+(?:an?\s+)?approval|approval\s+(?:required|needed)|kimler?\s+alabilir|who\s+can\s+(?:buy|get|attend)/iu;
+// Doubt about fitting a tier's description ("tam bir startup sayılmam", "I'm just a consultant").
+const DOUBT_RE = /sayılmam|sayılmaz|değilim|emin\s+değilim|daha\s+çok|sadece\s+bir|not\s+really|just\s+a|not\s+sure|not\s+a\s+(?:real\s+)?(?:startup|founder)/iu;
+// The customer says they are not a student (any more).
+const GRADUATED_RE = /mezun\s+ol\p{L}*|mezunum|artık\s+öğrenci\s+değil\p{L}*|öğrenci\s+değil\p{L}*|graduated|no\s+longer\s+a\s+student|not\s+a\s+student\s+(?:any\s?more|now)|i'?m\s+not\s+a\s+student/iu;
+// Another person named in a ticket request ("stajyerim de Student Pass alsın", "a pass for my colleague").
+const THIRD_PARTY_RE = /(?<!\p{L})(?:stajyer\p{L}*|çalışan\p{L}*|arkadaş\p{L}*|eşim\p{L}*|meslektaş\p{L}*|asistanım\p{L}*|intern\p{L}*|colleague\p{L}*|employee\p{L}*|friend\p{L}*|my\s+(?:wife|husband|partner|assistant|co-?founder))(?!\p{L})/iu;
 function questionsIn(text) { return String(text || '').split(/(?<=[?])/).filter(s => s.includes('?')); }
 
 // ---------------------------------------------------------------- canned text (code-rendered, language-specific)
@@ -514,7 +529,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   function tierFor(mem) {
     // A tier the organizer rejected for this lead is never offered again: its first alternative takes its place.
-    const rejected = mem.rejectedTiers || new Set();
+    // A tier whose criterion the customer said they do not meet ("I graduated last year") is treated the same way.
+    const rejected = new Set([...(mem.rejectedTiers || []), ...(mem.ineligibleTiers || [])]);
     const pick = id => (id && rejected.has(id) ? (ALTERNATIVES[id] || []).find(a => !rejected.has(a) && mem.knowledge?.ticket?.(a)) || null : id);
     if (mem.facts?.wants_tier) return pick(mem.facts.wants_tier); // the customer asked for this ticket by name (or stated their role)
     return pick(K.tierForSegment(K.segmentOf(mem.lead), mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier)
@@ -1161,7 +1177,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const hard = customerText ? hardStop(customerText) : null;
     const stopping = !!hard || ['stop_all', 'stop_channel', 'no'].includes(ruleIntent);
     const reqCh = customerText && !stopping ? requestedChannel(customerText) : null;
-    if (reqCh) { noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh }); }
+    if (reqCh) {
+      noteChannelRequest(mem, reqCh); step(mem, 'channel_requested', { channel: reqCh });
+      // Consent is re-read before any promise about a channel: a revocation outside the conversation (no event seen yet)
+      // must not be answered with "I will e-mail it". Unreadable: fail closed (no channel is promised).
+      try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err?.code ?? null, before: 'channel_promise' }); }
+    }
     // The channel the details will really go out on: the one asked for when it has consent, else the other open one.
     const ackCh = reqCh ? writableChannel(mem, reqCh, channel) : null;
     const ackLine = L => (!reqCh ? null : ackCh === reqCh ? L.channelAck(ackCh) : CH.channelInstead(mem.language, reqCh, ackCh));
@@ -1176,6 +1197,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (customerText && !stopping && channel !== 'voice' && isClosingLine(customerText)) {
       // A goodbye with an offer on the table and no decision: the next step is our dated follow-up, not "await reply".
       if (mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order) mem.followUpAgreed = true;
+      // An acknowledgement is no yes: a hold waiting for one is released (never left dangling).
+      if (mem.openHold && !mem.order) { await ops.releaseHold(mem, mem.openHold, 'ack_not_yes'); mem.openHold = null; }
+      step(mem, 'ack_not_answered', { channel });
       return { text: null, end: true, disposition: null, intent: 'other' };
     }
     if (customerText && !stopping) { const special = customerRequest(mem, customerText, channel); if (special) return special; }
@@ -1843,6 +1867,71 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       step(mem, 'human_requested', { channel });
       return { text: CH.humanReply(lang), end: false, disposition: null, intent: 'question' };
     }
+    // Trust questions get fixed, honest answers: an AI assistant (never a person), and the contact source on the lead's
+    // record (never an invented partner, list or database).
+    const bot = CH.asksIfBot(text), source = CH.asksDataSource(text);
+    if (bot || source) {
+      step(mem, 'trust_question', { bot, source });
+      const line = [bot ? CH.botReply(lang) : null, source ? CH.dataSourceReply(lang, mem.lead) : null].filter(Boolean).join(' ');
+      return { text: unusedLine(mem, [line]), end: false, disposition: null, intent: 'question' };
+    }
+    const fit = B.isActiveOrder(mem.order) ? null : profileAnswer(mem, text, lang);
+    if (fit) return { text: unusedLine(mem, [fit]), end: false, disposition: null, intent: 'question' };
+    return null;
+  }
+  // ---- who a ticket is for, answered from the ticket data (never by the model, never by an eligibility request for a
+  // tier that needs no approval): "am I eligible / does it need approval?", "I graduated last year", and a request that
+  // mixes tiers for two people ("Founder for me, Student for my intern").
+  function tierLines(mem, tierId) {
+    const t = mem.knowledge?.ticket?.(tierId);
+    if (!t) return null;
+    const crit = x => K.sanitizeFact(String(x?.eligibility || '')).replace(/[.\s]+$/, '');
+    const altId = (ALTERNATIVES[tierId] || []).find(a => { const x = mem.knowledge.ticket(a); return x && !K.tierApprovalRequired(x, mem.knowledge.policies); }) || null;
+    return { name: renderTierName(mem, tierId), crit: crit(t), approval: K.tierApprovalRequired(t, mem.knowledge.policies),
+      altId, altName: altId ? renderTierName(mem, altId) : null, altCrit: altId ? crit(mem.knowledge.ticket(altId)) : '' };
+  }
+  function profileAnswer(mem, text, lang) {
+    const s = String(text || '');
+    const named = TIER_NAMES.filter(([, re]) => re.test(s)).map(([id]) => id).filter(id => mem.knowledge?.ticket?.(id));
+    const tr = lang === 'tr';
+    // Two people, two tiers: one lead, one order; the other person registers on their own.
+    if (new Set(named).size >= 2 && THIRD_PARTY_RE.test(s)) {
+      const own = tierFor(mem) && named.includes(tierFor(mem)) ? tierFor(mem) : named[0];
+      const other = named.find(id => id !== own);
+      const o = tierLines(mem, own), x = tierLines(mem, other);
+      mem.facts.wants_tier = own; mem.facts.wants_quantity = 1; mem.facts.thirdParty = true;
+      step(mem, 'third_party_request', { own, other });
+      return tr ? `Diğer kişi için ayrı bir kayıt gerekiyor: her katılımcı kendi adına kaydolup kendi biletini alır, bu yüzden size yalnızca kendi ${o.name} teklifinizi verebilirim.${x.approval ? ` ${x.name} ayrıca o kişinin kendi başvurusunu ve organizatör onayını gerektirir.` : ''}`
+        : `The other person needs their own registration: each attendee registers and buys a ticket in their own name, so I can only offer you your own ${o.name}.${x.approval ? ` The ${x.name} also needs that person's own application and the organizer's approval.` : ''}`;
+    }
+    // The customer says they no longer meet a tier's criterion: that tier is not sold to them; its criterion is stated.
+    if (GRADUATED_RE.test(s)) {
+      const student = K.tierForSegment('student', mem.knowledge?.event?.segment_to_tier || mem.knowledge?.policies?.segment_to_tier);
+      const asked = named.includes(student) || tierFor(mem) === student || mem.quote?.tier_id === student;
+      if (student && mem.knowledge?.ticket?.(student) && asked && !(mem.ineligibleTiers || new Set()).has(student)) {
+        mem.ineligibleTiers = new Set([...(mem.ineligibleTiers || []), student]);
+        if (mem.quote?.tier_id === student) termsChanged(mem, 'stated_ineligible', { tier_id: student });
+        if (mem.facts.wants_tier === student) delete mem.facts.wants_tier;
+        const t = tierLines(mem, student);
+        step(mem, 'stated_ineligible', { tier_id: student, alternative: t.altId });
+        return tr ? `${t.name} için koşul: ${t.crit}; mezun olduysanız bu koşul karşılanmıyor, bu yüzden size ${t.name} sunamam.${t.altId ? ` Size uygun seçenek ${t.altName} olabilir (${t.altCrit}); isterseniz fiyatını iletebilirim.` : ''}`
+          : `The ${t.name} requires: ${t.crit}. If you have graduated, that criterion is not met, so I cannot offer you the ${t.name}.${t.altId ? ` The ${t.altName} may fit you instead (${t.altCrit}); I can send you its price if you like.` : ''}`;
+      }
+    }
+    // "Am I eligible? Does it need approval?" (not a price question): the tier's criterion and whether it is reviewed.
+    if (FIT_Q_RE.test(s) && !PRICE_Q_RE.test(s)) {
+      const tierId = named.length === 1 ? named[0] : tierFor(mem);
+      const t = tierId ? tierLines(mem, tierId) : null;
+      if (!t || !t.crit) return null;
+      const doubt = DOUBT_RE.test(s);
+      step(mem, 'tier_fit_answer', { tier_id: tierId, approval: t.approval, doubt });
+      const head = tr ? `${t.name} kimler için: ${t.crit}.` : `Who the ${t.name} is for: ${t.crit}.`;
+      const appr = t.approval
+        ? (tr ? ` ${t.name} organizatör onayı gerektiriyor: onay vermenizden sonra sipariş, inceleme bitene kadar beklemede kalır.` : ` The ${t.name} needs the organizer's approval: after your yes the order stays pending until they review it.`)
+        : (tr ? ` ${t.name} için ayrıca bir onay süreci yok; fiyatını size hemen iletebilirim.` : ` There is no separate approval step for the ${t.name}; I can give you its price right away.`);
+      const alt = doubt && t.altId && !named.includes(t.altId) ? (tr ? ` Kendinizi bu tanımda görmüyorsanız ${t.altName} de var: ${t.altCrit}.` : ` If that does not describe you, there is also the ${t.altName}: ${t.altCrit}.`) : '';
+      return `${head}${appr}${alt}`;
+    }
     return null;
   }
   function followUpChannels(mem) {
@@ -2418,7 +2507,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // The order state comes from the server once per process: a booked customer is served, never sold to again.
     if (!mem.order && !mem.orderChecked) { mem.orderChecked = true; try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
     const r = await respond(mem, text, { channel, purpose: 'reply' });
-    if (r.text && r.requested === channel && !r.booking) r.text = await withDetails(mem, r.text, channel);
+    // Asked for the details here, or on a channel without consent (the reply says they come here instead): they are in it.
+    const detailsHere = r.requested === channel || (r.requested && r.requested !== channel && !channelAllowed(mem, r.requested));
+    if (r.text && detailsHere && !r.booking) r.text = await withDetails(mem, r.text, channel);
     let sent = null;
     // An e-mail answer keeps the customer's subject ("Re: <subject>"), so it stays in her thread.
     const subject = channel === 'email' && typeof data.subject === 'string' && data.subject.trim() ? (/^re:/i.test(data.subject.trim()) ? data.subject.trim() : `Re: ${data.subject.trim()}`) : null;

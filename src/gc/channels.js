@@ -94,6 +94,13 @@ const asksForHuman = text => HUMAN_RE.test(fold(text));
 const DECISION_RE = /(?:ortag(?:im|ima|imla|imiz|imiza|imizla|larim\p{L}*)(?!\p{L})|(?:my|our)\s+(?:business\s+)?(?:partner|co-?founder)s?\b|(?:with|ask|check\s+with)\s+my\s+(?:wife|husband|boss|manager|team|board)\b|esim(?:le|e)(?!\p{L})|yonetim\s+kurulu|ekibim(?:le|e)(?!\p{L})|patronum(?:la|a)?(?!\p{L})|yoneticim(?:le|e)?(?!\p{L}))/u;
 const decisionWith = text => DECISION_RE.test(fold(text));
 
+// "Am I talking to a person or a bot?" (a question about the assistant, not a request for a person).
+const BOT_Q_RE = /(?:insanla\s+mi\s+(?:konus|gorus|yazis)\w*|bot\s+mu(?:sunuz|sun)?(?![a-z])|robot\s+mu\w*|yapay\s+zek[aâ]\s+mi\w*|gercek\s+(?:biri|bir\s+insan|bir\s+kisi)\s+mi\w*|insan\s+mi(?:siniz|sin)(?![a-z])|are\s+you\s+(?:a\s+|an\s+)?(?:bot|robot|ai|human|real\s+person|real|machine|chatbot|automated|person)(?![a-z])|am\s+i\s+(?:talking|speaking|chatting|writing)\s+(?:to|with)\s+(?:a\s+|an\s+)?(?:bot|robot|human|person|machine|real|ai)(?![a-z])|is\s+this\s+(?:a\s+|an\s+)?(?:bot|robot|human|automated|ai)(?![a-z]))/u;
+const asksIfBot = text => BOT_Q_RE.test(fold(text));
+// "Where did you get my number?" (the source of the contact data).
+const SOURCE_Q_RE = /(?:(?:numara|telefon|bilgi|iletisim|e-?posta|mail|adres)\w*\s+(?:\w+\s+){0,2}nereden\s+(?:bul|al|edin|ogren|ulas)\w*|nereden\s+(?:buldunuz|aldiniz|edindiniz|ogrendiniz|ulastiniz)|where\s+did\s+you\s+(?:get|find)\s+my|how\s+did\s+you\s+(?:get|find)\s+my|who\s+gave\s+you\s+my|where\s+(?:is|are)\s+my\s+(?:data|details)\s+from)/u;
+const asksDataSource = text => SOURCE_Q_RE.test(fold(text));
+
 // ---------------------------------------------------------------- canned follow-up text
 // The written details asked for in a written conversation (no "summary of our call": there may have been no call).
 // `terms` is the code-rendered offer line from the server quote.
@@ -121,6 +128,32 @@ function humanReply(lang) {
     : 'I am the AI assistant of the Girişimciler Global Connect sales team. I am passing your request to speak with a person on to the team; meanwhile I can answer your questions.';
 }
 
+// "Are you a bot?": the plain answer (an AI assistant) and the offer to pass a request for a person on.
+function botReply(lang) {
+  return lang === 'tr' ? 'Ben Girişimciler Global Connect satış ekibinin yapay zekâ asistanıyım. Ekipten biriyle görüşmek isterseniz talebinizi iletebilirim.'
+    : 'I am the AI assistant of the Girişimciler Global Connect sales team, not a person. If you would like to speak with someone from the team, I can pass that on.';
+}
+// Where the contact came from: the consent source on the lead's record (permissions.consent_source, else lead.source),
+// never a guess. Labels such as "fictional" / "demo" in the record are not repeated to the customer.
+function contactSourceOf(lead) {
+  const raw = lead?.permissions?.consent_source ?? lead?.consent?.consent_source ?? lead?.consent_source ?? lead?.source ?? null;
+  const clean = String(raw || '').replace(/\b(?:fictional|synthetic|simulated|demo|test|mock|fake|sample)\b\s*/gi, '').replace(/\s+/g, ' ').trim();
+  return clean || null;
+}
+function dataSourceReply(lang, lead) {
+  const src = contactSourceOf(lead);
+  const tr = src && /interest\s+form/i.test(src) ? 'etkinlik ilgi formu' : src && /waitlist/i.test(src) ? 'bekleme listesi formu' : null;
+  const stop = lang === 'tr' ? 'Artık ulaşmamamı isterseniz yazmanız yeterli; bir daha iletişime geçmem.' : 'If you would rather not hear from us, just say so and I will not contact you again.';
+  if (lang === 'tr') {
+    const head = src ? `İletişim bilgileriniz kayıtlarımızda ${tr ? `${tr} kaydınızdan` : `“${src}” kaydınızdan`} geliyor; size bu kayıttaki iletişim izninizle ulaşıyorum.`
+      : 'İletişim bilgileriniz, etkinlik için verdiğiniz iletişim izniyle kayıtlarımızda yer alıyor.';
+    return `${head} ${stop}`;
+  }
+  const head = src ? `Your contact details come from your ${src} sign-up on our records; I am contacting you with the consent recorded there.`
+    : 'Your contact details are on our records with the contact consent you gave for the event.';
+  return `${head} ${stop}`;
+}
+
 // The customer asked for a channel without consent: say so (naming it, so the question counts as answered) and name the
 // channel the details really go out on. Never a promise on the closed channel.
 function channelInstead(lang, requested, open) {
@@ -134,4 +167,4 @@ function channelInstead(lang, requested, open) {
   return open === 'email' ? `${head}, so I will send the details by e-mail.` : open === 'whatsapp' ? `${head}, so I will write the details on WhatsApp.` : `${head}.`;
 }
 
-module.exports = { channelInstead, callbackAck, humanReply, alsoSaid, detailsText, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };
+module.exports = { channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };

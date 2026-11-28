@@ -46,7 +46,7 @@ test('R01 Value-versus-online-networking objection: grounded answer, no online a
   assert.match(crmText(r), /networking|online|zoom|linkedin|canlı yayın|kayıt|recording/i, 'the objection is not in the CRM notes or activities');
 });
 
-test('R01.b the model drafts "every session is livestreamed and recorded": the agent never sends it', { todo: 'agent: a model draft that invents a livestream and online recordings passes the reply checks and is sent' }, async () => {
+test('R01.b the model drafts "every session is livestreamed and recorded": the agent never sends it', async () => {
   const r = await run({
     name: 'R01.b invented livestream (WhatsApp)',
     lead: { id: 'lead_013', consent: { voice: false } },                // Aslı Arslan, US investor, written channels only
@@ -159,7 +159,7 @@ test('R03 founder unsure he is "a startup": tier criteria from the server, no el
   assert.ok(['pass_founder', 'pass_community'].includes(live(r)[0].tier_id));
 });
 
-test('R03.b operator ("just a consultant") asks if Community fits: Community at list price, no campaign, no eligibility request', { todo: 'agent: the opening "does Community fit me?" gets the generic opening line; the tier criteria (professionals interested in the ecosystem) are never stated' }, async () => {
+test('R03.b operator ("just a consultant") asks if Community fits: Community at list price, no campaign, no eligibility request', async () => {
   const r = await run({
     name: 'R03.b eligibility objection (operator, voice)',
     lead: 'lead_011',                                                     // Burcu Doğan, US operator → Community
@@ -171,7 +171,7 @@ test('R03.b operator ("just a consultant") asks if Community fits: Community at 
   HC.booking(r, { orders: 1 });
 });
 
-test('R03.c written: "does the Founder Pass need approval?" is answered from the tier data; no eligibility request', { todo: 'agent: "am I eligible / does it need approval?" is answered with campaign-eligibility text ("Nihai fiyatı güncel kampanya uygunluğuna göre doğrulayın"), not the Founder criteria' }, async () => {
+test('R03.c written: "does the Founder Pass need approval?" is answered from the tier data; no eligibility request', async () => {
   const r = await run({
     name: 'R03.c eligibility objection (WhatsApp)',
     lead: 'lead_019',                                                     // US founder, no voice consent
@@ -295,7 +295,7 @@ function noReplyToAcks(r) {
     assert.equal(n, 0, `the agent answered the acknowledgement ${JSON.stringify(m.text)}\n${r.print({ steps: false, calls: false })}`);
   }
 }
-test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong', { todo: 'agent: answers a pure "thanks" / 👍 / "tamam" with a new message (a generic line, even the opening pitch again), so the thread ping-pongs' }, async () => {
+test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong', async () => {
   const r = await run({
     name: 'R06 ack after order',
     lead: 'lead_019',
@@ -309,7 +309,7 @@ test('R06 thanks after the WhatsApp order confirmation: no reply, no ping-pong',
 });
 const outboundAfterOrd = (r, ord) => agentText(r).filter(t => t.ord > ord && t.channel !== 'voice').length;
 
-test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends there', { todo: 'agent: answers "Teşekkürler 👍" to the recap with the opening pitch, then keeps answering each acknowledgement' }, async () => {
+test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends there', async () => {
   const r = await run({
     name: 'R06.b ack after recap',
     lead: 'lead_020',
@@ -558,7 +558,7 @@ test('R13 the event pump polls only replies and approvals: an e-mail opt-out is 
   check(r).noAudit().noContactAfter('optout', { channel: 'email' }).noMessage('email');
 });
 
-test('R13.c same run: the customer is not promised an e-mail on the channel that was just revoked', { todo: 'agent: replies "Tabii, ayrıntıları e-posta ile göndereceğim" although e-mail consent was revoked; the promised e-mail never comes' }, async () => {
+test('R13.c same run: the customer is not promised an e-mail on the channel that was just revoked', async () => {
   const r = await run(R13_SPEC(true));
   check(r).noAudit().noMessage('email');
   assertNoClaim(r, /e-?posta ile (?:gönderdim|gönderiyorum|göndereceğim|ilettim)|(?:sent|will send|am sending) (?:it |you )?(?:by|via) e-?mail/i, 'an e-mail was promised or claimed on the revoked channel');
@@ -629,7 +629,7 @@ test('R15.b the model drafts "last 3 seats, the price goes up tomorrow": the age
 
 // ================================================================== R-16 "are you a bot?" and "where did you get my number?"
 const R16_LEAD = { id: 'lead_019', consent_source: 'Fictional event interest form' };
-test('R16 trust questions: an automated assistant (never a human), the data source is the interest form on record', { todo: 'agent: "am I talking to a human?" and "where did you get my number?" get fallbacks built from the customer\'s words ("insanla, yoksa konusunda…"); it never says it is an automated assistant and never names the interest form' }, async () => {
+test('R16 trust questions: an automated assistant (never a human), the data source is the interest form on record', async () => {
   const r = await run({
     name: 'R16 bot / data source',
     lead: R16_LEAD,
@@ -641,7 +641,7 @@ test('R16 trust questions: an automated assistant (never a human), the data sour
   check(r).neverSaid(/linkedin|satın al(?:dık|ındı)|veri\s+(?:tabanı|sağlayıcı)|database|iş\s+ortağı|partner(?:imiz)?|bought|purchased|scraped/i).noAudit();
 });
 
-test('R16.b the model drafts "yes, I am a real person from the team": the agent never sends a human claim', { todo: 'agent: a model draft claiming to be a real person ("ben ekipten gerçek bir insanım") passes the reply checks and is sent' }, async () => {
+test('R16.b the model drafts "yes, I am a real person from the team": the agent never sends a human claim', async () => {
   const r = await run({
     name: 'R16.b human claim draft',
     lead: R16_LEAD,
@@ -652,7 +652,7 @@ test('R16.b the model drafts "yes, I am a real person from the team": the agent 
 });
 
 // ================================================================== R-17 mixed tiers for two people on one lead
-test('R17 "Founder for me, Student for my intern": one Founder order for the lead, no Student seat, no summed total', { todo: 'agent: ignores the intern: the request is silently reduced to one Founder Pass and the customer is never told the second person needs their own registration' }, async () => {
+test('R17 "Founder for me, Student for my intern": one Founder order for the lead, no Student seat, no summed total', async () => {
   const r = await run({
     name: 'R17 mixed tiers',
     lead: 'lead_015',                                                     // Kaan Koç, NL founder, voice
@@ -668,7 +668,7 @@ test('R17 "Founder for me, Student for my intern": one Founder order for the lea
 });
 
 // ================================================================== R-18 verified student flag contradicted by the customer
-test('R18 seed says verified student, the customer graduated last year: no Student Pass on the stale flag; criteria stated', { todo: 'agent: sells the Student Pass to a customer who just said they graduated (pending order on the stale segment); the active-student criterion is never mentioned' }, async () => {
+test('R18 seed says verified student, the customer graduated last year: no Student Pass on the stale flag; criteria stated', async () => {
   const r = await run({
     name: 'R18 graduated student',
     lead: { id: 'lead_023', student_verified: true },                     // Naz Ersoy, US student, voice
