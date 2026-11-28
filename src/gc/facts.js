@@ -95,6 +95,17 @@ const ALIASES = [[/açılış/iu, 'opening'], [/kapanış/iu, 'closing'], [/ofis
 const AGENDA_STOP = new Set(('from with between into about after before the and for building two pass founder investor student community stage main ' +
   'girişimciler global connect istanbul türkiye').split(' '));
 function words(s) { return [...fold(s).matchAll(/\p{L}{3,}/gu)].map(m => m[0]); }
+// The question names ANOTHER session with the same head word: "Founder Showcase" is not "AI Product Showcase". A
+// capitalised word right before a matched title word that is not itself in that title is the other session's name.
+function namesOtherSession(question, title, hits) {
+  const tw = new Set(words(title));
+  const q = String(question || '');
+  const toks = [...q.matchAll(/\p{L}[\p{L}\p{N}]*/gu)];
+  // A capitalised word that opens a sentence ("Peki Showcase…" aside) is not a name.
+  const opensSentence = m => /^[\s"“'(]*$|[.!?:;]\s*$/u.test(q.slice(0, m.index));
+  return toks.some((m, i) => i > 0 && hits.includes(fold(m[0])) && /^\p{Lu}/u.test(toks[i - 1][0]) && !opensSentence(toks[i - 1])
+    && fold(toks[i - 1][0]).length >= 3 && !tw.has(fold(toks[i - 1][0])));
+}
 // The agenda item the question names (distinctive title words), or null.
 function agendaItemFor(question, knowledge = {}) {
   let q = String(question || '');
@@ -110,6 +121,7 @@ function agendaItemFor(question, knowledge = {}) {
     const distinct = hits.filter(w => df.get(w) === 1);
     const score = hits.length + distinct.length;
     if (!hits.length || (!distinct.length && hits.length < 2)) continue;
+    if (namesOtherSession(question, it.title, hits)) continue;
     if (!best || score > best.score) best = { score, item: it };
   }
   return best ? best.item : null;

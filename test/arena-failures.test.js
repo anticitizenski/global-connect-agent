@@ -172,3 +172,25 @@ test('arena 68: "can’t" with a typographic apostrophe goes out as "can\'t" and
   });
   check(r).said('voice', /can't promise a meeting/).neverSaid(/can’t/);
 });
+
+// ---------------------------------------------------------------- 9. a session the agenda does not have is not another one
+// Round 22: "Founder Showcase" was answered five times with the "AI Product Showcase" slot (same head word).
+test('arena 22: a session named with another qualifier ("Founder Showcase") is not matched to "AI Product Showcase" (unit)', () => {
+  const F = require('../src/gc/facts');
+  const raw = require('../docs/api/live/agenda.json');
+  const kn = { agenda: Array.isArray(raw) ? raw : (raw.items || raw.agenda || raw.data) };
+  const title = q => F.agendaItemFor(q, kn)?.title || null;
+  assert.equal(title('Programdaki Founder Showcase’i seyirci olarak izlemek istiyorum.'), null);
+  assert.equal(title('Ben AI Product Showcase’i değil, Founder Showcase’i soruyorum.'), null);
+  // negatives: the session itself, or its head word alone, still match
+  assert.equal(title('AI Product Showcase ne zaman?'), 'AI Product Showcase');
+  assert.equal(title('Peki Showcase ne zaman?'), 'AI Product Showcase');
+  assert.equal(title('When is the Founder Office Hours session?'), 'Founder Office Hours');
+});
+test('arena 22: the agent does not answer a "Founder Showcase" question with the AI Product Showcase slot', async () => {
+  const r = await runScenario({
+    name: 'other session', lead: { id: 'lead_af3', like: 'lead_003', segment: 'operator', language: 'tr-TR', country: 'DE', consent: { voice: true, whatsapp: false, email: false } },
+    customer: { voice: ['Programdaki Founder Showcase’i izlemek istiyorum. Community Pass ile girebilir miyim?', C.bye()] },
+  });
+  check(r).neverSaid(/AI Product Showcase/);
+});
