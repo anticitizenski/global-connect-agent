@@ -595,8 +595,16 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (after.optedOutAll) return 'all';
     const s = CH.stopScope(text);
     if (s?.scope === 'all') return 'all';
-    if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
     const revoked = CH.CHANNELS.filter(ch => before[ch] && !after[ch]);
+    // Fail closed: a line that reads as an all-contact stop ("unsubscribe", "remove me from…", "benimle iletişime
+    // geçmeyin") is narrowed to one channel ONLY when the server itself recorded a channel-scoped revocation and the
+    // words point at a channel. A channel named in a side clause ("…also stop the WhatsApp messages") never narrows it.
+    if (textReading === 'all') {
+      const named = s?.scope === 'channel' ? (s.channel || channel) : null;
+      const serverScoped = named && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
+      return serverScoped ? [...new Set([named, ...revoked, channel])] : 'all';
+    }
+    if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
     if (revoked.length) return [...new Set([...revoked, channel])];
     return textReading === 'all' ? 'all' : [...new Set([textReading, channel])];
   }
