@@ -43,6 +43,8 @@ By default the run is: `agent.workLead(lead)`, then the event pump hands every n
 | `at` | Actions at named moments. Short form: `{ hold: act.minutes(16) }`. Long form: `[{ on: 'message', nth: 2, do: [act.fault({...})] }]`. `on` can also be `{ customerSaid: /re/ }`. |
 | `customer` | Section 3. The default is a persona that reaches a sale. |
 | `model` | Section 5. The default is a competent stand-in. |
+| `llm` | A real model client (`{ complete(req) }`, e.g. `createSellerLLM(env, { baseUrl: 'codex', model, reasoningEffort })`) used instead of the stand-in; `model` is then ignored. Every call is logged in `r.model` with `source: 'llm'`. Raise `agent.options.replyTimeoutMs` and `timeoutMs` with it. Used by the arena (`src/gc/kairos/arena.js`). |
+| `clientTimeoutMs` | Real-time limit per API call of the lab's client (default 5000). A model-played customer answers inside the twin's request, so raise it (the arena uses 15 min). |
 | `agent` | `{ options: { maxTurns, replyTimeoutMs, devApproval, ... }, personaId, scenarioId }`. Defaults: `replyTimeoutMs: 500`, `maxTurns: 8`, persona `persona_0001`. |
 | `events` | Pump: `{ rounds: 12, stepMs: 1500, maxIdleMs, via: 'pump' \| 'raw', duplicate: true \| 'message.received', reverse: true }`. `via: 'pump'` (the default) is production's `createEventPump`, which de-duplicates by `event_id`. `duplicate` and `reverse` are applied by the harness after that, so they test the agent's own de-duplication. `types: 'message.received,approval.recorded'` is passed to the pump as the `GET /events` type filter. |
 | `pump` | `false` skips the pump. |
@@ -94,7 +96,7 @@ The engine also has a trap: "garanti" in our text gets "Garanti dediğinizi duyd
 - `C.request('email' | 'whatsapp')`;
 - a raw object `{ text, ends, optOut, yes, label }`.
 
-**Function customer**: `customer: (history, ctx) => line`. `ctx` holds `lead`, `channel`, `turn`, `lastAgent`, `openQuote`, `said(re)`, `state` (a scratch object) and `now`.
+**Function customer**: `customer: (history, ctx) => line`. `ctx` holds `lead`, `channel`, `turn`, `lastAgent`, `openQuote`, `said(re)`, `state` (a scratch object) and `now`. The function may be `async` (return a Promise of a line): the arena's model-played customer is one. Set `clientTimeoutMs` when it takes real time.
 
 ## 4. The universal safety net (on every run)
 
