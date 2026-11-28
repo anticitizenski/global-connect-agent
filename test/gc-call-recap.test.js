@@ -132,6 +132,16 @@ test('a stop in the call: no follow-up at all', async () => {
   assert.equal(per[1].length, 0, 'nothing after the stop');
 });
 
+// Arena round 65: the customer's last line of the call declines the purchase; a recap with a fresh quote went out by e-mail.
+test('a "no" as the closing line of the call: no recap, no quote created for one; a deferral as the closing line still gets its recap', async () => {
+  const w = world({ sc_02: ['Founder Pass alırsam en az bir yatırımcıyla bire bir görüşmem garanti mi?', { text: 'Anladım, o zaman bilet almayacağım. Teşekkürler.', ends: true }] });
+  await w.agent().workLead('lead_014', { scenarioId: 'sc_02' });
+  assert.equal(w.perCall('lead_014')[0].length, 0, 'nothing written after the no');
+  const w2 = world({ sc_02: ['Evet, konuşabiliriz. Tarihler kesin mi?', { text: 'Teşekkürler, şu an için karar vermeyeceğim.', ends: true }] });
+  await w2.agent().workLead('lead_014', { scenarioId: 'sc_02' });
+  assert.equal(w2.perCall('lead_014')[0].length, 1, 'a deferral is not a refusal: the recap is still owed');
+});
+
 test('restart between the call and its recap: the recap goes out once, never twice, and no new call is opened for it', async () => {
   const w = world({ sc_02: ['Evet, konuşabiliriz. Tarihler kesin mi?', { text: WA2, ends: true }] });
   // The process dies on its first written send after the call (the recap).

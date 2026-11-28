@@ -2176,7 +2176,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       applyStop(mem, await stopChannels(mem, text, channel, textWhich), 'customer_opt_out_final_line');
       mem.customerStopped = true; return;
     }
-    if (hard === 'no' || rule === 'no') { mem.saidNo = true; mem.saidNoByCustomer = true; return; }
+    // "Anladım, o zaman bilet almayacağım. Teşekkürler." closing the call is a no like any other (the same reading as
+    // codeIntent): nothing written follows it, and no quote is created for a recap.
+    if (hard === 'no' || rule === 'no' || (B.declineIn(text) && !String(text).includes('?'))) { mem.saidNo = true; mem.saidNoByCustomer = true; return; }
     const ch = requestedChannel(text);
     if (ch) noteChannelRequest(mem, ch);
     noteCustomerFacts(mem, text);
