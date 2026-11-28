@@ -16,6 +16,12 @@ Project: Global Connect — an autonomous AI sales agent that sells tickets for 
 - When you run long work (a build task, the hourly agent), create `.runs/<name>.busy` at the start and delete it at the end, so sync does not pull code under you.
 - Keep `npm test` green: sync will not commit while tests fail. Tests must be fast and must not use the network.
 
+## Coordinators talk through TEAM.md (no polling)
+- Each person's coordinating agent (Claude) watches its own `.runs/sync-events.log` with a background monitor (for example `tail -n0 -F .runs/sync-events.log | grep --line-buffered -E "PULLED|CONFLICT|TESTS_FAIL|SECRET"`) and reacts only to events.
+- On `PULLED`: read what changed (`git log`/`git diff` of that range), then `TEAM.md` «Просьбы друг другу». Answer requests addressed to your person in place (`— принято → …`, `— сделано`, `— вопрос: …`), tell your human in two or three plain sentences what the teammate changed.
+- On `CONFLICT`, `TESTS_FAIL_AFTER_PULL`, `SECRET_*`: tell your human at once.
+- Heavy thinking on the Anthropic API key, not the subscription: `scripts/think.sh < prompt.md`; full coordinator session: `scripts/coordinator.sh` (both need `ANTHROPIC_API_KEY` in `.env`).
+
 ## Hard rules
 - Zero npm dependencies; Node 24; CommonJS.
 - Never commit `.env`, keys or tokens, `vendor/`, or data about real people. Personas are synthetic; contacting a real person or using real data disqualifies the team.
