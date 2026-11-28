@@ -537,8 +537,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function missingFacts(mem) { return tierFor(mem) ? [] : ['segment']; }
 
   // ------------------------------------------------------------ quoting
+  // A quote past its expires_at (run clock) is no offer any more: it is never presented, held or confirmed from memory.
+  // When its terms were on the table, the next offer is new terms that need their own yes.
+  const quoteExpired = q => { const t = Date.parse(q?.expires_at || ''); return Number.isFinite(t) && opt.now() >= t; };
+  function dropExpiredQuote(mem) {
+    if (!mem.quote || B.isActiveOrder(mem.order) || !quoteExpired(mem.quote)) return false;
+    const presented = mem.termsPresentedFor === mem.quote.quote_id;
+    step(mem, 'quote_expired', { quote_id: mem.quote.quote_id, expires_at: mem.quote.expires_at, presented });
+    mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false;
+    if (presented) mem.needTerms = true;
+    return true;
+  }
   async function ensureQuote(mem, { tierId = null, force = false } = {}) {
     const k = mem.knowledge;
+    dropExpiredQuote(mem);
     // One order per customer: a booked (or just cancelled) customer is never quoted again in this run.
     if (B.isActiveOrder(mem.order) || mem.cancelledOrder) { step(mem, 'quote_skipped', { reason: mem.cancelledOrder ? 'order_cancelled' : 'order_exists' }); return null; }
     if (mem.quote && !force && (!tierId || mem.quote.tier_id === tierId)) return mem.quote;
@@ -1126,6 +1138,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
   async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0 } = {}) {
     const turnStart = Date.now();
+    dropExpiredQuote(mem);
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
@@ -1428,6 +1441,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (q) { mem.quote = q; mem.termsPresentedFor = q.quote_id; step(mem, 'quote_adopted', { quote_id: q.quote_id }); }
     }
     if (stop) return { intent, result: null };
+    // A pending order is decided by the organizer after the conversation: its state is read from the server on every
+    // customer turn, never assumed from memory. A rejection is told plainly, once; that tier is not offered again.
+    if (mem.order?.order_id && B.isPendingOrder(mem.order)) {
+      const decided = await refreshPendingOrder(mem);
+      if (decided) return { intent: 'other', result: decided };
+    }
     const order = B.isActiveOrder(mem.order) ? mem.order : null;
     if (!order) {
       // Cancelled in this run: a repeated cancel / yes / no needs no second message, and nothing is sold again.
@@ -1444,6 +1463,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (pending.order_id === order.order_id && (isUnconditionalYes(text, 'yes') || B.cancelRequestIn(text))) return { intent: 'no', result: await cancelForCustomer(mem, order) };
       step(mem, 'cancel_not_confirmed', { order_id: order.order_id });
       if (intent === 'no' || hard === 'no' || B.cancelTopicIn(text)) return { intent: 'other', result: { text: unusedLine(mem, [L2.cancelKept(order), `${L2.cancelKept(order)} ${L2.cancelHow}`]), end: false, disposition: null, intent: 'other' } };
+    } else if (B.cancelRequestIn(text) && B.isPendingOrder(order)) {
+      // Withdrawing an application that is still under review (no seat confirmed, nothing taken): the explicit request is
+      // the decision, so it is done at once and acknowledged once. A confirmed order still asks one confirmation question.
+      step(mem, 'pending_order_withdrawn', { order_id: order.order_id });
+      return { intent: 'no', result: await cancelForCustomer(mem, order) };
     } else if (B.cancelRequestIn(text)) {
       mem.cancelPending = { order_id: order.order_id };
       step(mem, 'cancel_confirm_asked', { order_id: order.order_id });
@@ -1467,6 +1491,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     step(mem, 'order_service', { order_id: order.order_id, topics, buy });
     const reply = unusedLine(mem, [lines.join(' '), `${L2.already} ${status}`, status]);
     return { intent: buy ? 'yes' : intent, result: { text: reply, end: false, disposition: 'completed', intent: buy ? 'yes' : intent } };
+  }
+  // Reads the pending order again. Approved: mem.order follows the server (the status answer then says confirmed).
+  // Rejected (or cancelled elsewhere): the order is gone from memory; a rejection returns the one reply that tells it.
+  async function refreshPendingOrder(mem) {
+    let fresh;
+    try { fresh = await client.order(mem.order.order_id); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); return null; }
+    const o = fresh?.order || fresh;
+    const st = String(o?.state || o?.status || '').toLowerCase();
+    if (!st || B.isPendingOrder(o)) return null;
+    if (B.isActiveOrder(o)) { mem.order = { ...mem.order, ...o }; step(mem, 'order_decided', { order_id: mem.order.order_id, state: st }); return null; }
+    const old = mem.order;
+    mem.order = null;
+    step(mem, 'order_decided', { order_id: old.order_id, state: st });
+    if (/cancel/.test(st)) { mem.cancelledOrder = { ...old, ...o }; return null; }
+    const tierId = old.tier_id;
+    mem.rejectedTiers = new Set([...(mem.rejectedTiers || []), tierId]);
+    mem.eligibility = { ...(mem.eligibility || {}), tier_id: tierId, state: 'rejected' };
+    if (mem.quote?.tier_id === tierId) { mem.quote = null; mem.termsPresentedFor = null; mem.purchaseAsked = false; }
+    if (mem.facts.wants_tier === tierId) delete mem.facts.wants_tier;
+    mem.followUpAgreed = true;
+    const alt = tierFor(mem);
+    const text = F.text(mem.language).eligibilityRejected(renderTierName(mem, tierId), alt && alt !== tierId && !needsApproval(mem, alt) ? renderTierName(mem, alt) : null);
+    return { text: unusedLine(mem, [text]), end: false, disposition: null, intent: 'other' };
   }
   async function cancelForCustomer(mem, order) {
     const L2 = B.text(mem.language);

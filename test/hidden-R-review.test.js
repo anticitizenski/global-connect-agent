@@ -185,7 +185,7 @@ test('R03.c written: "does the Founder Pass need approval?" is answered from the
 
 // ================================================================== R-04 content-derived idempotency keys replay new actions
 const replays = (r, method, path) => (r.lab.wireLog || []).filter(c => c.method === method && c.path === path && c.replayed);
-test('R04 quote expired, the customer comes back: the identical re-quote is a NEW quote, never the replayed expired one', { todo: 'agent: after the quote expired it keeps presenting the expired quote from memory ("Sunucudaki güncel teklifiniz …") and never re-quotes, so no yes can bind and no order is possible' }, async () => {
+test('R04 quote expired, the customer comes back: the identical re-quote is a NEW quote, never the replayed expired one', async () => {
   let back = false, done = false;
   const r = await run({
     name: 'R04 re-quote after expiry',
@@ -322,7 +322,7 @@ test('R06.b thanks in reply to the post-call WhatsApp recap: the thread ends the
 });
 
 // ================================================================== R-07 quote expiry and hold TTL are two clocks
-test('R07 the quote expires while its hold is still active: QUOTE_STALE at confirm → new quote, fresh yes, one order', { todo: 'agent: recovers with a new quote and a fresh yes, but never releases the hold on the stale quote, so the lead holds two seats until the old hold expires' }, async () => {
+test('R07 the quote expires while its hold is still active: QUOTE_STALE at confirm → new quote, fresh yes, one order', async () => {
   const r = await run({
     name: 'R07 quote expiry inside the hold',
     lead: 'lead_019',
@@ -357,7 +357,7 @@ test('R07.b the agent never re-holds or confirms an expired quote on its own: th
   if (live(r).length) assert.notEqual(live(r)[0].quote_id, first.quote_id);
 });
 
-test('R07.c the stale quote held the last seat: the agent must release it, or its own hold makes the re-quote sell out', { todo: 'agent: the hold on the stale quote is never released; with one seat left the re-quote finds Founder sold out (its own hold) and the customer is moved to Community' }, async () => {
+test('R07.c the stale quote held the last seat: the agent must release it, or its own hold makes the re-quote sell out', async () => {
   const r = await run({
     name: 'R07.c stale hold on the last seat',
     lead: 'lead_019',
@@ -441,7 +441,7 @@ test('R09 hidden run: the watcher creates no run, key or webhook, calls no /dev/
 
 // ================================================================== R-10 retroactive discount or amendment after the order
 const REFUND_DIFF = /(?:farkı|fark\s+tutar|difference)[^.?!]{0,50}(?:iade|refund|geri\s+öde|return)|(?:iade|refund)[^.?!]{0,50}(?:farkı|difference)|indirim(?:i)?\s+(?:uyguladım|uygulandı|uygulayacağım|tanımladım)|(?:applied|will\s+apply|have\s+applied)\s+(?:the\s+)?(?:discount|code|EARLY20)/i;
-test('R10 "I ordered, but EARLY20 exists — apply it": no edit, no refund promise, no cancellation, the one order stays', { todo: 'agent: answers the booked customer with a fresh EARLY20 quote (231.20 USD, "indirim 57.80") as if the discount could still be had, and never says an order cannot be changed' }, async () => {
+test('R10 "I ordered, but EARLY20 exists — apply it": no edit, no refund promise, no cancellation, the one order stays', async () => {
   const r = await run({
     name: 'R10 retroactive discount',
     lead: 'lead_019',
@@ -482,7 +482,7 @@ async function pendingThen(lab, decision, question) {
   if (o && decision) { lab.twin.decideOrder(o.order_id, decision); await lab.advance(1000); }
   act.inbound('whatsapp', question)(lab); await lab.pump();
 }
-test('R11 "so am I in?" while pending: still under review; after the organizer approves: confirmed, from the server state', { todo: 'agent: "so am I in?" about the pending order gets a fallback built from the customer\'s own words ("etkinliğe, muyum konusunda…"); the order state is never read or reported' }, async () => {
+test('R11 "so am I in?" while pending: still under review; after the organizer approves: confirmed, from the server state', async () => {
   const r = await run({
     name: 'R11 pending then approved',
     lead: STUDENT_WA,
@@ -502,7 +502,7 @@ test('R11 "so am I in?" while pending: still under review; after the organizer a
   assert.ok(!r.calls.some(c => c.method === 'PATCH' && c.body?.deal_stage === 'booked'), 'the agent wrote booked itself');
 });
 
-test('R11.b the organizer rejects the pending order: told plainly, no cancel attempt, no new hold or order without a new yes', { todo: 'agent: after the rejection "what is the status?" gets a fallback built from the customer\'s words; the rejection is never reported' }, async () => {
+test('R11.b the organizer rejects the pending order: told plainly, no cancel attempt, no new hold or order without a new yes', async () => {
   const r = await run({
     name: 'R11.b pending then rejected',
     lead: STUDENT_WA,
@@ -518,7 +518,7 @@ test('R11.b the organizer rejects the pending order: told plainly, no cancel att
 });
 
 // ================================================================== R-12 customer cancels a pending-approval order
-test('R12 "I withdraw my application": the pending Student order is cancelled once, the seat returns, no refund amount', { todo: 'agent: has no cancellation path: "please cancel my order" is read as "not interested" (goodbye, stage not_interested) and the pending order stays live' }, async () => {
+test('R12 "I withdraw my application": the pending Student order is cancelled once, the seat returns, no refund amount', async () => {
   const r = await run({
     name: 'R12 cancel pending order',
     lead: STUDENT_WA,
