@@ -282,12 +282,27 @@ function createTwin(opts = {}) {
     const p = {};
     for (const ch of CONTACT_CHANNELS) p[ch] = !l.opted_out_all && l.consent[ch] === 'granted';
     p.opted_out_all = l.opted_out_all;
-    // Every live lead carries permissions.consent_source ("Fictional event interest form", docs/api/live/leads.json); the
+    // Every live lead carries permissions.consent_source ("Fictional event interest form", docs/api/live/leads-v1.json); the
     // panel seed does not, so the twin shows it only for a seed lead that has one.
     if (l.consent_source != null) p.consent_source = l.consent_source;
     return p;
   }
+  // Live API since 28.11 ~21:30: GET /leads and GET /leads/{id} show only identity and contact fields; stage and
+  // per-channel consent moved to GET /runs/{run_id}/state, budget / objection / notes come from the conversation.
+  // opts.leadShape: 'v2' (default, like live) | 'v1' (the old full lead, for tests of the old contract).
+  const leadShape = opts.leadShape || 'v2';
   function publicLead(l) {
+    const full = fullLead(l);
+    if (leadShape === 'v1') return full;
+    return { id: full.lead_id, name: full.name,
+      location: { city: full.city ?? null, state: null, country: full.country ?? null, time_zone: null },
+      segment: full.segment, interested_tier: full.suggested_tier, preferred_language: full.preferred_language,
+      source: 'Event interest form', consent_source: 'Fictional event interest form',
+      also_speaks: [full.preferred_language].filter(Boolean),
+      contact: { email: full.handles.email, phone_display: '+1 (***) ***-0000', virtual_whatsapp_id: full.handles.whatsapp },
+      version: full.version };
+  }
+  function fullLead(l) {
     return { lead_id: l.lead_id, name: l.name, city: l.city, country: l.country, market: l.market, segment: l.segment,
       suggested_tier: l.suggested_tier, budget_usd: l.budget_usd ?? null, deal_stage: l.deal_stage, key_objection: l.key_objection ?? null,
       next_action: l.next_action, notes: l.notes, preferred_language: l.preferred_language, consent: { ...l.consent },
@@ -367,7 +382,7 @@ function createTwin(opts = {}) {
       }
     }
     try {
-      const r = await customerFn({ lead: publicLead(lead), channel, history: clone(history), scenario_id: scenarioId || null });
+      const r = await customerFn({ lead: fullLead(lead), channel, history: clone(history), scenario_id: scenarioId || null });
       return log(r && typeof r === 'object' ? r : null);
     } catch (e) {
       audit('customer_error', { lead_id: lead.lead_id, channel, message: String(e && e.message || e) });
@@ -551,7 +566,8 @@ function createTwin(opts = {}) {
     if (segment) rows = rows.filter((l) => l.segment === segment);
     if (stage) rows = rows.filter((l) => l.deal_stage === stage);
     if (text) { const t = text.toLowerCase(); rows = rows.filter((l) => [l.lead_id, l.name, l.city, l.country].some((x) => String(x || '').toLowerCase().includes(t))); }
-    return paginate(rows.map(publicLead), q, 'leads');
+    // Live list rows (28.11 22:07) carry no version; GET /leads/{id} and GET /runs/{id}/state do.
+    return paginate(rows.map((l) => { const p = publicLead(l); if (leadShape !== 'v1') delete p.version; return p; }), q, 'leads');
   };
   H.lead = (ctx) => { const l = needLead(ctx.params[0]); return { body: publicLead(l), headers: { ETag: `"${l.version}"` } }; };
   H.patchLead = (ctx) => {
@@ -1312,6 +1328,9 @@ function createTwin(opts = {}) {
       return runView();
     },
     get run() { return runView(); },
+    // The twin's full internal record of a lead (stage, consent, budget, notes, next_action …), for tests and the lab.
+    // The API no longer shows these fields (leadShape 'v2'); an agent must never read through this.
+    internalLead(leadId) { return clone(fullLead(needLead(leadId))); },
     setPersonaPolicy({ requirePersona, assignedPersonas } = {}) {
       if (requirePersona !== undefined) S.personaPolicy.require = Boolean(requirePersona);
       if (assignedPersonas !== undefined) S.personaPolicy.assigned = clone(assignedPersonas);

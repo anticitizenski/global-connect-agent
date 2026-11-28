@@ -568,7 +568,8 @@ async function collect(lab, { hung, leadById, ms }) {
   const bundle = async id => {
     const tl = (await lab.raw('GET', `/leads/${id}/timeline?limit=200`)).body?.data || [];
     const of = kind => tl.filter(x => x.kind === kind).map(x => x.data);
-    const lead = (await lab.raw('GET', `/leads/${id}`)).body;
+    // The twin's internal record: the API lead (live shape since 28.11) no longer shows stage, consent, notes or next_action.
+    const lead = twin.internalLead(id);
     return {
       lead, timeline: tl, quotes: of('quote'), holds: of('hold'), orders: of('order'), messages: of('message'), activities: of('activity'), simulations: of('call'),
       eligibility: (await lab.raw('GET', `/eligibility-requests?lead_id=${id}&limit=200`)).body?.data?.slice().reverse() || [],

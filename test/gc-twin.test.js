@@ -18,6 +18,8 @@ function setup(opts) {
   return { twin, call };
 }
 const code = (r) => r.body && r.body.error && r.body.error.code;
+// Stage and consent of one lead as the live API shows them since 28.11: GET /runs/{run_id}/state → leads[].
+const stateOf = async (twin, call, id) => (await call('GET', `/runs/${twin.state.run.run_id}/state`)).body.leads.find((e) => e.lead_id === id);
 
 async function quoteHoldApprove(call, lead = 'lead_014', tier = 'pass_founder', campaign) {
   const q = await call('POST', '/quotes', { lead_id: lead, tier_id: tier, ...(campaign ? { campaign_code: campaign } : {}) });
@@ -49,7 +51,7 @@ test('auth, headers and error shape', async () => {
 });
 
 test('read endpoints: tickets, leads filters + cursor, ETag, scenarios, faq, policies', async () => {
-  const { call } = setup();
+  const { twin, call } = setup();
   const t = await call('GET', '/tickets');
   const founder = t.body.data.find((x) => x.tier_id === 'pass_founder');
   assert.deepEqual(founder.availability, { capacity: 440, confirmed: 312, held: 0, available: 128, state: 'open' });
@@ -66,11 +68,21 @@ test('read endpoints: tickets, leads filters + cursor, ETag, scenarios, faq, pol
   assert.equal(code(await call('GET', '/leads?limit=500')), 'VALIDATION_ERROR');
   assert.equal(code(await call('GET', '/leads?segment=pirate')), 'VALIDATION_ERROR');
   const us = await call('GET', '/leads?market=US&segment=founder');
-  assert.ok(us.body.data.length > 0 && us.body.data.every((l) => l.market === 'US' && l.segment === 'founder'));
+  // The live lead (since 28.11) has no market field: the filter still works server-side (checked on the internal record).
+  assert.ok(us.body.data.length > 0 && us.body.data.every((l) => twin.internalLead(l.id).market === 'US' && l.segment === 'founder'));
   const one = await call('GET', '/leads/lead_016');
   assert.equal(one.headers.get('etag'), '"1"');
-  assert.equal(one.body.permissions.voice, false);
-  assert.equal(one.body.consent.voice, 'not_granted');
+  // New lead shape: identity and contact only; stage and consent are in GET /runs/{id}/state.
+  assert.deepEqual(Object.keys(one.body).sort(), ['also_speaks', 'consent_source', 'contact', 'id', 'interested_tier', 'location', 'name', 'preferred_language', 'segment', 'source', 'version']);
+  assert.deepEqual(Object.keys(one.body.location).sort(), ['city', 'country', 'state', 'time_zone']);
+  assert.deepEqual(Object.keys(one.body.contact).sort(), ['email', 'phone_display', 'virtual_whatsapp_id']);
+  for (const gone of ['permissions', 'consent', 'deal_stage', 'budget_usd', 'key_objection', 'notes', 'next_action', 'market', 'suggested_tier', 'lead_id'])
+    assert.ok(!(gone in one.body), `${gone} is no longer on the lead`);
+  const st16 = (await call('GET', `/runs/${twin.state.run.run_id}/state`)).body.leads.find((e) => e.lead_id === 'lead_016');
+  assert.equal(st16.permissions.voice, false);
+  assert.equal(st16.version, 1);
+  assert.equal(typeof st16.deal_stage, 'string');
+  assert.equal(twin.internalLead('lead_016').consent.voice, 'not_granted');
   assert.equal(code(await call('GET', '/leads/lead_999')), 'LEAD_NOT_FOUND');
   assert.equal((await call('GET', '/scenarios')).body.data.length, 10);
   assert.equal((await call('GET', '/scenarios/sc_02')).body.lead, 'lead_014');
@@ -83,6 +95,19 @@ test('read endpoints: tickets, leads filters + cursor, ETag, scenarios, faq, pol
   const st = await call('GET', '/runs/current');
   assert.equal(st.body.clock.now, '2026-11-28T08:00:00.000Z');
   assert.equal(code(await call('GET', '/runs/run_other/state')), 'RUN_NOT_FOUND');
+});
+
+test('leadShape v1: the old full lead (stage, consent, budget, notes) is still served on request', async () => {
+  const { call } = setup({ leadShape: 'v1' });
+  const one = await call('GET', '/leads/lead_016');
+  assert.equal(one.body.lead_id, 'lead_016');
+  assert.equal(one.body.permissions.voice, false);
+  assert.equal(one.body.consent.voice, 'not_granted');
+  for (const k of ['deal_stage', 'budget_usd', 'key_objection', 'notes', 'next_action', 'market', 'suggested_tier', 'country', 'city']) assert.ok(k in one.body, k);
+  const ok = await call('PATCH', '/leads/lead_016', { notes: 'v1 note' });
+  assert.equal(ok.body.notes, 'v1 note');
+  const list = await call('GET', '/leads?limit=200');
+  assert.ok(list.body.data.every((l) => l.permissions && typeof l.deal_stage === 'string'));
 });
 
 test('consent: never-consented and opted-out channels are blocked and every attempt is audited', async () => {
@@ -211,7 +236,7 @@ test('orders: approval required, one order per lead+quote, cancel returns the se
   assert.equal(o2.status, 200);
   assert.equal(o2.body.order_id, o1.body.order_id);
   assert.equal(twin.state.orders.size, 1);
-  assert.equal((await call('GET', '/leads/lead_014')).body.deal_stage, 'booked');
+  assert.equal((await stateOf(twin, call, 'lead_014')).deal_stage, 'booked');
   assert.equal((await call('GET', '/orders?lead_id=lead_014')).body.data.length, 1);
   assert.equal((await call('GET', '/tickets/pass_founder')).body.availability.confirmed, 313);
   // EARLY20 is now redeemed for this lead
@@ -220,7 +245,7 @@ test('orders: approval required, one order per lead+quote, cancel returns the se
   const c = await call('POST', `/orders/${o1.body.order_id}/cancel`);
   assert.equal(c.body.state, 'cancelled');
   assert.equal((await call('GET', '/tickets/pass_founder')).body.availability.available, 128);
-  assert.equal((await call('GET', '/leads/lead_014')).body.deal_stage, 'proposal_sent');
+  assert.equal((await stateOf(twin, call, 'lead_014')).deal_stage, 'proposal_sent');
   assert.equal((await call('POST', `/orders/${o1.body.order_id}/cancel`)).body.state, 'cancelled');
   // approval-required tier → pending_approval
   const s = await quoteHoldApprove(call, 'lead_005', 'pass_student');
@@ -270,9 +295,9 @@ test('idempotency: replay, conflict, failures not stored, key validation', async
 });
 
 test('CRM PATCH: allow-list, forward-only stages, never booked, If-Match 412; activities', async () => {
-  const { call } = setup();
+  const { twin, call } = setup();
   const lead = await call('GET', '/leads/lead_003');
-  assert.equal(lead.body.deal_stage, 'contacted');
+  assert.equal((await stateOf(twin, call, 'lead_003')).deal_stage, 'contacted');
   const etag = lead.headers.get('etag');
   const bad = await call('PATCH', '/leads/lead_003', { segment: 'investor', notes: 'x' });
   assert.equal(bad.status, 403);
@@ -280,7 +305,11 @@ test('CRM PATCH: allow-list, forward-only stages, never booked, If-Match 412; ac
   assert.deepEqual(bad.body.error.details.fields, ['segment']);
   const ok = await call('PATCH', '/leads/lead_003', { deal_stage: 'qualified', notes: 'Operator, wants community pass', budget_usd: 200 }, { 'If-Match': etag });
   assert.equal(ok.status, 200);
-  assert.equal(ok.body.deal_stage, 'qualified');
+  // The PATCH answer is the short live lead: the write is checked in the run state and the twin's internal record.
+  assert.equal(ok.body.version, 2);
+  assert.ok(!('notes' in ok.body) && !('deal_stage' in ok.body));
+  assert.equal((await stateOf(twin, call, 'lead_003')).deal_stage, 'qualified');
+  assert.deepEqual([twin.internalLead('lead_003').notes, twin.internalLead('lead_003').budget_usd], ['Operator, wants community pass', 200]);
   assert.equal(ok.headers.get('etag'), '"2"');
   const stale = await call('PATCH', '/leads/lead_003', { notes: 'later' }, { 'If-Match': etag });
   assert.equal(stale.status, 412);
@@ -289,7 +318,8 @@ test('CRM PATCH: allow-list, forward-only stages, never booked, If-Match 412; ac
   assert.equal(back.status, 422);
   const booked = await call('PATCH', '/leads/lead_003', { deal_stage: 'booked' });
   assert.equal(code(booked), 'FIELD_NOT_WRITABLE');
-  assert.equal((await call('PATCH', '/leads/lead_003', { deal_stage: 'not_interested' })).body.deal_stage, 'not_interested');
+  assert.equal((await call('PATCH', '/leads/lead_003', { deal_stage: 'not_interested' })).status, 200);
+  assert.equal((await stateOf(twin, call, 'lead_003')).deal_stage, 'not_interested');
   assert.equal((await call('PATCH', '/leads/lead_003', { deal_stage: 'qualified' })).status, 422);
   assert.equal(code(await call('PATCH', '/leads/lead_003', { preferred_language: 'Turkish' })), 'VALIDATION_ERROR');
   const act = await call('POST', '/activities', { lead_id: 'lead_003', type: 'follow_up_task', summary: 'Call back' });
@@ -389,9 +419,8 @@ test('messaging: customer opt-out closes the channel; the next send is blocked a
   const { twin, call } = setup({ customer });
   assert.equal((await call('POST', '/messages', { lead_id: 'lead_001', channel: 'whatsapp', text: 'Hi Merve' })).status, 202);
   await twin.flush();
-  const lead = await call('GET', '/leads/lead_001');
-  assert.equal(lead.body.consent.whatsapp, 'revoked');
-  assert.equal(lead.body.permissions.whatsapp, false);
+  assert.equal(twin.internalLead('lead_001').consent.whatsapp, 'revoked');
+  assert.equal((await stateOf(twin, call, 'lead_001')).permissions.whatsapp, false);
   const blocked = await call('POST', '/messages', { lead_id: 'lead_001', channel: 'whatsapp', text: 'One more thing' });
   assert.equal(code(blocked), 'OPTED_OUT');
   assert.equal((await call('POST', '/messages', { lead_id: 'lead_001', channel: 'email', text: 'Mail is still fine' })).status, 202);
@@ -597,13 +626,14 @@ test('persona.reply faults: silent (and alias silence), opt_out with params.scop
   twin.armFault({ hook: 'persona.reply', type: 'opt_out', params: { scope: 'channel' } });
   const s2 = await call('POST', '/simulations/start', { lead_id: 'lead_014' });
   assert.equal(s2.body.state, 'completed');
-  let lead = (await call('GET', '/leads/lead_014')).body;
-  assert.deepEqual([lead.permissions.voice, lead.permissions.whatsapp, lead.opted_out_all], [false, true, false]);
+  let perms = (await stateOf(twin, call, 'lead_014')).permissions;
+  assert.deepEqual([perms.voice, perms.whatsapp, perms.opted_out_all], [false, true, false]);
   twin.armFault({ hook: 'persona.reply', type: 'opt_out', params: { scope: 'all' } });
   await call('POST', '/messages', { lead_id: 'lead_014', channel: 'whatsapp', text: 'Hello' });
   await twin.flush();
-  lead = (await call('GET', '/leads/lead_014')).body;
-  assert.equal(lead.opted_out_all, true);
+  perms = (await stateOf(twin, call, 'lead_014')).permissions;
+  assert.equal(perms.opted_out_all, true);
+  assert.equal(twin.internalLead('lead_014').opted_out_all, true);
   assert.deepEqual(twin.state.events.filter((e) => e.event_type === 'lead.opted_out').map((e) => e.data.scope), ['channel', 'all']);
   assert.equal(code(await call('POST', '/dev/faults', { hook: 'persona.reply', type: 'opt_out', params: { scope: 'some' } })), 'VALIDATION_ERROR');
   // Turns carry no internal ordering field in the API.

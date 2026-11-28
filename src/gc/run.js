@@ -9,7 +9,7 @@
 //   ... --evaluate                           POST /dev/evaluate afterwards, print pass/score per scenario
 //   ... --dev-approval                       dev runs only: record approval via /dev/customer-approval after the yes
 //   ... --listen 60                          keep pumping /events for N seconds to answer WhatsApp / e-mail replies
-//   ... --persona persona_0001              REQUIRED for voice sessions (the live API 404s without persona_id)
+//   ... --persona persona_0001              optional: without it a voice session starts bare (the server assigns a persona)
 //   ... --lessons file.json --agent-version v3
 
 const fs = require('node:fs');
@@ -17,7 +17,7 @@ const path = require('node:path');
 const { createGcClient, OPERATIONS } = require('./client');
 const { createEventPump } = require('./events');
 const { createAgent } = require('./agent');
-const { loadKnowledge, listOf } = require('./knowledge');
+const { loadKnowledge, listOf, leadsWithState, readLeadWithState } = require('./knowledge');
 
 function loadEnv(file) {
   const out = {};
@@ -71,7 +71,8 @@ function readOnlyClient(client) {
 async function allLeads(client) {
   const out = [];
   for await (const lead of client.all('/leads', { limit: 100 })) out.push(lead);
-  return out;
+  // Stage and consent live in GET /runs/{id}/state since 28.11: merged here (a lead missing there has no consent).
+  return leadsWithState(client, out);
 }
 
 async function leadForScenario(client, scenarioId, cwd) {
@@ -112,7 +113,7 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
     const knowledge = await loadKnowledge(client, { engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json') });
     const agent = createAgent({ client, llm: null, knowledge });
     log(`tiers: ${knowledge.tickets.map(t => `${t.tier_id || t.id}`).join(', ')} | campaigns: ${knowledge.campaigns.map(c => c.code).join(', ')}${knowledge.errors.length ? ` | errors: ${knowledge.errors.join('; ')}` : ''}`);
-    const leads = args.lead ? [(await client.lead(args.lead)).lead] : await allLeads(client);
+    const leads = args.lead ? [(await readLeadWithState(client, args.lead)).lead] : await allLeads(client);
     if (leads[0]) log(`first lead keys: ${Object.keys(leads[0]).join(', ')}`);
     for (const lead of leads) {
       const p = await agent.plan(lead);

@@ -322,16 +322,76 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   const ops = B.createBookingOps({ client, step });
 
+  // Live API since 28.11 ~21:30: GET /leads/{id} no longer carries stage or consent; both live in GET /runs/{run_id}/state
+  // (one entry per lead: deal_stage, version, permissions). Every read goes to the server (no sharing, no cache), so a
+  // consent re-read before a confirm or after a stop always sees the latest state. Only the run id is remembered: one
+  // agent instance serves one run (serve.js makes a new agent per run).
+  let stateRunId = null;
+  async function runStateLeads() {
+    if (!stateRunId) stateRunId = await K.currentRunId(client);
+    try { return await K.runStateLeads(client, stateRunId); } catch (err) {
+      if (err?.status !== 404 && err?.code !== 'RUN_NOT_FOUND') throw err;
+      // The team's active run changed under this agent: look it up once more.
+      stateRunId = await K.currentRunId(client);
+      return K.runStateLeads(client, stateRunId);
+    }
+  }
+
+  // Fail closed: when the lead or its consent cannot be read (GET /leads/{id} fails, GET /runs/{id}/state fails, or the
+  // lead is missing from the state), mem.lead keeps its identity but allows no channel until the next successful read.
+  // Nothing is recorded as an opt-out (mem.closed is untouched): the next good read restores the server's consent.
   async function readLead(mem) {
-    const r = await client.lead(mem.leadId);
-    const lead = r.lead;
+    let r, lead;
+    try {
+      r = await client.lead(mem.leadId);
+      lead = r.lead;
+      if (lead && !K.hasConsentFields(lead)) {
+        const entry = (await runStateLeads()).get(mem.leadId);
+        if (!entry) throw Object.assign(new Error(`lead ${mem.leadId} missing from the run state`), { code: 'LEAD_STATE_MISSING' });
+        lead = K.withRunState(lead, entry);
+      }
+    } catch (err) {
+      mem.consentUnknown = { code: err?.code ?? null, at: new Date(opt.now()).toISOString() };
+      mem.lead = K.withoutConsent(mem.lead || { lead_id: mem.leadId });
+      step(mem, 'consent_unreadable', { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 200), effect: 'no contact on this lead until consent is read again' });
+      throw err;
+    }
+    mem.consentUnknown = null;
     mem.lead = lead; mem.etag = K.versionOf(lead) ?? r.version ?? r.etag ?? null; // live ETag is "1-zstd": use lead.version
+    // A lead version below the one our own last write produced: the run was reset; what we wrote is gone.
+    if (mem.crm && mem.etag !== null && Number(mem.etag) < mem.crm.version) { step(mem, 'crm_reset_seen', { version: mem.etag, ours: mem.crm.version }); mem.crm = null; }
     if (!mem.language) mem.language = K.languageOf(lead);
+    // Old lead shape only: budget and objection are no longer readable live; they come from the conversation (mem.facts).
     const budget = K.budgetOf(lead);
     if (budget !== null && mem.facts.budget_usd == null) mem.facts.budget_usd = budget;
     const obj = K.objectionOf(lead);
     if (obj && !mem.facts.objection) mem.facts.objection = obj;
     return lead;
+  }
+  // Fields the server no longer returns, as this agent last wrote them (null when it wrote nothing in this run).
+  const crmField = (mem, lead, key) => (lead && lead[key] !== undefined ? lead[key] : mem.crm ? mem.crm[key] : undefined);
+  // A fresh memory (restart, new process) on a live lead, which no longer shows next_action: the next step this agent last
+  // recorded ("[next: none: customer asked to stop contact]") is read back from our newest call_summary / touchpoint
+  // activity. Returns false when the history cannot be read: the caller contacts nobody (a stop may be in it).
+  const NEXT_MARK = /\[next: ([^\]]*)\]\s*$/;
+  async function restoreNextAction(mem) {
+    if (mem.restored || mem.crm || crmField(mem, mem.lead, 'next_action') !== undefined || typeof client.leadTimeline !== 'function') { mem.restored = true; return true; }
+    let items;
+    try { items = K.listOf(await client.leadTimeline(mem.leadId, { order: 'desc', limit: 100 })); } catch (err) {
+      step(mem, 'history_unreadable', { code: err?.code ?? null, effect: 'no contact on this lead until its history is read' });
+      return false;
+    }
+    mem.restored = true;
+    for (const it of items) {
+      const a = it?.kind === 'activity' ? it.data || {} : null;
+      if (!a || !['call_summary', 'touchpoint'].includes(a.type)) continue;
+      const m = NEXT_MARK.exec(String(a.summary || ''));
+      if (!m) continue;
+      mem.crm = { next_action: m[1], version: 0 };
+      step(mem, 'next_action_restored', { next_action: m[1] });
+      break;
+    }
+    return true;
   }
 
   // Channel permission from the freshest lead state plus everything this agent learned (consent blocks, opt-outs).
@@ -691,7 +751,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (after.optedOutAll) return 'all';
     const s = CH.stopScope(text);
     if (s?.scope === 'all') return 'all';
-    const revoked = CH.CHANNELS.filter(ch => before[ch] && !after[ch]);
+    // An unreadable consent (fail-closed lead) is not a server revocation of every channel.
+    const revoked = readOk ? CH.CHANNELS.filter(ch => before[ch] && !after[ch]) : [];
     // Fail closed: a line that reads as an all-contact stop ("unsubscribe", "remove me from…", "benimle iletişime
     // geçmeyin") is narrowed to one channel ONLY when the server itself recorded a channel-scoped revocation and the
     // words point at a channel. A channel named in a side clause ("…also stop the WhatsApp messages") never narrows it.
@@ -1459,6 +1520,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!f || typeof f !== 'object') return;
     if (typeof f.budget_usd === 'number' && f.budget_usd >= 0) mem.facts.budget_usd = f.budget_usd;
     for (const key of ['goal', 'objection', 'residence']) if (typeof f[key] === 'string' && f[key].trim()) mem.facts[key] = f[key].trim().slice(0, 200);
+    // The live lead no longer carries key_objection: the objection comes from the conversation. A model that reports none
+    // still leaves the customer's concern on record (the CRM's own labels), read from the customer's words by code.
+    if (!mem.facts.objection) { const o = objectionIn(customerText); if (o) mem.facts.objection = o; }
     // A quantity is taken only when the customer said that number (a model cannot invent a 10-ticket order).
     const saidQty = n => n === 1 || (customerText !== null && new RegExp(`(?<![\\p{N}\\p{L}])(?:${n}|${QTY_WORDS[n] || n})(?![\\p{N}\\p{L}])`, 'iu').test(String(customerText)));
     // The number the customer said next to a ticket word wins (it also works with the model down); a model value of 1
@@ -1482,17 +1546,23 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   // ------------------------------------------------------------ channels
   async function runVoice(mem) {
-    // Live API: /simulations/start answers 404 PERSONA_NOT_FOUND without persona_id. Fail clearly before any call.
-    const personaId = mem.personaId || (typeof opt.personaFor === 'function' ? opt.personaFor(mem.lead) : null) || opt.personaId;
-    if (!personaId) { step(mem, 'persona_required', { message: 'voice session needs persona_id (persona_0001…persona_1000)' }); return { ok: false, reason: 'persona_required' }; }
+    // Live API (28.11 22:07): a start without persona_id answers 202 (the server assigns the persona) and GET /personas is
+    // 403 for team keys. No persona given: start bare. Only a server that demands one (404 PERSONA_NOT_FOUND, or a 400/422
+    // naming persona) stops the lead with persona_required; a caller with a persona pool (serve.js) retries with one.
+    const personaId = mem.personaId || (typeof opt.personaFor === 'function' ? opt.personaFor(mem.lead) : null) || opt.personaId || null;
     if (!(await freshConsent(mem, 'voice'))) return { ok: false, reason: 'no_consent' };
     mem.sessions++;
     let sim;
     try {
-      sim = await client.startSimulation({ lead_id: mem.leadId, ...(opt.scenarioId ? { scenario_id: opt.scenarioId } : {}), persona_id: personaId },
+      sim = await client.startSimulation({ lead_id: mem.leadId, ...(opt.scenarioId ? { scenario_id: opt.scenarioId } : {}), ...(personaId ? { persona_id: personaId } : {}) },
         { scope: `${mem.leadId}:${opt.runNonce}:s${mem.sessions}` });
     } catch (err) {
       step(mem, 'simulation_error', { code: err.code });
+      if (!personaId && personaDemand(err)) {
+        mem.sessions--;
+        step(mem, 'persona_required', { code: err.code ?? null, message: 'the server wants persona_id for a voice session (persona_0001…persona_1000)' });
+        return { ok: false, reason: 'persona_required' };
+      }
       if (handleConsentError(mem, err, 'voice')) return { ok: false, reason: 'consent_block' };
       if (err.code !== 'SIMULATION_ALREADY_ACTIVE') throw err;
       // A session left active by a process that died (this process runs one conversation per lead): continue it from the
@@ -1520,8 +1590,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // opt_out_closes_channel_immediately: an opt-out can arrive from outside the call at any moment, so consent is
       // re-read before every customer-facing turn (one lead read; the lead version does not change on revocation).
       // Revoked: not one more line on this session; the session is ended without a goodbye.
-      let allowed = true;
-      try { allowed = await freshConsent(mem, 'voice'); } catch (err) { step(mem, 'consent_read_error', { code: err.code }); allowed = channelAllowed(mem, 'voice', K.consentOf(mem.lead)); }
+      // Unreadable consent: fail closed (no further line, the session ends) without recording a revocation.
+      let allowed = true, unreadable = false;
+      try { allowed = await freshConsent(mem, 'voice'); } catch (err) { step(mem, 'consent_read_error', { code: err.code }); allowed = false; unreadable = true; }
+      if (unreadable) { active = false; return null; }
       if (!allowed) {
         const c = K.consentOf(mem.lead);
         closeChannel(mem, c.optedOutAll ? 'all' : 'voice', 'consent_revoked_during_call');
@@ -1805,22 +1877,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const target = onlyNote ? null : targetStage(mem);
     const rank = s => STAGES.indexOf(s);
     if (target && target !== 'booked' && current !== 'booked' && rank(target) > rank(current)) patch.deal_stage = target;
-    if (!onlyNote && typeof mem.facts.budget_usd === 'number' && mem.facts.budget_usd !== K.budgetOf(lead)) patch.budget_usd = mem.facts.budget_usd;
+    // Live leads no longer show budget / objection / notes / next_action: compare with what this agent last wrote.
+    if (!onlyNote && typeof mem.facts.budget_usd === 'number' && mem.facts.budget_usd !== (K.budgetOf(lead) ?? mem.crm?.budget_usd ?? null)) patch.budget_usd = mem.facts.budget_usd;
     // The CRM language changes only on evidence: none recorded yet, an explicit request, or a customer who used only the other
     // language (an engine's fixed English yes line in a Turkish conversation is not a switch).
     const leadLang = K.languageOf(lead), votes = mem.langVotes || { tr: 0, en: 0 };
     const langEvidence = !leadLang || mem.langRequested === mem.language || (votes[mem.language] >= 2 && !votes[leadLang]);
     if (!onlyNote && mem.language && /^[a-z]{2}$/.test(mem.language) && mem.language !== leadLang && langEvidence) patch.preferred_language = mem.language;
-    if (!onlyNote && mem.facts.objection && mem.facts.objection !== K.objectionOf(lead)) patch.key_objection = mem.facts.objection.slice(0, 500);
+    if (!onlyNote && mem.facts.objection && mem.facts.objection.slice(0, 500) !== (K.objectionOf(lead) ?? mem.crm?.key_objection ?? null)) patch.key_objection = mem.facts.objection.slice(0, 500);
     patch.next_action = nextAction(mem).slice(0, 500);
-    const note = summaryLine(mem);
-    const old = K.notesOf(lead);
-    if (!old.includes(note)) patch.notes = (old ? `${old}\n${note}` : note).slice(-4000);
+    // Notes are write-only live and a PATCH replaces them. They are written only while this agent knows what they hold:
+    // the readable notes (old shape), or its own last write. After a 412 someone else wrote the lead and their notes are
+    // unseen: the agent stops writing notes for this lead rather than overwrite them (the summary goes in activities).
+    if (!mem.notesBlind) {
+      const note = summaryLine(mem);
+      const old = typeof lead?.notes === 'string' || lead?.notes === null ? K.notesOf(lead) : (mem.crm?.notes || '');
+      if (!old.includes(note)) patch.notes = (old ? `${old}\n${note}` : note).slice(-4000);
+    }
     return patch;
   }
   function nextAction(mem) {
     if (mem.allClosed) return 'none: customer opted out of contact';
     if (mem.customerStopped) return 'none: customer asked to stop contact';
+    if (mem.consentUnknown) return 're-read consent before any contact (run state unreadable at the last check)';
     if (!K.consentOf(mem.lead).any) return 'none: no consented channel';
     if (mem.order) return String(mem.order.state || '').includes('pending') ? 'wait for organizer approval of the order' : 'none: order placed';
     if (mem.cancelledOrder) return `none: order ${mem.cancelledOrder.order_id} cancelled at the customer's request`;
@@ -1852,12 +1931,22 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.facts.refundAsked) parts.push('refund policy asked: rule stated in percent.');
     if (mem.facts.goal) parts.push(`goal: ${mem.facts.goal}.`);
     if (mem.facts.objection) parts.push(`objection: ${mem.facts.objection}.`);
+    // Budget and objection are also in the append-only activity (this line), so a lost or conflicting PATCH cannot lose them.
+    // The budget figure itself stays in the budget_usd field only: free CRM text carries no amount that is not a list or
+    // quote figure (the scorer reads any other number as an unquoted price), so the note says how it compares instead.
+    if (typeof mem.facts.budget_usd === 'number' && Number.isFinite(mem.facts.budget_usd)) {
+      const total = quoteView(mem.quote, mem.knowledge)?.finalNum;
+      parts.push(`customer stated a budget (budget_usd)${typeof total === 'number' ? `, ${mem.facts.budget_usd < total ? 'below' : 'at or above'} the quoted total` : ''}.`);
+    }
     if (mem.decisionWithOther) parts.push('decision shared with a partner / co-decider (the customer forwards our summary).');
     if (mem.humanRequested) parts.push('customer asked to speak with a person: escalated to the organizer team.');
     if (mem.callback) parts.push(`callback requested for ${mem.callback.at} (${mem.callback.local} customer local time).`);
     if (mem.delivery) parts.push(`delivery: ${mem.delivery.channel} message ${mem.delivery.kind}${mem.delivery.resentOn ? `, same content resent on ${mem.delivery.resentOn}` : ', not resent (no other consented channel)'}.`);
     if (mem.closed.size) parts.push(`closed channels: ${[...mem.closed].join(',')}.`);
-    return parts.join(' ').slice(0, 1000);
+    // The next step closes every note and activity: next_action is no longer readable from the live lead, so a restarted
+    // process reads it back from our newest activity (restoreNextAction).
+    const tail = ` [next: ${nextAction(mem).replace(/[[\]]/g, '').slice(0, 300)}]`;
+    return `${parts.join(' ').slice(0, 1000 - tail.length)}${tail}`;
   }
 
   // PATCH with If-Match; on 412 re-read, merge (recompute against the fresh lead) and retry once.
@@ -1871,15 +1960,24 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const patch = crmPatch(mem, lead, { onlyNote });
       try {
         const r = await client.patchLead(mem.leadId, patch, { ifMatch: etag ?? undefined });
-        mem.lead = r.lead; mem.etag = K.versionOf(r.lead) ?? r.version ?? r.etag ?? null;
+        const version = K.versionOf(r.lead) ?? r.version ?? r.etag ?? null;
+        // The live PATCH answer is the short lead (no stage, no consent): stage is what we just wrote (the version matched,
+        // so nobody changed it in between), consent stays as last read. A consent change is seen at the next read.
+        mem.lead = K.hasConsentFields(r.lead) ? r.lead : { ...lead, ...r.lead, permissions: lead?.permissions, deal_stage: patch.deal_stage ?? K.stageOf(lead) };
+        mem.etag = version;
+        // What we wrote and can no longer read back: kept per lead, with the version our write produced.
+        mem.crm = { ...(mem.crm || {}), ...patch, version: Number(version) || 0 };
         out.patched = patch;
         step(mem, 'crm_patch', { fields: Object.keys(patch), deal_stage: patch.deal_stage ?? null });
         break;
       } catch (err) {
         step(mem, 'crm_patch_error', { code: err.code, status: err.status, attempt: attempt + 1 });
         if (err.status === 412 && attempt === 0) {
-          let fresh;
-          try { fresh = await client.lead(mem.leadId); } catch (e2) { step(mem, 'crm_reread_error', { code: e2.code }); out.error = e2.code || e2.message; break; } lead = fresh.lead; etag = K.versionOf(lead) ?? fresh.version ?? fresh.etag; mem.lead = lead; mem.etag = etag; continue; }
+          // Someone else wrote the lead since our read. Stage and consent are re-read (run state); notes they may have
+          // written are unreadable, so notes are no longer written by this agent for this lead.
+          if (!(typeof lead?.notes === 'string' || lead?.notes === null)) { mem.notesBlind = true; step(mem, 'crm_notes_blind', { why: '412: unseen write by another writer' }); }
+          try { await readLead(mem); } catch (e2) { step(mem, 'crm_reread_error', { code: e2.code }); out.error = e2.code || e2.message; break; }
+          lead = mem.lead; etag = mem.etag; continue; }
         out.error = err.code || err.message;
         break;
       }
@@ -1936,7 +2034,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.runStart = mem.transcript.length;
     mem.knowledge = await know();
     step(mem, 'read_lead', {});
-    await readLead(mem);
+    // Consent unreadable (lead read or run state failed, or the lead is missing from the state): nobody is contacted and
+    // nothing is written; readLead logged why (step consent_unreadable).
+    try { await readLead(mem); } catch (err) {
+      return outcome(mem, { stopped_reason: 'consent_unreadable', error: { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
+    }
     const consent = K.consentOf(mem.lead);
     step(mem, 'consent', { voice: consent.voice, whatsapp: consent.whatsapp, email: consent.email, opted_out_all: consent.optedOutAll });
 
@@ -1946,7 +2048,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       return outcome(mem, { crm, stopped_reason: 'no_consent', steps: mem.steps.slice() });
     }
     // Said stop / not interested earlier (this process, or a previous run that wrote it to next_action): no new contact.
-    const na = String(mem.lead?.next_action || '');
+    if (!(await restoreNextAction(mem))) return outcome(mem, { stopped_reason: 'history_unreadable', steps: mem.steps.slice() });
+    const na = String(crmField(mem, mem.lead, 'next_action') || '');
     if (/^none: customer (?:opted out|asked to stop)/.test(na)) mem.customerStopped = true;
     else if (/^none: customer not interested/.test(na)) { mem.saidNo = true; mem.saidNoByCustomer = true; }
     if (mem.customerStopped || mem.saidNo || K.stageOf(mem.lead) === 'not_interested') {
@@ -1955,7 +2058,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     // We scheduled the next touch ourselves (follow-up task / call back) and it is not due yet: no new contact before it.
     // (Only while the CRM still shows that next step: after a sandbox reset the lead is fresh and is worked normally.)
-    if (mem.followUpDue && opt.now() < mem.followUpDue && mem.followUpTask && String(mem.lead?.next_action || '') === mem.followUpTask.slice(0, 500)) {
+    if (mem.followUpDue && opt.now() < mem.followUpDue && mem.followUpTask && String(crmField(mem, mem.lead, 'next_action') || '') === mem.followUpTask.slice(0, 500)) {
       step(mem, 'follow_up_not_due', { due_at: new Date(mem.followUpDue).toISOString() });
       return outcome(mem, { stopped_reason: 'follow_up_scheduled', steps: mem.steps.slice() });
     }
@@ -2060,7 +2163,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.decided = mem.decided || new Set();
     if (mem.decided.has(key)) return { lead_id: mem.leadId, action: 'duplicate' };
     mem.decided.add(key);
-    if (!mem.lead) await readLead(mem);
+    if (!mem.lead || mem.consentUnknown) await readLead(mem); // unreadable consent last time: read again (throws → no contact)
     // The request as the server has it: its tier and whether the customer asked for the review (a restarted process has
     // no memory of either). Unreadable: nothing is sent (a duplicate contact is worse than a late one).
     let req = null;
@@ -2171,7 +2274,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.transcript.push({ channel, speaker: 'customer', text });
     mem.delivery = null; // the customer is reachable again
     step(mem, 'message_received', { channel, message_id: messageId });
-    if (!mem.lead) await readLead(mem);
+    if (!mem.lead || mem.consentUnknown) await readLead(mem); // unreadable consent last time: read again (throws → no contact)
     if (mem.allClosed || mem.closed.has(channel)) return { lead_id: leadId, action: 'ignored_closed_channel' };
     // The order state comes from the server once per process: a booked customer is served, never sold to again.
     if (!mem.order && !mem.orderChecked) { mem.orderChecked = true; try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
@@ -2194,7 +2297,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // Read-only plan for --dry: what the agent WOULD do for this lead. Makes no write call.
   async function plan(leadOrId) {
     const k = await know();
-    const lead = typeof leadOrId === 'string' ? (await client.lead(leadOrId)).lead : leadOrId;
+    // Stage and consent come from the run state (live lead shape); a lead without them is planned as "no consent".
+    let lead = typeof leadOrId === 'string' ? (await K.readLeadWithState(client, leadOrId)).lead : leadOrId;
+    if (!K.hasConsentFields(lead)) lead = (await K.leadsWithState(client, [lead]))[0];
     const consent = K.consentOf(lead);
     const tierId = K.tierForSegment(K.segmentOf(lead));
     const tier = tierId ? k.ticket(tierId) : null;
@@ -2218,6 +2323,25 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 }
 
 // ---------------------------------------------------------------- helpers
+// The customer's concern in the CRM's own key_objection labels (first match wins), or null. Customer lines only.
+const OBJECTIONS = [
+  ['value_vs_online_networking', /zoom|linkedin|(?<!\p{L})online|çevrim\s*içi|uzaktan|sanal(?!\p{L})|virtual|canlı\s+yayın|livestream|kayıt(?:lar)?(?!\p{L})|recording|in[- ]person|yüz\s+yüze|neden\s+gel|why\s+(?:should\s+i\s+)?(?:come|attend|fly)/iu],
+  ['travel_justification', /(?:uçak|uçuş|otel|konaklama|vize|seyahat|yol\s+masraf|flight|hotel|accommodation|travel|visa|airfare)\p{L}*[^.?!]{0,60}(?:masraf|pahalı|ödemek|maliyet|değer|cost|expensive|pay|worth|justify)|(?:masraf|maliyet|cost|expensive|worth)[^.?!]{0,40}(?:uçak|uçuş|otel|seyahat|flight|hotel|travel|trip)/iu],
+  ['investor_matching_expectation', /(?:yatırımcı|investor|vc)\p{L}*[^.?!]{0,50}(?:görüş|buluş|tanış|eşleş|garanti|kesin|meet|match|guarantee|intro)|(?:görüşme|meeting|match)\p{L}*[^.?!]{0,30}(?:yatırımcı|investor|vc)/iu],
+  ['ticket_eligibility', /(?:hangi|which)\s+(?:bilet|pass|ticket)|uygun\s+mu(?:yum)?|eligib|öğrenci\p{L}*\s+(?:belge|indirim)|(?:am\s+i|do\s+i)\s+(?:eligible|qualify)/iu],
+  ['price', /pahalı|(?:çok|biraz)\s+yüksek|expensive|too\s+(?:much|high)|can['’]?t\s+afford|bütçem(?!\p{L})|over\s+my\s+budget/iu],
+];
+function objectionIn(text) {
+  const s = String(text || '');
+  if (!s.trim()) return null;
+  return (OBJECTIONS.find(([, re]) => re.test(s)) || [null])[0];
+}
+// The server refused a voice start because it wants a persona_id (same test as serve.js isPersonaDemand).
+function personaDemand(err) {
+  if (!err) return false;
+  if (err.status === 404 && err.code === 'PERSONA_NOT_FOUND') return true;
+  return (err.status === 422 || err.status === 400) && /persona/i.test(`${err.message} ${JSON.stringify(err.details ?? '')}`);
+}
 function normalizeDecision(out) {
   const o = out && typeof out === 'object' ? out : {};
   const f = o.facts_learned && typeof o.facts_learned === 'object' ? o.facts_learned : {};

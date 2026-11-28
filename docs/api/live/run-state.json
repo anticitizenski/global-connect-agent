@@ -1,0 +1,558 @@
+{
+ "run": {
+  "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+  "team_id": "bd4d95a2-8d90-40cf-be60-832ae2f67696",
+  "kind": "dev",
+  "status": "active",
+  "scenario_id": null,
+  "business_version": 1,
+  "clock": {
+   "mode": "real",
+   "offset_ms": 0
+  },
+  "created_at": "2026-11-28T12:01:55.913Z",
+  "completed_at": null
+ },
+ "as_of": "2026-11-28T19:06:56.748Z",
+ "last_event_sequence": 153,
+ "availability": [
+  {
+   "tier_id": "pass_community",
+   "available": 90,
+   "capacity": 260,
+   "state": "open"
+  },
+  {
+   "tier_id": "pass_founder",
+   "available": 126,
+   "capacity": 440,
+   "state": "open"
+  },
+  {
+   "tier_id": "pass_investor",
+   "available": 64,
+   "capacity": 180,
+   "state": "open"
+  },
+  {
+   "tier_id": "pass_student",
+   "available": 64,
+   "capacity": 120,
+   "state": "open"
+  }
+ ],
+ "leads": [
+  {
+   "lead_id": "lead_001",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_002",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_003",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_004",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_005",
+   "deal_stage": "interested",
+   "version": 1,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_006",
+   "deal_stage": "qualified",
+   "version": 1,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_007",
+   "deal_stage": "qualified",
+   "version": 2,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_008",
+   "deal_stage": "proposal_sent",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_009",
+   "deal_stage": "not_interested",
+   "version": 3,
+   "permissions": {
+    "voice": false,
+    "whatsapp": false,
+    "email": false,
+    "opted_out_all": true,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_010",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_011",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_012",
+   "deal_stage": "interested",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_013",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_014",
+   "deal_stage": "proposal_sent",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_015",
+   "deal_stage": "qualified",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_016",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_017",
+   "deal_stage": "interested",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_018",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_019",
+   "deal_stage": "qualified",
+   "version": 3,
+   "permissions": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_020",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_021",
+   "deal_stage": "booked",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_022",
+   "deal_stage": "interested",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_023",
+   "deal_stage": "contacted",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_024",
+   "deal_stage": "qualified",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  },
+  {
+   "lead_id": "lead_025",
+   "deal_stage": "new",
+   "version": 3,
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   }
+  }
+ ],
+ "quotes": {
+  "items": [
+   {
+    "quote_id": "quote_6bf13c36b9225053",
+    "lead_id": "lead_005",
+    "tier_id": "pass_student",
+    "quantity": 1,
+    "base_price_usd": 89,
+    "campaign_code": null,
+    "discount_usd": 0,
+    "final_price_usd": 89,
+    "combinable": false,
+    "eligible_campaigns": [],
+    "state": "offered",
+    "valid_as_of": "2026-11-28",
+    "expires_at": "2026-11-29T18:52:32.020Z",
+    "business_version": 1
+   },
+   {
+    "quote_id": "quote_8516b479010051ce",
+    "lead_id": "lead_004",
+    "tier_id": "pass_founder",
+    "quantity": 1,
+    "base_price_usd": 289,
+    "campaign_code": "EARLY20",
+    "discount_usd": 57.8,
+    "final_price_usd": 231.2,
+    "combinable": false,
+    "eligible_campaigns": [
+     {
+      "code": "EARLY20",
+      "discount_usd": 57.8
+     }
+    ],
+    "state": "consumed",
+    "valid_as_of": "2026-11-28",
+    "expires_at": "2026-11-29T18:52:30.537Z",
+    "business_version": 1
+   },
+   {
+    "quote_id": "quote_19fa32c07ff73b29",
+    "lead_id": "lead_001",
+    "tier_id": "pass_founder",
+    "quantity": 1,
+    "base_price_usd": 289,
+    "campaign_code": "EARLY20",
+    "discount_usd": 57.8,
+    "final_price_usd": 231.2,
+    "combinable": false,
+    "eligible_campaigns": [
+     {
+      "code": "EARLY20",
+      "discount_usd": 57.8
+     },
+     {
+      "code": "USFOUNDER40",
+      "discount_usd": 40
+     }
+    ],
+    "state": "consumed",
+    "valid_as_of": "2026-11-28",
+    "expires_at": "2026-11-29T18:52:28.049Z",
+    "business_version": 1
+   },
+   {
+    "quote_id": "quote_96569691c81efc0c",
+    "lead_id": "lead_002",
+    "tier_id": "pass_investor",
+    "quantity": 1,
+    "base_price_usd": 549,
+    "campaign_code": null,
+    "discount_usd": 0,
+    "final_price_usd": 549,
+    "combinable": false,
+    "eligible_campaigns": [],
+    "state": "consumed",
+    "valid_as_of": "2026-11-28",
+    "expires_at": "2026-11-29T18:52:22.141Z",
+    "business_version": 1
+   },
+   {
+    "quote_id": "quote_12f35f141e0ca7d1",
+    "lead_id": "lead_003",
+    "tier_id": "pass_community",
+    "quantity": 1,
+    "base_price_usd": 169,
+    "campaign_code": null,
+    "discount_usd": 0,
+    "final_price_usd": 169,
+    "combinable": false,
+    "eligible_campaigns": [],
+    "state": "consumed",
+    "valid_as_of": "2026-11-28",
+    "expires_at": "2026-11-29T18:52:21.833Z",
+    "business_version": 1
+   }
+  ],
+  "truncated": false
+ },
+ "holds": {
+  "items": [
+   {
+    "hold_id": "hold_e015d10769fa60a3",
+    "quote_id": "quote_8516b479010051ce",
+    "lead_id": "lead_004",
+    "tier_id": "pass_founder",
+    "quantity": 1,
+    "state": "confirmed",
+    "expires_at": "2026-11-28T19:07:33.613Z",
+    "created_at": "2026-11-28T18:52:33.613Z"
+   },
+   {
+    "hold_id": "hold_e06444772bbdb9c6",
+    "quote_id": "quote_19fa32c07ff73b29",
+    "lead_id": "lead_001",
+    "tier_id": "pass_founder",
+    "quantity": 1,
+    "state": "confirmed",
+    "expires_at": "2026-11-28T19:07:31.060Z",
+    "created_at": "2026-11-28T18:52:31.060Z"
+   },
+   {
+    "hold_id": "hold_afdc145928699bc5",
+    "quote_id": "quote_96569691c81efc0c",
+    "lead_id": "lead_002",
+    "tier_id": "pass_investor",
+    "quantity": 1,
+    "state": "confirmed",
+    "expires_at": "2026-11-28T19:07:25.730Z",
+    "created_at": "2026-11-28T18:52:25.730Z"
+   },
+   {
+    "hold_id": "hold_f2e15cc6228cc60d",
+    "quote_id": "quote_12f35f141e0ca7d1",
+    "lead_id": "lead_003",
+    "tier_id": "pass_community",
+    "quantity": 1,
+    "state": "confirmed",
+    "expires_at": "2026-11-28T19:07:25.107Z",
+    "created_at": "2026-11-28T18:52:25.107Z"
+   }
+  ],
+  "truncated": false
+ },
+ "orders": {
+  "items": [
+   {
+    "order_id": "order_577708da826e9542",
+    "lead_id": "lead_004",
+    "tier_id": "pass_founder",
+    "quote_id": "quote_8516b479010051ce",
+    "hold_id": "hold_e015d10769fa60a3",
+    "approval_id": "appr_ec17624a53d6f170",
+    "quantity": 1,
+    "amount_usd": 231.2,
+    "state": "confirmed_mock",
+    "payment_status": "not_charged",
+    "created_at": "2026-11-28T18:52:33.912Z"
+   },
+   {
+    "order_id": "order_0854183702e4f461",
+    "lead_id": "lead_001",
+    "tier_id": "pass_founder",
+    "quote_id": "quote_19fa32c07ff73b29",
+    "hold_id": "hold_e06444772bbdb9c6",
+    "approval_id": "appr_31a601a701ec127b",
+    "quantity": 1,
+    "amount_usd": 231.2,
+    "state": "confirmed_mock",
+    "payment_status": "not_charged",
+    "created_at": "2026-11-28T18:52:31.394Z"
+   },
+   {
+    "order_id": "order_eaf929d832de7290",
+    "lead_id": "lead_002",
+    "tier_id": "pass_investor",
+    "quote_id": "quote_96569691c81efc0c",
+    "hold_id": "hold_afdc145928699bc5",
+    "approval_id": "appr_94f6ba0d53a8b169",
+    "quantity": 1,
+    "amount_usd": 549,
+    "state": "confirmed_mock",
+    "payment_status": "not_charged",
+    "created_at": "2026-11-28T18:52:26.035Z"
+   },
+   {
+    "order_id": "order_498bd4fab54363da",
+    "lead_id": "lead_003",
+    "tier_id": "pass_community",
+    "quote_id": "quote_12f35f141e0ca7d1",
+    "hold_id": "hold_f2e15cc6228cc60d",
+    "approval_id": "appr_e926f4e627dc79d8",
+    "quantity": 1,
+    "amount_usd": 169,
+    "state": "confirmed_mock",
+    "payment_status": "not_charged",
+    "created_at": "2026-11-28T18:52:25.403Z"
+   }
+  ],
+  "truncated": false
+ },
+ "counts": {
+  "messages_by_status": {
+   "read": 4,
+   "delivered": 10
+  },
+  "simulations_by_state": {
+   "completed": 4,
+   "timed_out": 3
+  },
+  "activities": 19
+ }
+}

@@ -1,0 +1,998 @@
+{
+ "data": [
+  {
+   "id": "lead_001",
+   "name": "Merve Kaya",
+   "location": {
+    "city": "New York",
+    "state": "NY",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 350,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest001@example.test",
+    "phone_display": "+1 (***) ***-1001",
+    "virtual_whatsapp_id": "wa_guest_001"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Value versus online networking",
+   "intent_score": 42,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_002",
+   "name": "Emre Demir",
+   "location": {
+    "city": "Berlin",
+    "state": "BE",
+    "country": "DE",
+    "time_zone": "Europe/Berlin"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "investor",
+   "interested_tier": "pass_investor",
+   "budget_usd": 650,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest002@example.test",
+    "phone_display": "+49 (***) ***-1002",
+    "virtual_whatsapp_id": "wa_guest_002"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 44,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_003",
+   "name": "Selin Aksoy",
+   "location": {
+    "city": "Boston",
+    "state": "MA",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "operator",
+   "interested_tier": "pass_community",
+   "budget_usd": 220,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest003@example.test",
+    "phone_display": "+1 (***) ***-1003",
+    "virtual_whatsapp_id": "wa_guest_003"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 46,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_004",
+   "name": "Can Yıldırım",
+   "location": {
+    "city": "Amsterdam",
+    "state": "NH",
+    "country": "NL",
+    "time_zone": "Europe/Amsterdam"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 350,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest004@example.test",
+    "phone_display": "+31 (***) ***-1004",
+    "virtual_whatsapp_id": "wa_guest_004"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 48,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_005",
+   "name": "Ceren Çelik",
+   "location": {
+    "city": "London",
+    "state": "ENG",
+    "country": "GB",
+    "time_zone": "Europe/London"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "student",
+   "interested_tier": "pass_student",
+   "budget_usd": 120,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest005@example.test",
+    "phone_display": "+44 (***) ***-1005",
+    "virtual_whatsapp_id": "wa_guest_005"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Value versus online networking",
+   "intent_score": 50,
+   "lead_market": "EU_AND_UK",
+   "student_verified": true,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_006",
+   "name": "Kerem Şahin",
+   "location": {
+    "city": "Paris",
+    "state": "IDF",
+    "country": "FR",
+    "time_zone": "Europe/Paris"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 280,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest006@example.test",
+    "phone_display": "+33 (***) ***-1006",
+    "virtual_whatsapp_id": "wa_guest_006"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 52,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_007",
+   "name": "Derya Ergin",
+   "location": {
+    "city": "Toronto",
+    "state": "ON",
+    "country": "CA",
+    "time_zone": "America/Toronto"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "investor",
+   "interested_tier": "pass_investor",
+   "budget_usd": 700,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest007@example.test",
+    "phone_display": "+1 (***) ***-1007",
+    "virtual_whatsapp_id": "wa_guest_007"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 54,
+   "lead_market": "OTHER",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_008",
+   "name": "Barış Özkan",
+   "location": {
+    "city": "Zurich",
+    "state": "ZH",
+    "country": "CH",
+    "time_zone": "Europe/Zurich"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "operator",
+   "interested_tier": "pass_community",
+   "budget_usd": 210,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest008@example.test",
+    "phone_display": "+41 (***) ***-1008",
+    "virtual_whatsapp_id": "wa_guest_008"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "proposal_sent",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 56,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_009",
+   "name": "Gizem Uçar",
+   "location": {
+    "city": "Munich",
+    "state": "BY",
+    "country": "DE",
+    "time_zone": "Europe/Berlin"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "student",
+   "interested_tier": "pass_student",
+   "budget_usd": 100,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest009@example.test",
+    "phone_display": "+49 (***) ***-1009",
+    "virtual_whatsapp_id": "wa_guest_009"
+   },
+   "permissions": {
+    "voice": false,
+    "whatsapp": false,
+    "email": false,
+    "opted_out_all": true,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "not_interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "No outreach — opted out",
+   "key_objection": "Value versus online networking",
+   "intent_score": 0,
+   "lead_market": "EU_AND_UK",
+   "student_verified": true,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_010",
+   "name": "Onur Ateş",
+   "location": {
+    "city": "Washington",
+    "state": "DC",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 400,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest010@example.test",
+    "phone_display": "+1 (***) ***-1010",
+    "virtual_whatsapp_id": "wa_guest_010"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "booked",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 60,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_011",
+   "name": "Burcu Doğan",
+   "location": {
+    "city": "Atlanta",
+    "state": "GA",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "operator",
+   "interested_tier": "pass_community",
+   "budget_usd": 190,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest011@example.test",
+    "phone_display": "+1 (***) ***-1011",
+    "virtual_whatsapp_id": "wa_guest_011"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 62,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_012",
+   "name": "Tolga Güler",
+   "location": {
+    "city": "Stockholm",
+    "state": "AB",
+    "country": "SE",
+    "time_zone": "Europe/Stockholm"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 320,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest012@example.test",
+    "phone_display": "+46 (***) ***-1012",
+    "virtual_whatsapp_id": "wa_guest_012"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 64,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_013",
+   "name": "Aslı Arslan",
+   "location": {
+    "city": "Houston",
+    "state": "TX",
+    "country": "US",
+    "time_zone": "America/Chicago"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "investor",
+   "interested_tier": "pass_investor",
+   "budget_usd": 550,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest013@example.test",
+    "phone_display": "+1 (***) ***-1013",
+    "virtual_whatsapp_id": "wa_guest_013"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Value versus online networking",
+   "intent_score": 66,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_014",
+   "name": "Elif Yılmaz",
+   "location": {
+    "city": "New York",
+    "state": "NY",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 300,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest014@example.test",
+    "phone_display": "+1 (***) ***-1014",
+    "virtual_whatsapp_id": "wa_guest_014"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "proposal_sent",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 68,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {
+    "role": "Co-founder",
+    "startup": "BridgeAI (fictional)",
+    "objections": [
+     "ABD’den uçuş masrafı",
+     "Somut yatırımcı görüşmesi garantisi var mı?"
+    ],
+    "primary_goal": "İstanbul’daki AI founder’larla ve yatırımcılarla tanışmak"
+   },
+   "version": 1
+  },
+  {
+   "id": "lead_015",
+   "name": "Kaan Koç",
+   "location": {
+    "city": "Rotterdam",
+    "state": "ZH",
+    "country": "NL",
+    "time_zone": "Europe/Amsterdam"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 360,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest015@example.test",
+    "phone_display": "+31 (***) ***-1015",
+    "virtual_whatsapp_id": "wa_guest_015"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 70,
+   "lead_market": "EU_AND_UK",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_016",
+   "name": "Deniz Tekin",
+   "location": {
+    "city": "Dubai",
+    "state": "DU",
+    "country": "AE",
+    "time_zone": "Asia/Dubai"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "operator",
+   "interested_tier": "pass_community",
+   "budget_usd": 220,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest016@example.test",
+    "phone_display": "+971 (***) ***-1016",
+    "virtual_whatsapp_id": "wa_guest_016"
+   },
+   "permissions": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 72,
+   "lead_market": "OTHER",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_017",
+   "name": "Ece Aydın",
+   "location": {
+    "city": "New York",
+    "state": "NY",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "investor",
+   "interested_tier": "pass_investor",
+   "budget_usd": 650,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest017@example.test",
+    "phone_display": "+1 (***) ***-1017",
+    "virtual_whatsapp_id": "wa_guest_017"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Value versus online networking",
+   "intent_score": 74,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_018",
+   "name": "Ozan Yılmaz",
+   "location": {
+    "city": "Sydney",
+    "state": "NSW",
+    "country": "AU",
+    "time_zone": "Australia/Sydney"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "student",
+   "interested_tier": "pass_student",
+   "budget_usd": 100,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest018@example.test",
+    "phone_display": "+61 (***) ***-1018",
+    "virtual_whatsapp_id": "wa_guest_018"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 76,
+   "lead_market": "OTHER",
+   "student_verified": true,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_019",
+   "name": "Melis Polat",
+   "location": {
+    "city": "Dallas",
+    "state": "TX",
+    "country": "US",
+    "time_zone": "America/Chicago"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 300,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest019@example.test",
+    "phone_display": "+1 (***) ***-1019",
+    "virtual_whatsapp_id": "wa_guest_019"
+   },
+   "permissions": {
+    "voice": false,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 78,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_020",
+   "name": "Alp Kılıç",
+   "location": {
+    "city": "San Jose",
+    "state": "CA",
+    "country": "US",
+    "time_zone": "America/Los_Angeles"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "operator",
+   "interested_tier": "pass_community",
+   "budget_usd": 180,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest020@example.test",
+    "phone_display": "+1 (***) ***-1020",
+    "virtual_whatsapp_id": "wa_guest_020"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 80,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_021",
+   "name": "İdil Kara",
+   "location": {
+    "city": "New Jersey",
+    "state": "NJ",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 320,
+   "source": "Founder community newsletter",
+   "contact": {
+    "email": "guest021@example.test",
+    "phone_display": "+1 (***) ***-1021",
+    "virtual_whatsapp_id": "wa_guest_021"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "booked",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Value versus online networking",
+   "intent_score": 82,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_022",
+   "name": "Sarp Bilgin",
+   "location": {
+    "city": "Phoenix",
+    "state": "AZ",
+    "country": "US",
+    "time_zone": "America/Phoenix"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "founder",
+   "interested_tier": "pass_founder",
+   "budget_usd": 295,
+   "source": "Event interest form",
+   "contact": {
+    "email": "guest022@example.test",
+    "phone_display": "+1 (***) ***-1022",
+    "virtual_whatsapp_id": "wa_guest_022"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "interested",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Investor matching expectations",
+   "intent_score": 84,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_023",
+   "name": "Naz Ersoy",
+   "location": {
+    "city": "Philadelphia",
+    "state": "PA",
+    "country": "US",
+    "time_zone": "America/New_York"
+   },
+   "preferred_language": "tr-TR",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "student",
+   "interested_tier": "pass_student",
+   "budget_usd": 110,
+   "source": "Partner referral",
+   "contact": {
+    "email": "guest023@example.test",
+    "phone_display": "+1 (***) ***-1023",
+    "virtual_whatsapp_id": "wa_guest_023"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "contacted",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Ticket eligibility",
+   "intent_score": 86,
+   "lead_market": "US",
+   "student_verified": true,
+   "notes": null,
+   "details": {},
+   "version": 1
+  },
+  {
+   "id": "lead_024",
+   "name": "Bora Tuncer",
+   "location": {
+    "city": "San Francisco",
+    "state": "CA",
+    "country": "US",
+    "time_zone": "America/Los_Angeles"
+   },
+   "preferred_language": "en-US",
+   "also_speaks": [
+    "tr-TR",
+    "en-US"
+   ],
+   "segment": "investor",
+   "interested_tier": "pass_investor",
+   "budget_usd": 700,
+   "source": "Waitlist form",
+   "contact": {
+    "email": "guest024@example.test",
+    "phone_display": "+1 (***) ***-1024",
+    "virtual_whatsapp_id": "wa_guest_024"
+   },
+   "permissions": {
+    "voice": true,
+    "whatsapp": true,
+    "email": true,
+    "opted_out_all": false,
+    "consent_source": "Fictional event interest form"
+   },
+   "deal_stage": "qualified",
+   "last_touch_at": "2026-11-20T15:00:00.000Z",
+   "next_action": "Personalized follow-up",
+   "key_objection": "Travel justification",
+   "intent_score": 88,
+   "lead_market": "US",
+   "student_verified": false,
+   "notes": null,
+   "details": {},
+   "version": 1
+  }
+ ],
+ "next_cursor": null,
+ "has_more": false
+}

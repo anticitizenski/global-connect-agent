@@ -730,11 +730,18 @@ test('an opt-out inside a "you missed my question" line stops the call instead o
   assert.equal(hardStop('Beni yarın arayın lütfen.'), null);
 });
 
-test('voice needs persona_id: without one the lead stops clearly before any call', async () => {
+test('persona_id: without one the call starts bare (the server assigns a persona); a server that demands one stops the lead clearly', async () => {
+  // Live 28.11 22:07: POST /simulations/start without persona_id answers 202; GET /personas is 403 for team keys.
+  const w0 = fakeWorld({ voice: ['Hello?'] });
+  await makeAgent(w0, scriptLLM([D({ customer_intent: 'no', next_move: 'end' })]), { personaId: null }).workLead('lead_014');
+  assert.equal(w0.count('startSimulation'), 1, 'one bare start');
+  assert.ok(!('persona_id' in w0.of('startSimulation')[0].args.body), 'no persona_id sent');
   const w = fakeWorld({ voice: ['Hello?'] });
+  w.faults.startSimulation = [gcErr(404, 'PERSONA_NOT_FOUND')];
   const out = await makeAgent(w, scriptLLM([]), { personaId: null }).workLead('lead_014');
   assert.equal(out.stopped_reason, 'persona_required');
-  for (const name of CONTACT) assert.equal(w.count(name), 0, name);
+  assert.equal(w.count('startSimulation'), 1, 'the refused bare start only');
+  for (const name of ['simulationTurn', 'sendMessage']) assert.equal(w.count(name), 0, name);
   const w2 = fakeWorld({ voice: ['Hello?'] });
   await makeAgent(w2, scriptLLM([D({ customer_intent: 'no', next_move: 'end' })]), { personaId: null }).workLead('lead_014', { personaId: 'persona_0042' });
   assert.equal(w2.of('startSimulation')[0].args.body.persona_id, 'persona_0042');
@@ -933,10 +940,13 @@ test('fuzz I12: rate limits and other errors never escape workLead or handleEven
   w.client.lead = async () => { throw gcErr(429, 'RATE_LIMITED', 'GET'); };
   const agent = makeAgent(w, scriptLLM([]));
   const out = await agent.workLead('lead_014');
-  assert.equal(out.stopped_reason, 'error');
+  // An unreadable lead is an unreadable consent: a structured stop, nobody contacted (fail closed).
+  assert.equal(out.stopped_reason, 'consent_unreadable');
   assert.equal(out.error.code, 'RATE_LIMITED');
+  assert.ok(out.steps.some(s => s.step === 'consent_unreadable'), 'the reason is logged');
   const r = await agent.handleEvent(ev(1, 'Fiyat ne kadar?'));
   assert.equal(r.action, 'error');
+  for (const name of CONTACT) assert.equal(w.count(name), 0, name);
 });
 
 test('fuzz I5: two concurrent workLead calls for the same lead open one conversation', async () => {

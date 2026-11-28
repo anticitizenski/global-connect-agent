@@ -24,7 +24,7 @@ function world() {
   if (WORLD) return WORLD;
   const panel = readJson('docs/api/seed-from-panel.json');
   let live = [];
-  try { live = readJson('docs/api/live/leads.json').data || []; } catch { live = []; }
+  try { live = readJson('docs/api/live/leads-v1.json').data || []; } catch { live = []; }
   const byId = new Map(live.map(l => [l.id, l]));
   // Panel shape is what the twin accepts; real values (language, budget, objection text, permissions) come from the live read.
   panel.leads = panel.leads.map(l => {

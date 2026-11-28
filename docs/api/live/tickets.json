@@ -40,9 +40,9 @@
    "requires_approval": false,
    "availability": {
     "capacity": 440,
-    "confirmed": 281,
+    "confirmed": 283,
     "held": 31,
-    "available": 128,
+    "available": 126,
     "state": "open"
    }
   },
@@ -63,9 +63,9 @@
    "requires_approval": true,
    "availability": {
     "capacity": 180,
-    "confirmed": 103,
+    "confirmed": 104,
     "held": 12,
-    "available": 65,
+    "available": 64,
     "state": "open"
    }
   },
@@ -86,12 +86,12 @@
    "requires_approval": false,
    "availability": {
     "capacity": 260,
-    "confirmed": 151,
+    "confirmed": 152,
     "held": 18,
-    "available": 91,
+    "available": 90,
     "state": "open"
    }
   }
  ],
- "as_of": "2026-11-28T15:09:56.348Z"
+ "as_of": "2026-11-28T19:06:55.772Z"
 }

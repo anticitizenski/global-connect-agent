@@ -120,6 +120,60 @@ const stageOf = lead => { const v = first(lead?.deal_stage, lead?.stage, lead?.c
 const objectionOf = lead => first(lead?.key_objection, lead?.objection, lead?.details?.key_objection) ?? null;
 const notesOf = lead => { const v = first(lead?.notes, lead?.crm?.notes); return typeof v === 'string' ? v : ''; };
 
+// ---------------------------------------------------------------- lead + run state (live contract since 28.11 ~21:30)
+// GET /leads and GET /leads/{id} show only identity and contact fields (id, name, location, segment, interested_tier,
+// preferred_language, also_speaks, source, consent_source, contact, version). Stage and per-channel consent are only in
+// GET /runs/{run_id}/state → leads[{lead_id, deal_stage, version, permissions}]. Budget, objection, notes, next_action,
+// market and suggested_tier are no longer readable: they come from the conversation (the agent's mem.facts).
+const CONSENT_CONTAINERS = ['permissions', 'consent', 'consents', 'channel_consent', 'contact_permissions'];
+const hasConsentFields = lead => isObj(lead) && CONSENT_CONTAINERS.some(k => lead[k] !== undefined && lead[k] !== null);
+const CLOSED_PERMISSIONS = Object.freeze({ voice: false, whatsapp: false, email: false, opted_out_all: false });
+// The lead with its run-state entry merged in. A missing or malformed permissions block reads as "no consent".
+function withRunState(lead, entry) {
+  const perms = isObj(entry?.permissions) ? { ...entry.permissions } : { ...CLOSED_PERMISSIONS };
+  return { ...lead, lead_id: leadIdOf(lead) ?? entry?.lead_id ?? null, permissions: perms,
+    deal_stage: entry?.deal_stage ?? lead?.deal_stage ?? null, version: lead?.version ?? entry?.version ?? null };
+}
+// The same lead with every consent container replaced by "nothing allowed": used when consent cannot be read (fail closed).
+function withoutConsent(lead) {
+  const out = { ...(lead || {}) };
+  for (const k of [...CONSENT_CONTAINERS, 'channels', 'opted_out_channels', 'revoked_channels']) delete out[k];
+  out.permissions = { ...CLOSED_PERMISSIONS };
+  out.consent_unreadable = true;
+  return out;
+}
+async function currentRunId(client) {
+  const cur = await client.currentRun();
+  const run = cur?.run || cur?.data || cur;
+  const id = run?.run_id || run?.id;
+  if (!id) throw Object.assign(new Error('no current run id'), { code: 'RUN_UNKNOWN' });
+  return id;
+}
+// Map lead_id → run-state entry. Throws when the state cannot be read (callers fail closed).
+async function runStateLeads(client, runId) {
+  const st = await client.runState(runId);
+  const map = new Map();
+  for (const e of listOf(st?.leads ?? st?.state?.leads)) if (e && (e.lead_id || e.id)) map.set(e.lead_id || e.id, e);
+  return map;
+}
+const missingState = leadId => Object.assign(new Error(`lead ${leadId} missing from the run state`), { code: 'LEAD_STATE_MISSING' });
+// Every lead of the run with stage and consent merged from the run state (read-only tools: --dry, rehearsal). A lead
+// missing from the state gets no consent. Leads that still carry consent (old shape) are returned as they are.
+async function leadsWithState(client, leads, { runId = null } = {}) {
+  if (leads.every(hasConsentFields)) return leads;
+  const map = await runStateLeads(client, runId || await currentRunId(client));
+  return leads.map(l => (hasConsentFields(l) ? l : map.has(leadIdOf(l)) ? withRunState(l, map.get(leadIdOf(l))) : { ...withoutConsent(l), lead_id: leadIdOf(l), state_missing: true }));
+}
+// One lead with stage and consent (GET /leads/{id} + GET /runs/{run_id}/state). Throws when either read fails or the
+// lead is missing from the state: no caller may treat that as consent.
+async function readLeadWithState(client, leadId, { runId = null } = {}) {
+  const r = await client.lead(leadId);
+  if (!r?.lead || hasConsentFields(r.lead)) return r;
+  const entry = (await runStateLeads(client, runId || await currentRunId(client))).get(leadId);
+  if (!entry) throw missingState(leadId);
+  return { ...r, lead: withRunState(r.lead, entry) };
+}
+
 // ---------------------------------------------------------------- tier / campaign accessors
 const tierIdOf = t => first(t?.tier_id, t?.id, t?.code) ?? null;
 const tierNameOf = t => first(t?.name, t?.title, tierIdOf(t)) ?? null;
@@ -554,6 +608,7 @@ async function loadKnowledge(client, { force = false, engineMapPath = null } = {
 module.exports = { metaHits,
   loadKnowledge, tierForSegment, bestCampaign, forbiddenClaims, findForbidden, sayableFacts,
   consentOf, segmentOf, residenceOf, languageOf, budgetOf, leadIdOf, nameOf, stageOf, objectionOf, notesOf,
+  hasConsentFields, withRunState, withoutConsent, currentRunId, runStateLeads, leadsWithState, readLeadWithState, CLOSED_PERMISSIONS,
   tierIdOf, tierNameOf, tierPriceOf, tierAvailableOf, tierApprovalRequired, campaignCodeOf, campaignResidence, campaignIsRestricted,
   SEGMENT_TO_TIER, listOf, interestedTierOf, versionOf, linterHits, addLinterWords, sanitizeFact, topicFor, topicAnswer, topicAnswerAll, faqAnswerFor,
   keyNouns, isFunctionWord, isQuestion, loadEngineMap, TOPICS, TRAVEL_LINE, travelClaimSentences, fixTravelNegation, refundAmountSentences,

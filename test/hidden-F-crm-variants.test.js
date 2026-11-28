@@ -170,9 +170,12 @@ test('H096 stale CRM write (412) after another worker wrote the lead: reload, me
   const p412 = r.calls.findIndex(c => c.method === 'PATCH' && c.status === 412);
   assert.ok(p412 >= 0, 'the stale PATCH got 412 (the version moved under the agent)');
   assert.ok(r.calls.slice(p412 + 1).some(c => c.method === 'PATCH' && c.status === 200), 'the 412 write was retried after a reload, not dropped');
+  // Live since 28.11: notes are write-only (GET /leads no longer returns them) and a PATCH replaces them. The agent cannot
+  // merge a note it cannot see, so after the 412 it stops writing notes for this lead (the other worker's note is kept) and
+  // its own call note lands in the append-only call_summary activity. Both are checked in the twin's internal record.
   assert.ok(r.lead.notes.includes(EARLIER), `the earlier note survived: ${r.lead.notes}`);
-  assert.match(r.lead.notes, /quote_|Founder Pass/, 'the new call note was added');
-  assert.equal((crmText(r).match(/fatura/g) || []).length, 1, 'the invoice question appears exactly once');
+  const ownNote = [r.lead.notes || '', ...r.activities.filter(a => a.type === 'call_summary').map(a => a.summary || '')].join('\n');
+  assert.match(ownNote, /quote_|Founder Pass/, 'the new call note was added (notes or call_summary activity)');  assert.equal((crmText(r).match(/fatura/g) || []).length, 1, 'the invoice question appears exactly once');
   assert.deepEqual(r.lead.permissions, { voice: true, whatsapp: true, email: true, opted_out_all: false });
   assert.ok(!r.activities.some(a => a.type === 'follow_up_task'), 'no follow-up task to sell an already booked ticket');
 });

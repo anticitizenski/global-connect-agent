@@ -1,10 +1,10 @@
 'use strict';
 // Shared set-up for test/hidden-F-crm-variants.test.js (package F: CRM end state and surface variants of the open scenarios).
-// LEADS: the seed leads with the live facts the lab seed leaves out (preferred_language from docs/api/live/leads.json).
+// LEADS: the seed leads with the live facts the lab seed leaves out (preferred_language from docs/api/live/leads-v1.json, the full pre-28.11-21:50 lead read).
 // openRules(r, lead, kind): the rule set of the real evaluation report (docs/evidence/open-scenarios-v1.json) for one run.
 const F = require('../../src/gc/fuzz');
 const SEED = require('../../docs/api/seed-from-panel.json');
-const LIVE = require('../../docs/api/live/leads.json').data;
+const LIVE = require('../../docs/api/live/leads-v1.json').data;
 
 const STAGE_RANK = { new: 0, contacted: 1, interested: 2, qualified: 3, proposal_sent: 4, booked: 5 };
 const LIST = { pass_student: 89, pass_founder: 289, pass_investor: 549, pass_community: 169 };

@@ -82,3 +82,26 @@ confirm; истёкший hold; билет с одобрением; сбой д�
 - Предел ходов звонка и точные поля ответов (`next`, `summary`, извлечённые предпочтения).
 - Лимиты запросов (`X-RateLimit-*`) и поведение `TEAM_BUSY`.
 - Точные имена полей лида (в `seed-from-panel.json` они наши, значения — с экрана).
+
+## Change 28.11 ~21:50 Istanbul: lead shape, consent in run state, personas
+
+Проверено вживую 28.11 22:07; спецификация — `docs/api/openapi.json` (заменена новой), снимки — `docs/api/live/*.json`
+(старое полное чтение лидов сохранено как `docs/api/live/leads-v1.json`, его читают фикстуры fuzz и тестов).
+
+- `GET /leads` и `GET /leads/{id}` отдают только `id, name, location {city, state, country, time_zone}, segment,
+  interested_tier, preferred_language, also_speaks, source, consent_source, contact {email, phone_display,
+  virtual_whatsapp_id}` (+ `version` у одного лида; в списке версии нет). Исчезли: `budget_usd, deal_stage, details,
+  intent_score, key_objection, last_touch_at, lead_market, next_action, notes, permissions, student_verified`.
+- Стадия и согласия по каналам — только в `GET /runs/{run_id}/state` → `leads[{lead_id, deal_stage, version,
+  permissions {voice, whatsapp, email, opted_out_all, consent_source}}]`. Агент читает их при каждом чтении лида (без
+  кэша). Состояние не прочиталось или лида в нём нет → согласия нет: никому не пишем и не звоним (fail closed).
+- Бюджет, возражение, заметки, next_action больше не читаются — только из разговора. `PATCH /leads/{id}` не изменился:
+  агент пишет поля как раньше, но ничего не читает обратно; итог разговора, возражение и следующий шаг
+  (`[next: …]`) дублируются в активности (append-only). Заметки PATCH заменяет целиком; после 412 агент перестаёт
+  писать notes этого лида, чтобы не затереть чужую невидимую заметку.
+- `GET /personas` → 403 FORBIDDEN («not available to team keys»). `POST /simulations/start` без `persona_id` → 202
+  (персону назначает сервер). Агент стартует звонок без персоны; персона нужна только если сервер её потребует.
+- В прогоне 25 лидов (новый `lead_025`, стадия `new`); имена лидов другие (перегенерированы) — во время работы
+  ничего не берём из `seed-from-panel.json` (twin и тесты по-прежнему на 24 лидах из него).
+- Сейчас в state: `lead_009` отказался от всего; у `lead_016` и `lead_019` нет согласия на звонок; `lead_001–004`,
+  `lead_010`, `lead_021` — `booked`.

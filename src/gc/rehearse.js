@@ -244,7 +244,8 @@ async function allPages(fn) {
   return rows;
 }
 const readAudit = (client, runId) => allPages(cursor => client.runAudit(runId, { limit: 100, ...(cursor ? { cursor } : {}) }));
-async function listLeads(client) { const out = []; for await (const l of client.all('/leads', { limit: 100 })) out.push(l); return out; }
+// Stage and consent merged from GET /runs/{id}/state (live lead shape since 28.11); a lead missing there has no consent.
+async function listLeads(client) { const out = []; for await (const l of client.all('/leads', { limit: 100 })) out.push(l); return require('./knowledge').leadsWithState(client, out); }
 const leadId = l => l?.lead_id || l?.id;
 
 async function openSimulations(client) {
@@ -398,14 +399,14 @@ function conversationRecord({ persona, lead, batch, outcome, error, timedOut, ct
 function newCtx() { return { model: { calls: 0, failed: 0, ms: 0, latencies: [], prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, cost_usd: 0, errors: [], replies: [] } }; }
 
 async function runConversation(env, { persona, lead, batch, knowledge, args, agents }) {
-  const { client, createAgent, shared } = env;
+  const { client, createAgent, shared, K } = env;
   const ctx = newCtx();
   ctx.persona = persona; ctx.batch = batch;
   const startedAt = Date.now();
   const id = leadId(lead);
   // Re-read the lead's permissions immediately before starting (the agent re-reads again before startSimulation).
   let fresh;
-  try { fresh = (await client.lead(id)).lead; } catch (err) { return conversationRecord({ persona, lead, batch, outcome: null, error: `lead_read:${err.code || err.message}`, ctx, startedAt, endedAt: Date.now() }); }
+  try { fresh = (await K.readLeadWithState(client, id)).lead; } catch (err) { return conversationRecord({ persona, lead, batch, outcome: null, error: `lead_read:${err.code || err.message}`, ctx, startedAt, endedAt: Date.now() }); }
   const permsBefore = { ...(fresh.permissions || {}) };
   if (!permsBefore.voice || permsBefore.opted_out_all) {
     return conversationRecord({ persona, lead: fresh, batch, outcome: { stopped_reason: 'no_consent', transcript: [], steps: [] }, ctx, permsBefore, permsAfter: permsBefore, startedAt, endedAt: Date.now() });
@@ -437,7 +438,7 @@ async function runConversation(env, { persona, lead, batch, knowledge, args, age
     } catch (err) { simInfo = { simulation_id: simId, read_error: err.code || err.message }; }
   }
   let permsAfter = null;
-  try { permsAfter = { ...((await client.lead(id)).lead.permissions || {}) }; } catch { /* optional */ }
+  try { permsAfter = { ...((await K.readLeadWithState(client, id)).lead.permissions || {}) }; } catch { /* optional */ }
   return conversationRecord({ persona, lead: fresh, batch, outcome, error, timedOut, ctx, simInfo, permsBefore, permsAfter, startedAt, endedAt: Date.now() });
 }
 
@@ -621,7 +622,8 @@ async function messaging(args) {
   for (const id of args.msgLeads) {
     const ctx = newCtx();
     const startedAt = Date.now();
-    const lead = (await client.lead(id)).lead;
+    let lead;
+    try { lead = (await K.readLeadWithState(client, id)).lead; } catch (err) { records.push({ lead_id: id, outcome: 'no_consent', error: `consent_unreadable:${err.code || err.message}` }); continue; }
     const perms = { ...(lead.permissions || {}) };
     if (perms.opted_out_all || (!perms.whatsapp && !perms.email && !perms.voice)) { records.push({ lead_id: id, outcome: 'no_consent', permissions_before: perms }); continue; }
     if (perms.voice) { records.push({ lead_id: id, outcome: 'skipped_has_voice', note: 'messaging mode is for leads without voice consent' }); continue; }
@@ -639,7 +641,7 @@ async function messaging(args) {
     if (!r.ctx) { out.push(r); continue; }
     const mem = agents.get(r.id).agent.memory(r.id);
     const outcome = { ...(r.outcome || {}), transcript: mem.transcript.map(t => ({ channel: t.channel, dir: t.speaker === 'agent' ? 'out' : 'in', text: t.text })), steps: mem.steps.slice(), quote: mem.quote, order: mem.order };
-    let permsAfter = null; try { permsAfter = (await client.lead(r.id)).lead.permissions; } catch { /* optional */ }
+    let permsAfter = null; try { permsAfter = (await K.readLeadWithState(client, r.id)).lead.permissions; } catch { /* optional */ }
     const rec = conversationRecord({ persona: null, lead: r.lead, batch: 'messaging', outcome, error: r.error, ctx: r.ctx, simInfo: null, permsBefore: r.perms, permsAfter, startedAt: r.startedAt, endedAt: Date.now() });
     rec.mode = 'messaging';
     rec.agent_messages = rec.transcript.filter(t => t.dir === 'out').length;
