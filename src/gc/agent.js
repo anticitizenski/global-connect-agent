@@ -240,7 +240,7 @@ const T = {
     recap: (name, m) => [
       `Hello${name ? ` ${name}` : ''}, a short summary of our call about Girişimciler Global Connect 2027 in Istanbul.`,
       m.goal ? `You mentioned your goal: ${m.goal}.` : null,
-      m.terms ? `Your quote: ${m.terms}.` : (m.tierName ? `The ticket that fits your profile is the ${m.tierName}.` : null),
+      m.terms ? `${m.order ? 'Your order' : 'Your quote'}: ${m.terms}.` : (m.tierName ? `The ticket that fits your profile is the ${m.tierName}.` : null),
       m.order ? `Order status: ${m.order}.` : null,
       'Flights, accommodation and visa are not included. Matchmaking is by application only.',
     ].filter(Boolean).join(' '),
@@ -280,7 +280,7 @@ const T = {
     recap: (name, m) => [
       `Merhaba${name ? ` ${name}` : ''}, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti.`,
       m.goal ? `Hedefinizden söz etmiştiniz: ${m.goal}.` : null,
-      m.terms ? `Teklifiniz: ${m.terms}.` : (m.tierName ? `Profilinize uyan bilet ${m.tierName}.` : null),
+      m.terms ? `${m.order ? 'Siparişiniz' : 'Teklifiniz'}: ${m.terms}.` : (m.tierName ? `Profilinize uyan bilet ${m.tierName}.` : null),
       m.order ? `Sipariş durumu: ${m.order}.` : null,
       'Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor.',
     ].filter(Boolean).join(' '),
@@ -288,6 +288,14 @@ const T = {
   },
 };
 const tx = lang => T[lang === 'tr' ? 'tr' : 'en'];
+// What a customer asked about, named in the recap of that conversation ([en, tr]; K.TOPICS ids).
+const RECAP_TOPICS = Object.freeze({
+  where_when: ['the event dates', 'etkinlik tarihleri'], venue: ['the venue', 'etkinlik mekânı'], price: ['the price', 'fiyat'],
+  promise: ['investor meetings', 'yatırımcı görüşmeleri'], matchmaking: ['investor meetings', 'yatırımcı görüşmeleri'],
+  travel: ['travel costs', 'seyahat masrafları'], refund: ['the refund policy', 'iade koşulları'], speaker: ['the speakers', 'konuşmacılar'],
+  invoice: ['the invoice', 'fatura'], includes: ['what the pass includes', 'biletin kapsamı'], eligibility: ['which ticket fits you', 'size uygun bilet'],
+  language: ['the language', 'dil'], online: ['attending in person', 'yüz yüze katılım'],
+});
 
 function fmtMoney(v) { return typeof v !== 'number' || !Number.isFinite(v) ? null : Number.isInteger(v) ? String(v) : v.toFixed(2); }
 function quoteView(quote, knowledge) {
@@ -437,6 +445,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
       threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
       followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
+      // The recap each call is owed: calls already given theirs (simulation ids), the channel asked for in the current call.
+      recapSims: new Set(), callRequested: null, inCall: false, callStart: 0, callbackBefore: null,
       steps: [],
     };
   }
@@ -674,13 +684,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function promiseOk(mem, channel) {
     if (mem.allClosed || mem.saidNo || mem.customerStopped) return false;
     if (!channelAllowed(mem, 'whatsapp') && !channelAllowed(mem, 'email')) return false;
-    const recapFresh = () => ['whatsapp', 'email'].some(ch => channelAllowed(mem, ch) && !mem.sentTexts.has(`${ch === 'email' ? `${tx(mem.language).emailSubject}\n` : ''}${recapText(mem).trim()}`));
     if (!mem.order) return true;
-    if (channel === 'voice') return opt.sendRecap && !mem.callback && recapFresh();
-    // Asked this turn for the details in writing: they go in this reply, or the recap goes to the other written channel.
+    // Every call is owed its own recap after it ends (followUps), unless a call back was agreed in it instead.
+    if (channel === 'voice') return !!opt.sendRecap && !callbackThisCall(mem);
+    // Asked this turn for the details in writing: they go in this reply, or to the other written channel (handleEvent).
     const req = mem.turnRequested;
-    return !!req && channelAllowed(mem, req) && (req === channel || recapFresh());
+    return !!req && channelAllowed(mem, req);
   }
+  // A call back agreed in the current / last call (one agreed in an earlier call does not replace this call's recap).
+  function callbackThisCall(mem) { return !!mem.callback && mem.callback !== mem.callbackBefore; }
   function knownFacts(mem) {
     const known = new Set();
     if (K.segmentOf(mem.lead)) known.add('segment');
@@ -1253,6 +1265,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function mentionsChannel(text, ch) { return ch === 'email' ? /e-?posta|e-?mail/i.test(text) : /whatsapp/i.test(text); }
   function noteChannelRequest(mem, ch) {
     mem.requestedChannel = ch; mem.followUpAgreed = true;
+    if (mem.inCall) mem.callRequested = ch;
     if (ch === 'email') mem.wantsEmail = true;
     // Re-engaged with an explicit request: an earlier "no" or a stop that only the model heard (no stop words) no longer holds.
     // The customer's latest word wins over an earlier "not interested" (a stop stays sticky).
@@ -1957,7 +1970,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (mem.quote) termsChanged(mem, 'tier', { from: mem.quote.tier_id, to: tierWish });
       mem.facts.wants_tier = tierWish;
     }
-    if (f.wants_email === true) mem.wantsEmail = true;
+    if (f.wants_email === true) { mem.wantsEmail = true; if (mem.inCall && !mem.callRequested) mem.callRequested = 'email'; }
   }
 
   // ------------------------------------------------------------ channels
@@ -1968,6 +1981,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const personaId = mem.personaId || (typeof opt.personaFor === 'function' ? opt.personaFor(mem.lead) : null) || opt.personaId || null;
     if (!(await freshConsent(mem, 'voice'))) return { ok: false, reason: 'no_consent' };
     mem.sessions++;
+    mem.callStart = mem.transcript.length; // this call's lines (an adopted session's earlier turns included) start here
     let sim;
     try {
       const scenarioId = mem.scenarioId ?? opt.scenarioId ?? null;
@@ -1995,6 +2009,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.contacted = true;
     const simId = sim.simulation_id;
     step(mem, 'simulation_started', { simulation_id: simId });
+    // This call's own follow-up state: the channel asked for in it, a call-back agreed in it.
+    mem.callRequested = null; mem.inCall = true; mem.callbackBefore = mem.callback || null;
     let customer = nextCustomerText(sim);
     mem.lastInboundAt = opt.now();
     let active = !sessionOver(sim);
@@ -2069,6 +2085,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // The line the session ended on (the server closed it, or it answered our last turn) is still read:
     // a stop there suppresses every follow-up, a request there picks the follow-up channel.
     if (customer) await readFinalLine(mem, customer, 'voice');
+    mem.inCall = false;
     if (!disposition) disposition = mem.allClosed || mem.saidNo ? 'not_interested' : mem.order ? 'completed' : 'follow_up_requested';
     if (disposition === 'follow_up_requested' || disposition === 'callback_requested') mem.followUpAgreed = true;
     let summary = null;
@@ -2196,13 +2213,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     return null;
   }
+  // The recap's channel, in order: the one asked for in THIS call, the customer's last stated preference (an earlier
+  // request in her own words, then the session's extracted preference), then WhatsApp, then e-mail. The first one with
+  // consent gets the one follow-up (two channels at once is a double touch); the send re-reads consent.
   function followUpChannels(mem) {
-    const base = preferredChannels(mem);
-    const req = mem.requestedChannel;
-    // The channel the customer asked for in her own words wins over a stored preference: one follow-up, there (the other
-    // consented channel only when that one is closed). Two channels at once is a double touch.
-    if (req === 'email' || req === 'whatsapp') return [req];
-    return (req === 'email' || req === 'whatsapp') && !base.includes(req) ? [...base, req] : base;
+    const out = [];
+    for (const ch of [mem.callRequested, mem.requestedChannel, ...preferredChannels(mem), 'whatsapp', 'email']) {
+      if ((ch === 'whatsapp' || ch === 'email') && !out.includes(ch)) out.push(ch);
+    }
+    return out;
   }
   function preferredChannels(mem) {
     const pref = String(mem.prefs?.channel_preference || '').toLowerCase();
@@ -2305,6 +2324,50 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.undeliveredLine ? B.text(mem.language).cutOff(mem.undeliveredLine) : null].filter(Boolean);
     return extra.length ? `${text} ${extra.join(' ')}` : text;
   }
+  // The recap of ONE call / written request: the summary above plus what the customer asked about in it (from her own
+  // lines since `from`), the event dates when she asked about them, and the next step from the server's order / quote
+  // state. Never a verbatim copy of an earlier message to this customer: a closing variant makes a repeated summary new.
+  function callRecapText(mem, { from = 0, lines = null } = {}) {
+    const tr = mem.language === 'tr';
+    const asked = lines || mem.transcript.slice(from).filter(t => t.speaker === 'customer').map(t => t.text);
+    const topics = [];
+    for (const s of asked) for (const t of K.TOPICS) {
+      const label = RECAP_TOPICS[t.id];
+      if (!label) continue;
+      const name = label[tr ? 1 : 0];
+      if (t.re.test(String(s || '')) && !topics.includes(name)) topics.push(name);
+    }
+    const parts = [recapText(mem)];
+    if (topics.length) parts.push(tr ? `Bu görüşmede sorduklarınız: ${topics.join(', ')}.` : `In this conversation you asked about ${topics.join(', ')}.`);
+    if (asked.some(s => /tarih|ne zaman|date|when/i.test(String(s || '')))) {
+      const d = F.datesLine(mem.knowledge, tr ? 'tr' : 'en');
+      if (d) parts.push(tr ? `Etkinlik tarihleri kesin: ${d}, İstanbul.` : `The event dates are confirmed: ${d}, Istanbul.`);
+    }
+    const state = mem.order ? String(mem.order.state || mem.order.status || '') : null;
+    if (state === 'pending_approval') parts.push(tr ? 'Siparişiniz organizatör onayı bekliyor; henüz kesinleşmedi, şu an yapmanız gereken bir şey yok.' : 'Your order is pending the organizer’s approval and is not confirmed yet; there is nothing you need to do right now.');
+    else if (mem.order) parts.push(tr ? 'Şu an yapmanız gereken bir şey yok.' : 'There is nothing you need to do right now.');
+    else if (mem.quote) parts.push(tr ? 'Devam etmek isterseniz bu mesajı yanıtlamanız yeterli.' : 'If you would like to go ahead, simply reply to this message.');
+    const base = parts.join(' ');
+    const used = x => mem.sentBodies.has(x.trim()) || mem.sentTexts.has(x.trim());
+    const closings = tr ? ['', 'Görüşmemiz için teşekkürler.', 'Vakit ayırdığınız için teşekkür ederim.', 'Tekrar görüştüğümüz için teşekkürler.', 'Sorularınız için her zaman buradayım.']
+      : ['', 'Thank you for the conversation.', 'Thank you for your time.', 'Thank you for talking with us again.', 'I am here for any questions.'];
+    for (const c of closings) { const x = c ? `${base} ${c}` : base; if (!used(x)) return x; }
+    for (const a of closings.slice(1)) for (const b of closings.slice(1)) if (a !== b && !used(`${base} ${a} ${b}`)) return `${base} ${a} ${b}`;
+    return base;
+  }
+  // Sends one recap on the first consented channel of `channels` (fresh consent read per send). Returns { channel, message_id } or null.
+  async function sendRecap(mem, channels, textOpts) {
+    for (const ch of channels) {
+      if (!channelAllowed(mem, ch)) continue;
+      const text = callRecapText(mem, textOpts);
+      const r = await send(mem, ch, text, ch === 'email' ? { subject: tx(mem.language).emailSubject } : {});
+      if (!r) continue; // consent gone on the fresh read: the next allowed channel
+      if (ch === 'email') mem.emailSent = true;
+      notePresented(mem, text);
+      return { channel: ch, message_id: r.message_id };
+    }
+    return null;
+  }
   // A follow-up is a written offer: it carries the server quote for the fitting ticket, created now when the call never
   // reached the price. "Send me the details" answered without a price leaves the customer with nothing to decide on.
   async function ensureFollowUpQuote(mem) {
@@ -2336,28 +2399,65 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return !text || text.trim() === L.channelAck(channel) ? details : `${text} ${details}`;
   }
 
-  async function followUps(mem, { afterVoice }) {
+  // After a voice session: exactly one recap for that call (simId), about that call, on followUpChannels' first consented
+  // channel; none after a stop / no or a call back agreed in the call; no written channel → a CRM task says so. A call
+  // that already has its recap (this process: recapSims; after a restart: owedRecap reads the server) gets nothing more.
+  async function followUps(mem, { afterVoice, simId = null, lines = null }) {
     const sent = [];
     // A customer who said stop / not interested gets nothing more in this run, not even a requested summary.
     if (mem.allClosed || mem.saidNo || mem.customerStopped) return sent;
-    const fresh = (ch, text) => !mem.sentTexts.has(`${ch === 'email' ? `${tx(mem.language).emailSubject}\n` : ''}${text.trim()}`);
-    if (afterVoice && opt.sendRecap && !mem.callback) {
+    if (afterVoice) {
+      if (simId && mem.recapSims.has(simId)) { step(mem, 'recap_already_sent', { simulation_id: simId }); return sent; }
+      if (!opt.sendRecap || callbackThisCall(mem)) return sent;
       await ensureFollowUpQuote(mem);
-      const wanted = followUpChannels(mem);
-      // Preferred channel first; if it is not allowed, the other consented written channel.
-      const order = wanted.length > 1 ? wanted : [wanted[0], wanted[0] === 'email' ? 'whatsapp' : 'email'];
-      for (const ch of order) {
-        if (!channelAllowed(mem, ch) || !fresh(ch, recapText(mem))) continue;
-        const r = await send(mem, ch, recapText(mem), ch === 'email' ? { subject: tx(mem.language).emailSubject } : {});
-        if (r) { sent.push({ channel: ch, message_id: r.message_id }); if (ch === 'email') mem.emailSent = true; notePresented(mem, recapText(mem)); }
-        if (wanted.length === 1) break;
-      }
+      try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code, before: 'recap' }); return sent; }
+      const r = await sendRecap(mem, followUpChannels(mem), lines ? { lines } : { from: mem.callStart });
+      if (simId) mem.recapSims.add(simId);
+      if (r) { sent.push(r); step(mem, 'recap_sent', { simulation_id: simId, channel: r.channel }); return sent; }
+      step(mem, 'recap_impossible', { simulation_id: simId, reason: 'no written channel with consent' });
+      try {
+        const due = new Date(opt.now() + opt.followUpHours * 3600000).toISOString();
+        const task = await client.createActivity({ lead_id: mem.leadId, type: 'follow_up_task', summary: `Follow up: no written follow-up possible after call ${simId || ''}: no WhatsApp or e-mail consent`.slice(0, 500), due_at: due });
+        step(mem, 'activity', { type: 'follow_up_task', due_at: due, activity_id: activityIdOf(task) });
+      } catch (err) { step(mem, 'activity_error', { code: err.code }); }
+      return sent;
     }
-    if (mem.wantsEmail && !mem.emailSent && channelAllowed(mem, 'email') && fresh('email', recapText(mem))) {
-      const r = await send(mem, 'email', recapText(mem), { subject: tx(mem.language).emailSubject });
-      if (r) { mem.emailSent = true; sent.push({ channel: 'email', message_id: r.message_id }); notePresented(mem, recapText(mem)); }
+    // Written conversation: the details asked for by e-mail (wants_email) go there once.
+    if (mem.wantsEmail && !mem.emailSent && channelAllowed(mem, 'email')) {
+      const r = await sendRecap(mem, ['email'], { from: mem.transcript.length - 1 });
+      if (r) sent.push(r);
     }
     return sent;
+  }
+  // After a restart (fresh memory, no session in this process): the lead's newest call, read from the server timeline.
+  // Ended, the agent spoke in it, the customer did not refuse, and no written message of ours after it → its recap is
+  // still owed and goes out now (once: the next restart sees that message on the timeline).
+  async function owedRecap(mem) {
+    if (!opt.sendRecap || mem.sessions || typeof client.leadTimeline !== 'function') return null;
+    let items;
+    try { items = K.listOf(await client.leadTimeline(mem.leadId, { order: 'desc', limit: 100 })); } catch (err) { step(mem, 'history_unreadable', { code: err?.code ?? null, for: 'recap' }); return null; }
+    const idx = items.findIndex(it => it?.kind === 'call');
+    if (idx < 0) return null;
+    const call = items[idx].data || {};
+    const simId = call.simulation_id || items[idx].id || null;
+    if (!simId || mem.recapSims.has(simId)) return null;
+    const turns = Array.isArray(call.turns) ? call.turns : [];
+    if (call.state === 'in_progress' || !call.ended_at || !turns.some(t => t.speaker === 'agent')) return null;
+    if (/not_interested/.test(String(call.disposition || ''))) return null;
+    const later = items.slice(0, idx).some(it => it?.kind === 'message' && (it.data?.direction || 'outbound') === 'outbound');
+    if (later) { mem.recapSims.add(simId); return null; }
+    const lines = turns.filter(t => t.speaker === 'customer').map(t => String(t.text || ''));
+    // The customer's lines in that call: a stop or a no in them means no recap; a channel asked for picks it.
+    mem.callRequested = null;
+    for (const s of lines) {
+      const h = hardStop(s), rule = classifyIntent(s, 'call').intent;
+      if (h || ['stop_all', 'stop_channel', 'no'].includes(rule)) { mem.recapSims.add(simId); return null; }
+      const ch = requestedChannel(s);
+      if (ch) { mem.callRequested = ch; mem.requestedChannel = ch; }
+    }
+    if (!mem.order) { try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
+    step(mem, 'recap_owed', { simulation_id: simId });
+    return followUps(mem, { afterVoice: true, simId, lines });
   }
 
   // ------------------------------------------------------------ CRM
@@ -2578,6 +2678,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       step(mem, 'follow_up_not_due', { due_at: new Date(mem.followUpDue).toISOString() });
       return outcome(mem, { stopped_reason: 'follow_up_scheduled', steps: mem.steps.slice() });
     }
+    // Restarted after a call whose recap never went out: it goes out now, and that touch is this run's contact (a forced
+    // session for a new scenario still follows).
+    const owed = await owedRecap(mem);
+    if (owed?.length) {
+      await syncStage(mem);
+      if (!force) return outcome(mem, { channel_used: null, follow_ups: owed, stopped_reason: 'recap_sent', steps: mem.steps.slice() });
+    }
     const existing = await findActiveOrder(mem);
     if (existing) {
       mem.order = existing;
@@ -2608,7 +2715,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (voice?.ok) {
       used = 'voice';
       const crm = await updateCrm(mem, { conversation: 'voice' });
-      const follow = await followUps(mem, { afterVoice: true });
+      const follow = await followUps(mem, { afterVoice: true, simId: voice.simulationId });
       if (follow.length) await syncStage(mem);
       stopped = stoppedReason(mem, voice);
       return outcome(mem, { channel_used: used, crm, follow_ups: follow, extracted_prefs: mem.prefs, stopped_reason: stopped, steps: mem.steps.slice() });
@@ -2817,9 +2924,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // The order the customer just agreed to, on the channel she closed in the same message: confirm it where she still is.
     else if (r.text && r.booking && !mem.allClosed) { const other = ['email', 'whatsapp'].find(ch => ch !== channel && channelAllowed(mem, ch)); if (other) sent = await send(mem, other, r.text); }
     if (sent) notePresented(mem, r.text);
-    if (!r.booking && mem.wantsEmail && channel !== 'email') await followUps(mem, { afterVoice: false });
-    // Asked on one written channel to continue on the other: send the summary there.
-    if (!r.booking && r.requested === 'whatsapp' && channel !== 'whatsapp' && channelAllowed(mem, 'whatsapp') && !mem.customerStopped && !mem.saidNo && !mem.sentBodies.has(recapText(mem).trim())) await send(mem, 'whatsapp', recapText(mem));
+    // Asked on one written channel for the details on the other: they go there, once per request (a replayed message was
+    // already answered above and never gets here), as a summary of this request, never blocked as a repeat of an earlier one.
+    const other = r.requested && r.requested !== channel && (r.requested === 'email' || r.requested === 'whatsapp') ? r.requested : null;
+    if (!r.booking && other && channelAllowed(mem, other) && !mem.customerStopped && !mem.saidNo && !mem.allClosed) await sendRecap(mem, [other], { lines: [text] });
+    else if (!r.booking && mem.wantsEmail && channel !== 'email') await followUps(mem, { afterVoice: false });
     const crm = await updateCrm(mem, { conversation: channel });
     return { lead_id: leadId, action: sent ? 'replied' : 'no_reply', intent: r.intent, booking: r.booking?.status ?? null, crm };
   }
