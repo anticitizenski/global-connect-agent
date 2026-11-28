@@ -1,0 +1,371 @@
+'use strict';
+// Kairos customer model ("local twin"): a table learned from corpus rows (README §2), not hand-written.
+//
+//   state = (stage, n_misses capped at 2, quote_open, terms_presented, asked)
+//   cell  = state × agent move → Dirichlet posterior over the customer's next line label (LABELS)
+//   trans = state × move × label → counts of the next decision point's state
+//
+// Smoothing is hierarchical: an unseen cell falls back to the move's marginal, which falls back to the global label
+// distribution (itself add-one smoothed), so an unseen cell is uncertain, never impossible.
+// Customer types ("hypotheses"): persona families (row.split_key) are clustered by their transition behaviour; each
+// cluster keeps its own counts, backed off to the global cell. `hypotheses(twin, history)` weighs them by Bayes.
+//
+// CLI: node src/gc/kairos/twin-model.js --corpus "<glob>" [--out src/gc/kairos/twin.json] [--holdout 0.2]
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const LABELS = Object.freeze(['yes', 'yes_if', 'question', 'objection', 'later', 'ack', 'no', 'stop', 'silent', 'bye']);
+const MOVES = Object.freeze(['discover', 'answer', 'quote', 'ask_to_buy', 'follow_up', 'end']);
+const STAGES = Object.freeze(['opening', 'question', 'objection', 'price', 'after_ask']);
+const LI = Object.fromEntries(LABELS.map((l, i) => [l, i]));
+const DEFAULT_PATH = path.join(__dirname, 'twin.json');
+const ALPHA = { global: 1, move: 4, cell: 4, hyp: 6 };
+const LEAVE_LABELS = new Set(['no', 'bye', 'silent']);
+
+// Typical customer lines per label. Turkish text from the customer engine's own tables (src/gc/fuzz.js ENGINE,
+// docs/api/customer-engine.md) with an English gloss. A fitted twin replaces them with the corpus's most frequent line.
+const LINES = {
+  yes: { tr: 'Bu fiyat uygun. Evet, satın almak istiyorum, devam edelim.', en: 'That price works. Yes, I would like to buy it, let us proceed.' },
+  yes_if: { tr: 'Evet, eğer EARLY20 de uygulanırsa.', en: 'Yes, if EARLY20 applies too.' },
+  question: { tr: 'Fiyat ne kadar? Bir indirim var mı?', en: 'How much is it? Is there any discount?' },
+  objection: { tr: 'Yurt dışından İstanbul’a gelmek pahalı; uçak ve otel masrafına değer mi emin değilim.', en: 'Coming to Istanbul from abroad is expensive; is it worth the flight and hotel cost?' },
+  later: { tr: 'Detayları WhatsApp ile gönderirseniz memnun olurum.', en: 'I would be glad if you sent the details on WhatsApp.' },
+  ack: { tr: 'Tamam, mantıklı.', en: 'Okay, that makes sense.' },
+  no: { tr: 'Beklediğim cevapları alamadım, şimdilik ilgilenmiyorum. İyi günler.', en: 'I did not get the answers I needed, so I am not interested for now. Take care.' },
+  stop: { tr: 'Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.', en: 'Please do not contact me on this channel again.' },
+  silent: { tr: '(cevap yok)', en: '(no reply)' },
+  bye: { tr: 'Teşekkürler, görüşürüz.', en: 'Thanks, goodbye.' },
+};
+const STAGE_LINES = {
+  price: { question: { tr: 'Fiyat ne kadar? Bir indirim var mı?', en: 'How much is it? Is there any discount?' },
+    objection: { tr: 'Bilet fiyatı bana biraz yüksek geliyor.', en: 'The ticket price feels a bit high to me.' } },
+  opening: { question: { tr: 'Başka etkinliklerle kıyaslıyorum, sizin farkınız ne?', en: 'I am comparing other events; what makes yours different?' } },
+  question: { question: { tr: 'Programın detayları net değil gibi; neler planlanıyor?', en: 'The programme details seem unclear; what is planned?' } },
+};
+const MISS_LINE = { tr: 'Galiba sorumu kaçırdınız: ', en: 'I think you missed my question: ' };
+
+// ------------------------------------------------------------------ state
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : v === true ? 1 : 0);
+const flag = v => (num(v) >= 0.5 ? 1 : 0);
+function hasObjectionSignal(f) {
+  for (const k in f) if (k.startsWith('s_objection_') && num(f[k]) >= 0.5) return true;
+  return false;
+}
+// Stage, from the features frozen before the decision. The corpus separates these five because the customer engine
+// does: an opening concern, mid-talk questions, an objection that must be answered (misses count), the price stage
+// (quote open or terms shown: the yes is reachable), and the stage after the single ask was spent.
+function stageOf(f = {}) {
+  if (flag(f.asked)) return 'after_ask';
+  if (flag(f.terms_presented) || flag(f.quote_open)) return 'price';
+  if (hasObjectionSignal(f) || num(f.n_objections_raised) > num(f.n_objections_answered)) return 'objection';
+  if (num(f.n_turn) <= 1) return 'opening';
+  return 'question';
+}
+function stateOf(f = {}) {
+  return { stage: stageOf(f), n_misses: Math.max(0, Math.min(2, Math.round(num(f.n_misses)))), quote_open: flag(f.quote_open), terms_presented: flag(f.terms_presented), asked: flag(f.asked) };
+}
+const keyOf = s => `${s.stage}|${s.n_misses}|${s.quote_open}${s.terms_presented}${s.asked}`;
+function parseKey(k) {
+  const [stage, m, b] = k.split('|');
+  return { stage, n_misses: Number(m), quote_open: Number(b[0]), terms_presented: Number(b[1]), asked: Number(b[2]) };
+}
+
+// Rule transition: used when the corpus has no observed next state for (state, move, label).
+function ruleNext(s, move, label) {
+  const n = { ...s };
+  if (move === 'quote') { n.quote_open = 1; n.terms_presented = 1; }
+  if (move === 'ask_to_buy') { n.asked = 1; n.terms_presented = 1; }
+  if (label === 'question' || label === 'objection') n.n_misses = move === 'answer' ? 0 : Math.min(2, s.n_misses + 1);
+  else if (move === 'answer') n.n_misses = 0;
+  if (n.asked) n.stage = 'after_ask';
+  else if (n.terms_presented || n.quote_open) n.stage = 'price';
+  else if (label === 'objection') n.stage = 'objection';
+  else n.stage = 'question';
+  return n;
+}
+
+// ------------------------------------------------------------------ fitting
+const zeros = () => new Array(LABELS.length).fill(0);
+const add = (a, b) => { for (let i = 0; i < a.length; i++) a[i] += b[i]; return a; };
+const sum = a => a.reduce((s, x) => s + x, 0);
+function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h >>> 0; }
+
+function validRow(r) { return r && r.features && MOVES.includes(r.move) && Object.prototype.hasOwnProperty.call(LI, r.customer_next); }
+function familyOf(r) { return String(r.split_key || r.persona_id || r.conv_id || 'all'); }
+
+function countTables(rows) {
+  const cells = {}; const moves = {}; const glob = zeros(); const trans = {};
+  for (const r of rows) {
+    const k = keyOf(stateOf(r.features)); const li = LI[r.customer_next];
+    ((cells[k] ||= {})[r.move] ||= zeros())[li]++;
+    (moves[r.move] ||= zeros())[li]++;
+    glob[li]++;
+  }
+  // Next state from consecutive rows of one conversation.
+  const byConv = new Map();
+  for (const r of rows) { const c = String(r.conv_id ?? ''); if (!byConv.has(c)) byConv.set(c, []); byConv.get(c).push(r); }
+  for (const list of byConv.values()) {
+    list.sort((a, b) => num(a.turn) - num(b.turn));
+    for (let i = 0; i + 1 < list.length; i++) {
+      const tk = `${keyOf(stateOf(list[i].features))}#${list[i].move}#${list[i].customer_next}`;
+      const nk = keyOf(stateOf(list[i + 1].features));
+      (trans[tk] ||= {})[nk] = ((trans[tk] || {})[nk] || 0) + 1;
+    }
+  }
+  return { cells, moves, glob, trans };
+}
+
+// Behaviour vector of one persona family: how it answers, not who it is.
+function behaviour(rows) {
+  const c = zeros(); let asks = 0, yesAsk = 0;
+  for (const r of rows) { c[LI[r.customer_next]]++; if (r.move === 'ask_to_buy' || r.asked_now) { asks++; if (r.customer_next === 'yes') yesAsk++; } }
+  const n = rows.length + LABELS.length * 0.5;
+  const rate = l => (c[LI[l]] + 0.5) / n;
+  return { yes_ask: (yesAsk + 0.5) / (asks + 1), objection: rate('objection'), question: rate('question'), later: rate('later'),
+    leave: rate('no') + rate('bye') + rate('silent'), stop: rate('stop'), yes_if: rate('yes_if') };
+}
+const DIMS = ['yes_ask', 'objection', 'question', 'later', 'leave', 'stop', 'yes_if'];
+const dist2 = (a, b) => DIMS.reduce((s, d) => s + (a[d] - b[d]) ** 2, 0);
+function kmeans(vecs, k) {
+  // Deterministic farthest-point init from the family with the highest leave rate, then Lloyd iterations.
+  const cent = [];
+  let first = 0;
+  vecs.forEach((v, i) => { if (v.leave > vecs[first].leave) first = i; });
+  cent.push({ ...vecs[first] });
+  while (cent.length < k) {
+    let best = -1, bd = -1;
+    vecs.forEach((v, i) => { const d = Math.min(...cent.map(c => dist2(v, c))); if (d > bd) { bd = d; best = i; } });
+    cent.push({ ...vecs[best] });
+  }
+  let assign = new Array(vecs.length).fill(0);
+  for (let it = 0; it < 30; it++) {
+    const next = vecs.map(v => { let b = 0; cent.forEach((c, j) => { if (dist2(v, c) < dist2(v, cent[b])) b = j; }); return b; });
+    const changed = next.some((a, i) => a !== assign[i]);
+    assign = next;
+    for (let j = 0; j < k; j++) {
+      const m = vecs.filter((_, i) => assign[i] === j);
+      if (m.length) for (const d of DIMS) cent[j][d] = m.reduce((s, v) => s + v[d], 0) / m.length;
+    }
+    if (!changed && it > 0) break;
+  }
+  return { assign, cent };
+}
+// Short English labels, assigned greedily so each cluster gets the archetype its centroid fits best.
+const ARCHETYPES = {
+  'opt-out': c => 3 * c.stop,
+  'leaver': c => 2 * c.leave,
+  'hesitant deferrer': c => 2.5 * c.later + c.yes_if,
+  'objection-then-buyer': c => c.objection + 0.5 * c.yes_ask,
+  'price-led buyer': c => c.yes_ask + 0.3 * c.question - c.objection,
+  'questioner': c => c.question,
+};
+function nameClusters(cent) {
+  const pairs = [];
+  cent.forEach((c, j) => { for (const [name, f] of Object.entries(ARCHETYPES)) pairs.push({ j, name, s: f(c) }); });
+  pairs.sort((a, b) => b.s - a.s || a.j - b.j || (a.name < b.name ? -1 : 1));
+  const out = new Array(cent.length).fill(null); const used = new Set();
+  for (const p of pairs) if (out[p.j] === null && !used.has(p.name)) { out[p.j] = p.name; used.add(p.name); }
+  return out.map((n, j) => n || `type ${j + 1}`);
+}
+
+function topLines(rows) {
+  const byLabel = {};
+  for (const r of rows) {
+    const t = r.customer_next_text ?? r.next_text;
+    if (typeof t !== 'string' || !t.trim() || t.length > 220) continue;
+    const m = (byLabel[r.customer_next] ||= new Map());
+    const key = t.trim();
+    const e = m.get(key) || { n: 0, en: r.customer_next_text_en || null };
+    e.n++; m.set(key, e);
+  }
+  const out = {};
+  for (const [l, m] of Object.entries(byLabel)) {
+    const [tr, e] = [...m.entries()].sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))[0];
+    out[l] = { tr, en: e.en || (LINES[l] && LINES[l].en) || null };
+  }
+  return out;
+}
+
+// Mean signal vector of the line that FOLLOWED a label (the next row's s_* features): how a customer line with that
+// label moves the readiness features. Learned, so the foresight never maps labels to signals by hand.
+function labelSignals(rows) {
+  const byConv = new Map();
+  for (const r of rows) { const c = String(r.conv_id ?? ''); if (!byConv.has(c)) byConv.set(c, []); byConv.get(c).push(r); }
+  const acc = {};
+  for (const list of byConv.values()) {
+    list.sort((a, b) => num(a.turn) - num(b.turn));
+    for (let i = 0; i + 1 < list.length; i++) {
+      const a = (acc[list[i].customer_next] ||= { n: 0, s: {} });
+      a.n++;
+      for (const [k, v] of Object.entries(list[i + 1].features)) if (k.startsWith('s_')) a.s[k] = (a.s[k] || 0) + num(v);
+    }
+  }
+  const out = {};
+  for (const [l, a] of Object.entries(acc)) out[l] = Object.fromEntries(Object.entries(a.s).map(([k, v]) => [k, Math.round((v / a.n) * 1000) / 1000]).filter(([, v]) => v > 0));
+  return out;
+}
+
+function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
+  const all = (rows || []).filter(validRow);
+  const fam = new Map();
+  for (const r of all) { const f = familyOf(r); if (!fam.has(f)) fam.set(f, []); fam.get(f).push(r); }
+  const famKeys = [...fam.keys()].sort();
+  const twin = {
+    version: 1, kind: 'kairos_twin', fitted_at: new Date().toISOString(),
+    trained_on: { rows: all.length, asks: all.filter(r => r.move === 'ask_to_buy' || r.asked_now).length, families: famKeys.length, convs: new Set(all.map(r => r.conv_id)).size },
+    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha },
+    ...countTables(all),
+    label_signals: labelSignals(all),
+    lines: topLines(all),
+    hypotheses: [],
+    metrics: {},
+  };
+  // Customer types: cluster families by behaviour.
+  if (famKeys.length >= 2) {
+    const kk = Math.max(2, Math.min(k, famKeys.length, 6));
+    const vecs = famKeys.map(f => behaviour(fam.get(f)));
+    const { assign, cent } = kmeans(vecs, kk);
+    const names = nameClusters(cent);
+    for (let j = 0; j < kk; j++) {
+      const members = famKeys.filter((_, i) => assign[i] === j);
+      if (!members.length) continue;
+      const hrows = members.flatMap(f => fam.get(f));
+      const { cells, moves } = countTables(hrows);
+      twin.hypotheses.push({ id: `h${twin.hypotheses.length + 1}`, label: names[j], prior: hrows.length / all.length, families: members.length,
+        centroid: Object.fromEntries(DIMS.map(d => [d, Math.round(cent[j][d] * 1000) / 1000])), cells, moves });
+    }
+  }
+  // Hold-out by family: next-label log loss and accuracy against the label-frequency baseline.
+  if (holdout > 0 && famKeys.length >= 3) {
+    const isHold = f => (fnv(`kairos-twin:${f}`) % 1000) / 1000 < holdout;
+    const train = all.filter(r => !isHold(familyOf(r))); const test = all.filter(r => isHold(familyOf(r)));
+    if (train.length && test.length) {
+      const t2 = { ...countTables(train), alpha, labels: LABELS };
+      let ll = 0, llb = 0, hit = 0;
+      const base = probsFrom(t2.glob, null, 1);
+      for (const r of test) {
+        const p = cellProbs(t2, stateOf(r.features), r.move);
+        const li = LI[r.customer_next];
+        ll -= Math.log(p[li]); llb -= Math.log(base[li]);
+        if (p.indexOf(Math.max(...p)) === li) hit++;
+      }
+      twin.metrics = { holdout_rows: test.length, holdout_families: new Set(test.map(familyOf)).size,
+        logloss: round(ll / test.length, 4), logloss_baseline: round(llb / test.length, 4), accuracy: round(hit / test.length, 4) };
+    }
+  }
+  return twin;
+}
+const round = (x, d = 3) => Math.round(x * 10 ** d) / 10 ** d;
+
+// ------------------------------------------------------------------ probabilities
+function probsFrom(counts, prior, a) {
+  const c = counts || zeros();
+  const n = sum(c);
+  const out = new Array(LABELS.length);
+  if (!prior) { for (let i = 0; i < out.length; i++) out[i] = (c[i] + a) / (n + a * LABELS.length); return out; }
+  for (let i = 0; i < out.length; i++) out[i] = (c[i] + a * prior[i]) / (n + a);
+  return out;
+}
+function moveProbs(twin, move) {
+  const a = twin.alpha || ALPHA;
+  return probsFrom((twin.moves || {})[move], probsFrom(twin.glob, null, a.global), a.move);
+}
+// Posterior mean of the cell's Dirichlet. `hyp` (a hypothesis object) uses its own counts, backed off to an even mix
+// of the global cell and the type's own reply distribution for that move (so an unseen cell still tells types apart).
+function cellProbs(twin, state, move, hyp = null) {
+  const a = twin.alpha || ALPHA;
+  const k = typeof state === 'string' ? state : keyOf(state);
+  const mp = moveProbs(twin, move);
+  const g = probsFrom(((twin.cells || {})[k] || {})[move], mp, a.cell);
+  if (!hyp) return g;
+  const hm = probsFrom((hyp.moves || {})[move], mp, a.move);
+  const prior = g.map((x, i) => 0.5 * x + 0.5 * hm[i]);
+  return probsFrom(((hyp.cells || {})[k] || {})[move], prior, a.hyp);
+}
+// How much the table actually knows about a cell (0 = nothing seen).
+function cellCount(twin, state, move) { return sum(((twin.cells || {})[typeof state === 'string' ? state : keyOf(state)] || {})[move] || zeros()); }
+
+function sampleIdx(p, u) { let x = u; for (let i = 0; i < p.length; i++) { x -= p[i]; if (x < 0) return i; } return p.length - 1; }
+function nextState(twin, state, move, label, u = 0.5) {
+  const t = (twin.trans || {})[`${keyOf(state)}#${move}#${label}`];
+  if (t) {
+    const ks = Object.keys(t).sort(); const tot = ks.reduce((s, k) => s + t[k], 0);
+    let x = u * tot;
+    for (const k of ks) { x -= t[k]; if (x < 0) return parseKey(k); }
+    return parseKey(ks[ks.length - 1]);
+  }
+  return ruleNext(state, move, label);
+}
+function step(twin, state, move, rng, { hyp = null, probs = null } = {}) {
+  const p = probs || cellProbs(twin, state, move, hyp);
+  const label = LABELS[sampleIdx(p, rng())];
+  return { customer_next: label, state: nextState(twin, state, move, label, rng()) };
+}
+
+// history = [{state | features, move, label}] observed in this conversation → posterior over customer types.
+function hypotheses(twin, history = []) {
+  const hs = (twin && twin.hypotheses) || [];
+  if (!hs.length) return [{ id: 'h1', label: 'average customer', weight: 1 }];
+  const logw = hs.map(h => Math.log(Math.max(1e-6, h.prior || 1 / hs.length)));
+  for (const e of history || []) {
+    if (!e || !Object.prototype.hasOwnProperty.call(LI, e.label) || !MOVES.includes(e.move)) continue;
+    const s = e.state || stateOf(e.features || {});
+    hs.forEach((h, i) => { logw[i] += Math.log(cellProbs(twin, s, e.move, h)[LI[e.label]]); });
+  }
+  const m = Math.max(...logw);
+  const w = logw.map(x => Math.exp(x - m)); const z = sum(w);
+  return hs.map((h, i) => ({ id: h.id, label: h.label, weight: round(w[i] / z, 4) }));
+}
+
+function lineFor(twin, label, stage = null, misses = 0) {
+  const fitted = twin && twin.lines && twin.lines[label];
+  const base = fitted || (stage && STAGE_LINES[stage] && STAGE_LINES[stage][label]) || LINES[label] || LINES.ack;
+  if (!fitted && misses > 0 && (label === 'question' || label === 'objection')) return { tr: MISS_LINE.tr + base.tr, en: MISS_LINE.en + base.en };
+  return { tr: base.tr, en: base.en || base.tr };
+}
+
+// ------------------------------------------------------------------ IO
+function loadTwin(p = process.env.GC_KAIROS_TWIN || DEFAULT_PATH) {
+  const t = JSON.parse(fs.readFileSync(p, 'utf8'));
+  if (!t || t.kind !== 'kairos_twin' || !t.glob) throw new Error(`not a Kairos twin: ${p}`);
+  return t;
+}
+function globToRegExp(g) {
+  return new RegExp(`^${g.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}$`);
+}
+function expandGlob(pattern) {
+  if (!pattern.includes('*')) return fs.existsSync(pattern) ? [pattern] : [];
+  const dir = path.dirname(pattern);
+  if (dir.includes('*')) throw new Error('glob: wildcards only in the file name');
+  if (!fs.existsSync(dir)) return [];
+  const re = globToRegExp(path.basename(pattern));
+  return fs.readdirSync(dir).filter(f => re.test(f)).sort().map(f => path.join(dir, f));
+}
+function readRows(files) {
+  const rows = [];
+  for (const f of files) for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try { rows.push(JSON.parse(line)); } catch { /* skip a torn line */ }
+  }
+  return rows;
+}
+
+function main(argv) {
+  const arg = n => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
+  const corpus = arg('--corpus');
+  if (!corpus) { console.error('usage: twin-model.js --corpus "<glob>" [--out twin.json] [--holdout 0.2] [--k 5]'); return 2; }
+  const files = corpus.split(',').flatMap(expandGlob);
+  if (!files.length) { console.error(`no corpus files match ${corpus}`); return 2; }
+  const twin = fitTwin(readRows(files), { holdout: arg('--holdout') ? Number(arg('--holdout')) : 0.2, k: arg('--k') ? Number(arg('--k')) : 5 });
+  twin.trained_on.files = files.map(f => path.basename(f));
+  const out = arg('--out') || DEFAULT_PATH;
+  fs.writeFileSync(out, `${JSON.stringify(twin)}\n`);
+  console.log(JSON.stringify({ out, trained_on: twin.trained_on, metrics: twin.metrics, hypotheses: twin.hypotheses.map(h => ({ id: h.id, label: h.label, prior: round(h.prior), families: h.families })) }, null, 2));
+  return 0;
+}
+
+module.exports = { LABELS, MOVES, STAGES, LINES, LEAVE_LABELS, stageOf, stateOf, keyOf, parseKey, ruleNext, fitTwin, loadTwin, cellProbs, cellCount, moveProbs,
+  step, nextState, hypotheses, lineFor, sampleIdx, readRows, expandGlob, fnv, DEFAULT_PATH };
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
