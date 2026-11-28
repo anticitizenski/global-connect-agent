@@ -148,6 +148,9 @@ function createGcClient({
   const limiter = createLimiter(Math.max(1, maxConcurrency));
   const rateLimits = {};
   let businessVersion = null;
+  // Organizer resets of the run seen by any user of this client (the agent's detector, the watcher). Everything that
+  // keeps per-run state on top of this client (the event pump's cursor) compares runEpoch() and starts over on a change.
+  let runEpoch = 0;
 
   function emit(line) {
     if (!onCall) return;
@@ -335,6 +338,8 @@ function createGcClient({
     all,
     limits: () => JSON.parse(JSON.stringify(rateLimits)),
     businessVersion: () => businessVersion,
+    runEpoch: () => runEpoch,
+    noteRunReset: (reason = null) => { runEpoch++; emit({ op: 'run_reset_noted', reason: reason ? String(reason).slice(0, 300) : null, epoch: runEpoch }); return runEpoch; },
     concurrency: () => ({ active: limiter.active, queued: limiter.queued, max: Math.max(1, maxConcurrency) }),
 
     // Identity and web auth

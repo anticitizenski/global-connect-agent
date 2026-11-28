@@ -55,7 +55,7 @@ function requestedChannel(text) {
   return null;
 }
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
-const CLOSING_RE = /^(?:(?:thanks?|thank\s+you|tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un)?|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care)[\s,.!]*)+$/u;
+const CLOSING_RE = /^(?:(?:thanks?|thank\s+you|tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un)?|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?)[\s,.!]*)+$/u;
 const isClosingLine = text => CLOSING_RE.test(foldStop(text).trim());
 
 const REPEAT_REASON = 'repeats an earlier reply word for word';
@@ -300,17 +300,88 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return knowledgePromise;
   }
 
+  function freshMemory(leadId) {
+    return {
+      leadId, lead: null, etag: null, closed: new Set(), allClosed: false, facts: {}, language: null,
+      purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
+      threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
+      followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
+      steps: [],
+    };
+  }
   function memoryFor(leadId) {
-    if (!memories.has(leadId)) {
-      memories.set(leadId, {
-        leadId, lead: null, etag: null, closed: new Set(), allClosed: false, facts: {}, language: null,
-        purchaseAsked: false, termsPresentedFor: null, quote: null, hold: null, order: null, transcript: [],
-        threads: {}, seenMessages: new Set(), outbound: new Map(), failedMessages: new Set(), delivery: null, contacted: false, engaged: false, saidNo: false, wantsEmail: false,
-        followUpAgreed: false, matchmaking: null, unanswered: 0, sentTexts: new Set(), sentBodies: new Set(), requestedChannel: null, customerStopped: false, modelOnlyStop: false, lastQuestion: null, prefs: null, eligibility: null, sends: 0, quotes: 0, sessions: 0, lastIntent: null,
-        steps: [],
-      });
-    }
+    if (!memories.has(leadId)) memories.set(leadId, freshMemory(leadId));
     return memories.get(leadId);
+  }
+
+  // ------------------------------------------------------------ organizer reset of the run
+  // The jury's loop is "reset the run → inject → talk → check → repeat with another persona" on the SAME run id, while
+  // this process keeps running. After a reset everything this agent remembers about the run is wrong: opt-outs it learned
+  // from text, quotes, holds, threads, order flags, the last event sequence, follow-up dates. A reset is seen from the
+  // server alone, by signals that never happen inside one run: the event log is shorter than an event we already saw
+  // (GET /runs/{id}/state last_event_sequence, or an event whose sequence went backwards), a lead version went down, or
+  // the run's own reset marker changed. Then ALL per-run memory is dropped and the run is worked as new; consent comes
+  // from the server's run state (the only source of truth for opt-outs after a reset).
+  let epoch = 0;
+  const baseNonce = opt.runNonce;
+  const runSeen = { maxSeq: 0, versions: new Map(), marker: undefined };
+  let eventMaxSeq = 0; // highest sequence of an event handed to handleEvent (reordering is checked against this)
+  const RESET_MARKERS = ['reset_at', 'last_reset_at', 'reset_count', 'resets', 'epoch', 'created_at'];
+  const markerOf = run => (run && typeof run === 'object' ? JSON.stringify(RESET_MARKERS.map(k => run[k] ?? null)) : undefined);
+  function resetSignal(st) {
+    const why = [];
+    const seq = Number(st?.last_event_sequence);
+    if (Number.isFinite(seq) && seq < runSeen.maxSeq) why.push(`last_event_sequence ${seq} < ${runSeen.maxSeq} already seen`);
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
+      const id = e?.lead_id || e?.id, v = Number(e?.version);
+      if (id && Number.isFinite(v) && runSeen.versions.has(id) && v < runSeen.versions.get(id)) { why.push(`${id} version ${v} < ${runSeen.versions.get(id)}`); break; }
+    }
+    const marker = markerOf(st?.run);
+    if (marker !== undefined && runSeen.marker !== undefined && marker !== runSeen.marker) why.push('run reset marker changed');
+    return why;
+  }
+  function noteRunState(st, runId) {
+    if (runSeen.runId !== undefined && runSeen.runId !== runId) { runSeen.maxSeq = 0; runSeen.versions.clear(); runSeen.marker = undefined; }
+    runSeen.runId = runId;
+    const why = resetSignal(st);
+    if (why.length) resetAll(why.join('; '));
+    const seq = Number(st?.last_event_sequence);
+    if (Number.isFinite(seq)) runSeen.maxSeq = Math.max(runSeen.maxSeq, seq);
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
+      const id = e?.lead_id || e?.id, v = Number(e?.version);
+      if (id && Number.isFinite(v)) runSeen.versions.set(id, Math.max(runSeen.versions.get(id) ?? 0, v));
+    }
+    const marker = markerOf(st?.run);
+    if (marker !== undefined) runSeen.marker = marker;
+    return why.length > 0;
+  }
+  // Every memory is reset IN PLACE (a conversation in flight holds a reference to its memory object) and every other one
+  // is dropped. The idempotency scope moves to a new epoch, so no write of the new scenario can replay an old response.
+  function resetAll(reason) {
+    epoch++;
+    if (typeof client.noteRunReset === 'function') { try { client.noteRunReset(reason); } catch { /* ignore */ } }
+    eventMaxSeq = 0;
+    opt.runNonce = `${baseNonce}.e${epoch}`;
+    runSeen.maxSeq = 0; runSeen.versions.clear();
+    const kept = [];
+    for (const [id, mem] of memories) {
+      // Emptied in place: a conversation or an event handler in flight may hold this object.
+      const keep = { personaId: mem.personaId, steps: mem.steps, knowledge: mem.knowledge };
+      for (const k of Object.keys(mem)) delete mem[k];
+      Object.assign(mem, freshMemory(id), keep, { runStart: 0 });
+      if (running.has(id)) kept.push(id);
+    }
+    const rec = { lead_id: null, step: 'run_reset_detected', detail: { reason, epoch, kept_in_flight: kept }, at: new Date(opt.now()).toISOString(), agent_version: opt.agentVersion ?? null };
+    for (const id of kept) memories.get(id).steps.push({ ...rec, lead_id: id });
+    if (onStep) { try { onStep(rec); } catch { /* ignore */ } }
+    if (typeof opt.onRunReset === 'function') { try { opt.onRunReset({ reason, epoch }); } catch { /* the watcher's hook must never break the agent */ } }
+  }
+  // An event whose sequence is below one already seen is either reordered delivery or a reset: the run state decides.
+  async function checkRunReset() {
+    try {
+      if (!stateRunId) stateRunId = await K.currentRunId(client);
+      return noteRunState(await client.runState(stateRunId), stateRunId);
+    } catch { return false; }
   }
 
   function step(mem, name, detail = {}) {
@@ -327,13 +398,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // consent re-read before a confirm or after a stop always sees the latest state. Only the run id is remembered: one
   // agent instance serves one run (serve.js makes a new agent per run).
   let stateRunId = null;
+  // Each read also feeds the reset detector (last_event_sequence, lead versions, reset marker).
+  async function readRunState() {
+    const st = await client.runState(stateRunId);
+    noteRunState(st, stateRunId);
+    const map = new Map();
+    for (const e of K.listOf(st?.leads ?? st?.state?.leads)) if (e && (e.lead_id || e.id)) map.set(e.lead_id || e.id, e);
+    return map;
+  }
   async function runStateLeads() {
     if (!stateRunId) stateRunId = await K.currentRunId(client);
-    try { return await K.runStateLeads(client, stateRunId); } catch (err) {
+    try { return await readRunState(); } catch (err) {
       if (err?.status !== 404 && err?.code !== 'RUN_NOT_FOUND') throw err;
       // The team's active run changed under this agent: look it up once more.
       stateRunId = await K.currentRunId(client);
-      return K.runStateLeads(client, stateRunId);
+      return readRunState();
     }
   }
 
@@ -358,8 +437,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     mem.consentUnknown = null;
     mem.lead = lead; mem.etag = K.versionOf(lead) ?? r.version ?? r.etag ?? null; // live ETag is "1-zstd": use lead.version
-    // A lead version below the one our own last write produced: the run was reset; what we wrote is gone.
-    if (mem.crm && mem.etag !== null && Number(mem.etag) < mem.crm.version) { step(mem, 'crm_reset_seen', { version: mem.etag, ours: mem.crm.version }); mem.crm = null; }
+    // A lead version below the one our own last write produced: the run was reset; what we wrote is gone, and so is
+    // everything else remembered about the run (the lead read itself is kept: it is the server's fresh state).
+    if (mem.crm && mem.etag !== null && Number(mem.etag) < mem.crm.version) {
+      const ours = mem.crm.version, fresh = { lead: mem.lead, etag: mem.etag };
+      resetAll(`${mem.leadId} version ${mem.etag} < ${ours} written by this agent`);
+      Object.assign(mem, fresh);
+      step(mem, 'crm_reset_seen', { version: mem.etag, ours });
+    }
     if (!mem.language) mem.language = K.languageOf(lead);
     // Old lead shape only: budget and objection are no longer readable live; they come from the conversation (mem.facts).
     const budget = K.budgetOf(lead);
@@ -2229,6 +2314,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const type = String(ev?.type || ev?.event_type || '');
     const data = ev?.data || ev?.payload || ev || {};
     const leadId = data.lead_id || ev?.lead_id;
+    // An event below the highest sequence already seen: reordered delivery, or a reset log that started again at 1.
+    const evSeq = Number(ev?.sequence);
+    if (Number.isFinite(evSeq)) {
+      if (evSeq < eventMaxSeq) await checkRunReset();
+      eventMaxSeq = Math.max(eventMaxSeq, evSeq);
+      runSeen.maxSeq = Math.max(runSeen.maxSeq, evSeq);
+    }
     if (!leadId) return null;
     const mem = memoryFor(leadId);
     mem.knowledge = mem.knowledge || await know();

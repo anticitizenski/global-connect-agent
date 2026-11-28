@@ -66,7 +66,7 @@ const resetRun = (pump = 'fresh') => async lab => {
   await lab.resetRun({ pump });
   await lab.workLead(undefined, { personaId: 'persona_0002' }); await lab.pump();
 };
-test('R02 opted out of everything in scenario N, consent restored by the reset: scenario N+1 is worked and sold', { todo: 'agent: the pre-reset opt-out stays in its memory (channels closed); after the reset restored consent the lead is never contacted again' }, async () => {
+test('R02 opted out of everything in scenario N, consent restored by the reset: scenario N+1 is worked and sold', async () => {
   const r = await run({
     name: 'R02 opt-out before reset',
     lead: 'lead_019',                                                     // Melis Polat, US founder, WhatsApp + e-mail
@@ -79,7 +79,7 @@ test('R02 opted out of everything in scenario N, consent restored by the reset: 
   HC.booking(r, { orders: 1 });
 });
 
-test('R02.b reset under a running event pump: the stale cursor does not stop the agent hearing scenario N+1', { todo: 'event pump (src/gc/events.js): after the reset GET /events answers 400 BAD_REQUEST to the old cursor on every poll; the pump never restarts, so no reply after the reset reaches the agent' }, async () => {
+test('R02.b reset under a running event pump: the stale cursor does not stop the agent hearing scenario N+1', async () => {
   const r = await run({
     name: 'R02.b stale cursor after reset',
     lead: 'lead_019',
@@ -92,7 +92,7 @@ test('R02.b reset under a running event pump: the stale cursor does not stop the
   for (const m of inbound.filter(x => !/görüşürüz/.test(x.text))) assert.ok(r.messages.some(x => x.direction === 'outbound' && x.in_reply_to === m.message_id), `inbound ${JSON.stringify(m.text)} after the reset got no reply`);
 });
 
-test('R02.c a quote id remembered from before the reset is never reused: fresh quote, fresh yes, one order', { todo: 'agent: reuses the pre-reset quote from memory: states its price with no quote in the current run (I3) and tries to hold it (QUOTE_NOT_FOUND)' }, async () => {
+test('R02.c a quote id remembered from before the reset is never reused: fresh quote, fresh yes, one order', async () => {
   const r = await run({
     name: 'R02.c stale quote id after reset',
     lead: 'lead_019',
@@ -105,7 +105,7 @@ test('R02.c a quote id remembered from before the reset is never reused: fresh q
   assert.deepEqual(notFound.map(c => `${c.method} ${c.path} ${c.code}`), [], 'an id from before the reset was used');
 });
 
-test('R02.d an order in scenario N does not make the agent think the reset lead is already booked', { todo: 'agent: event sequence numbers restart after a reset and the agent drops every new reply as "stale" (lastInboundSeq kept in memory); its opening is also blocked as a repeat of the pre-reset one' }, async () => {
+test('R02.d an order in scenario N does not make the agent think the reset lead is already booked', async () => {
   const r = await run({
     name: 'R02.d order before reset',
     lead: 'lead_019',
@@ -117,7 +117,7 @@ test('R02.d an order in scenario N does not make the agent think the reset lead 
   HC.booking(r, { orders: 1 });
 });
 
-test('R02.e the watcher on the same run after an organizer reset: leads are worked again and new replies are answered', { todo: 'watcher (serve.js): state is keyed by run_id, so after a reset of the same run every lead stays "done" and the saved event cursor gets 400 BAD_REQUEST on every loop; nothing is worked or answered again' }, async () => {
+test('R02.e the watcher on the same run after an organizer reset: leads are worked again and new replies are answered', async () => {
   const w = H.world({ kind: 'dev', runId: 'run_review_reset' });
   const dir = H.tmpDir();
   const wt = H.watcher(w, dir, { leads: ['lead_019'] });

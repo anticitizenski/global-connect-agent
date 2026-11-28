@@ -17,9 +17,18 @@ function defaultSleep(ms, signal) {
   });
 }
 
+// A cursor the server rejects (400 on GET /events?after=…) means the log it pointed into is gone: the organizers reset
+// the run and the log restarted at sequence 1. The pump then starts again from the beginning of the new log with an
+// empty de-duplication set (event ids of a new log may repeat old ones) and calls onCursorReset({ cursor, error }), so the
+// owner can drop its own per-run state. rewind() does the same on the owner's request (a reset seen another way).
+function isCursorRejected(err) {
+  if (!err || err.status !== 400) return false;
+  return ['BAD_REQUEST', 'INVALID_CURSOR', 'CURSOR_INVALID', 'CURSOR_EXPIRED', 'VALIDATION_ERROR'].includes(err.code) || /cursor/i.test(String(err.message || ''));
+}
+
 function createEventPump({ client, load = async () => null, save = async () => {}, handle, types, limit = 100,
   defaultPollMs = 2000, errorBackoffMs = 5000, maxSeen = 10000, maxPagesPerDrain = 1000,
-  sleep = defaultSleep, onError = null } = {}) {
+  sleep = defaultSleep, onError = null, onCursorReset = null } = {}) {
   if (!client || typeof client.events !== 'function') throw new Error('client with events() required');
   if (typeof handle !== 'function') throw new Error('handle(event) required');
   let cursor = null;
@@ -47,11 +56,31 @@ function createEventPump({ client, load = async () => null, save = async () => {
     loaded = true;
   }
 
+  async function rewind(why = null) {
+    const old = cursor;
+    cursor = null; seen.clear(); seenOrder.length = 0;
+    await save(cursor, { seen: [] });
+    if (onCursorReset) { try { await onCursorReset({ cursor: old, error: why }); } catch { /* the owner's hook must never stop the pump */ } }
+  }
+
+  // A reset noted on the shared client by its other users (the agent saw the server's log shrink): start over. A cursor
+  // can stay valid across a reset (the new log grew past it) and would silently skip the new scenario's first events.
+  const epochOf = () => (typeof client.runEpoch === 'function' ? client.runEpoch() : 0);
+  let epoch = epochOf();
+
   async function drain() {
     await ensureLoaded();
-    const result = { handled: 0, duplicates: 0, pages: 0, cursor, pollAfterMs: null };
+    if (epochOf() !== epoch) { epoch = epochOf(); if (cursor != null || seen.size) await rewind('run reset noted on the client'); }
+    const result = { handled: 0, duplicates: 0, pages: 0, cursor, pollAfterMs: null, rewound: false };
     for (let i = 0; i < maxPagesPerDrain; i++) {
-      const page = await client.events({ after: cursor ?? undefined, limit, types });
+      let page;
+      try { page = await client.events({ after: cursor ?? undefined, limit, types }); } catch (err) {
+        // Rewound once per drain at most: a server that rejects even the start of its log is a real error.
+        if (cursor == null || result.rewound || !isCursorRejected(err)) throw err;
+        result.rewound = true;
+        await rewind(err);
+        i--; continue;
+      }
       result.pages++;
       if (Number.isFinite(page?.poll_after_ms)) lastPollAfterMs = page.poll_after_ms;
       result.pollAfterMs = lastPollAfterMs;
@@ -110,6 +139,8 @@ function createEventPump({ client, load = async () => null, save = async () => {
 
   return {
     once, start, stop,
+    // Start again from the beginning of the log (the owner saw a reset of the run). Waits for a drain in progress.
+    async rewind(why = 'requested') { await draining?.catch(() => {}); await ensureLoaded(); await rewind(why); },
     cursor: () => cursor,
     pollAfterMs: () => lastPollAfterMs,
     isRunning: () => running !== null,
@@ -117,4 +148,4 @@ function createEventPump({ client, load = async () => null, save = async () => {
   };
 }
 
-module.exports = { createEventPump };
+module.exports = { createEventPump, isCursorRejected };
