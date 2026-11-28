@@ -1,3 +1,5 @@
+> Архив: перенесено 29.11, заменено [src/gc/kairos/README.md](../../src/gc/kairos/README.md), [ARCHITECTURE.md](../ARCHITECTURE.md) и [api/REAL-CONTRACT.md](../api/REAL-CONTRACT.md). Правила и факты ниже устарели и не действуют.
+
 # Global Connect agent — build contract (shared by all builders)
 
 Read PLAN.md first (Russian; business logic, rules, seller logic from the whiteboard). This file is the technical contract.
