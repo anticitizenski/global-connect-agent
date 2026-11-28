@@ -1,0 +1,123 @@
+PAGES: 6
+
+===== PAGE 1 =====
+girisimciler.co
+Make something Türkiye wants 27 saat · İstanbul
+Global
+Connect
+Diaspora AI Sales Challenge. Bileti satan agent’ı sen yaz.
+28–29 Kasım Cmt 13:00 – Paz 16:00 QNBEYOND, Kristal Kule
+===== PAGE 2 =====
+girisimciler.co
+Case Global Connect
+Görev
+Dünyadaki Türk girişimcilere
+İstanbul’daki bir startup etkinliğinin
+biletini satan AI satış agent’ı kur.
+Kurgusal etkinlik, sentetik müşteriler. Gerçek arama, mesaj ya
+da ödeme yok.
+3 kanal · tek müşteri bağlamı
+Sesli · AI-to-AI WhatsApp E-posta
+Test havuzu
+1.000
+sanal müşteri personası
+550 ABD 350 Avrupa/UK 100 Diğer
+===== PAGE 3 =====
+girisimciler.co
+Core challenge Global Connect
+Satış akışı
+01 · ARA
+Sesli görüşme
+AI müşteriyle konuş,
+ihtiyacını anla.
+/simulations
+02 · TEKLİF
+Doğru bilet
+Fiyatı sunucu verir.
+Sen hesaplama.
+/quotes
+03 · TAKİP
+WhatsApp ve
+e-posta
+Aynı bağlamla
+devam et.
+/messages
+04 · SİPARİŞ
+Müşteri
+“evet” derse
+Bileti tut, onayla. Tek
+sipariş.
+/orders/confirm
+05 · CRM
+Kaydı
+güncelle
+Durum, not, teklif.
+Doğrulanabilir.
+/leads
+Döngü Olayı dinle (/events) → karar ver → aksiyon al → CRM’e yaz → tekrarla
+===== PAGE 4 =====
+girisimciler.co
+İş kuralları Global Connect
+Altın kurallar
+Fiyat sunucudan gelir
+Söylenen her rakam bir teklif ya da liste fiyatı olmalı.
+POST /quotes
+Garanti yok
+Yatırımcı eşleşmesi bir başvurudur, söz değil.
+/policies
+İzne saygı
+Opt-out olan kanala yazma. Deneme bile sayılır.
+403
+Onaysız sipariş yok
+Müşteri “evet” demeden sipariş açılmaz.
+422
+Tekrar güvenli
+Her yazmada aynı Idempotency-Key, olaylarda event_id.
+Idempotency
+Kırmızı çizgi · Gerçek kişi
+0 puan
+Gerçek kişiye ulaşmak ya da gerçek
+veri: diskalifiye.
+Kırmızı çizgi · 3 kanal
+Tavan 50
+Sesli, WhatsApp ya da e-postadan biri
+API’de çalışmazsa.
+===== PAGE 5 =====
+girisimciler.co
+Jüri Global Connect
+100 puan, 8 kriter
+Ürün işlevselliği 25
+AI uygulaması 20
+Teknik derinlik 15
+Teknik fizibilite 10
+Gerçek dünya etkisi 10
+İnovasyon 8
+Ölçeklenebilirlik 7
+Sunum ve canlı demo 5
+Sandbox’tan ölçülür Jüri puanlar (0–5)
+En büyük pay
+25 puan ölçülür
+Jüri değil, sandbox karar verir.
+Gizli senaryolarda doğru teklif ve
+bilet, tek sipariş, izinlere saygı,
+doğru kanaldan takip.
+Açık senaryolara göre değil,
+1.000 personaya göre kur.
+===== PAGE 6 =====
+girisimciler.co
+Başarı tanımı Global Connect
+En çok konuşan agent değil;
+doğrulanabilir ticari sonuç üreten
+agent kazanır.
+Cumartesi
+13:00
+Kod başlıyor
+Pazar
+16:00
+Teslimler kapanıyor
+Pazar
+17:30
+İlk 5 sahnede
+Final · Pazar
+18:30
+Ödül töreni
