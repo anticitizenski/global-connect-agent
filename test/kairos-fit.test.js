@@ -114,6 +114,44 @@ test('pipeline passes on informative synthetic data and carries metrics', () => 
   for (const k of A.trained_on.train_families) assert.ok(!hold.has(k));
 });
 
+test('time is not evidence: n_turn / turns_left excluded by default, kept in the baseline, --exclude [] keeps them', () => {
+  const rows = synthetic({ n: 2000, families: 30 }).map(r => ({ ...r, features: { ...r.features, turns_left: 9 - r.features.n_turn } }));
+  const def = F.runPipeline(rows, { bootstrap: 0 });
+  assert.deepEqual(def.artefact.excluded_features, ['n_turn', 'turns_left']);
+  assert.ok(!('n_turn' in def.artefact.weights) && !('turns_left' in def.artefact.weights));
+  assert.ok('n_turn' in def.artefact.baseline.weights);
+  assert.ok(def.artefact.caveats.some(c => /time is not evidence/.test(c)));
+  const all = F.runPipeline(rows, { bootstrap: 0, exclude: [] });
+  assert.deepEqual(all.artefact.excluded_features, []);
+  assert.ok('n_turn' in all.artefact.weights);
+});
+
+test('honesty flags: persona-fixed answers make the artefact provisional without blocking the write', () => {
+  // each persona always gives the same answer; the label is still predictable from a signal
+  const rows = synthetic({ n: 2400, families: 30, w: { s_asks_price: 4 }, intercept: -2 }).map(r => ({ ...r, source: 'log', persona_id: `p_${r.features.s_asks_price}_${r.split_key}` }));
+  for (const r of rows) r.yes_now = r.features.s_asks_price === 1;
+  const res = F.runPipeline(rows, { bootstrap: 0 });
+  assert.equal(res.ok, true, res.reasons.join('; '));
+  assert.equal(res.provisional, true);
+  assert.equal(res.artefact.provisional, true);
+  assert.ok(res.flags.some(f => /fixed per persona/.test(f)));
+  assert.ok(res.flags.some(f => /AUC 1\.000 on logs alone/.test(f)));
+  const md = F.renderReport(res, { wrote: true, outPath: 'w.json' });
+  assert.match(md.split('\n').slice(0, 4).join('\n'), /recognises persona scripts/);
+  // the same data labelled as exploration rows: no "logs alone" AUC flag
+  const ex = F.runPipeline(rows.map(r => ({ ...r, source: 'explore' })), { bootstrap: 0 });
+  assert.ok(!ex.flags.some(f => /logs alone/.test(f)));
+});
+
+test('metrics are reported per source on the hold-out', () => {
+  const rows = synthetic({ n: 3000, families: 40 }).map((r, i) => ({ ...r, source: i % 3 ? 'explore' : 'log' }));
+  const res = F.runPipeline(rows, { bootstrap: 0 });
+  const by = res.artefact.metrics.by_source;
+  assert.deepEqual(Object.keys(by).sort(), ['explore', 'log']);
+  assert.equal(by.explore.n + by.log.n, res.artefact.metrics.n_holdout);
+  assert.match(F.renderReport(res), /Hold-out by source/);
+});
+
 test('metrics: AUC, Brier, reliability', () => {
   assert.equal(F.auc([0.1, 0.2, 0.8, 0.9], [0, 0, 1, 1]), 1);
   assert.equal(F.auc([0.5, 0.5], [0, 1]), 0.5);
@@ -184,6 +222,16 @@ test('corpus: misaligned records are skipped with a reason', () => {
   const r = C.rowsFromRecord(rec);
   assert.equal(r.rows.length, 0);
   assert.match(r.problems[0], /does not match/);
+});
+
+test('corpus uses signals.js when present, and its new signals flow through as data', () => {
+  const reader = C.getSignalReader({ fresh: true });
+  assert.equal(reader.source, 'signals.js');
+  const { SIGNALS } = require('../src/gc/kairos/signals');
+  const rows = C.rowsFromRecord(record(), { reader }).rows;
+  for (const s of SIGNALS) assert.ok(s.name in rows[0].features, `${s.name} missing from features`);
+  assert.ok('s_asks_question' in rows[0].features && 's_unanswered' in rows[0].features);
+  assert.equal(rows[1].features.s_asks_question, 1);
 });
 
 test('local signal reader: Turkish and English lines', () => {

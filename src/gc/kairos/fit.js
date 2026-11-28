@@ -11,6 +11,10 @@
 // CLI:
 //   node src/gc/kairos/fit.js --corpus "<glob>[,<glob>]" --out src/gc/kairos/weights.json \
 //     --report docs/evidence/kairos-calibration.md [--force] [--holdout 0.3] [--seed 1] [--bootstrap 200]
+//     [--exclude n_turn,turns_left]   (the default; --exclude "" keeps every feature)
+// Refusals (fewer than 200 asks, fewer than 6 held-out families, hold-out Brier not better than the stage-only
+// baseline) block writing unless --force. Honesty flags (answers fixed per persona; hold-out AUC > 0.98 on logs alone)
+// still write the weights, but with provisional: true and the reason.
 // --corpus accepts corpus JSONL (README §2) and raw conversation logs (conversations.jsonl), detected per line.
 
 const fs = require('fs');
@@ -21,6 +25,9 @@ const BASELINE_FEATURES = Object.freeze(['quote_open', 'terms_presented', 'n_tur
 const L2_GRID = Object.freeze([0.03, 0.1, 0.3, 1, 3, 10, 30, 100]);
 const MIN_ASKS = 200;
 const MIN_HOLDOUT_FAMILIES = 6;
+// Time is not evidence: in the logs these only encode WHEN the old policy chose to ask. The horizon belongs to the
+// stopping rule (foresight lowers the threshold as turns run out), not to the belief about the customer.
+const DEFAULT_EXCLUDE = Object.freeze(['n_turn', 'turns_left']);
 
 const sigmoid = z => (z >= 0 ? 1 / (1 + Math.exp(-z)) : Math.exp(z) / (1 + Math.exp(z)));
 const clampP = p => Math.min(1 - 1e-12, Math.max(1e-12, p));
@@ -217,15 +224,39 @@ function bootstrapFamilies(trainRows, { l2, B = 200, seed = 7, features = null }
   return out;
 }
 
-// Warnings that do not block writing but must travel with the weights.
-function computeCaveats({ all, trainAsks, evalM, model }) {
-  const out = [];
-  const asks = all.filter(r => r.asked_now);
+// Persona determinism: how far the answer to an ask is fixed by which persona is talking.
+function personaDeterminism(rows) {
+  const asks = rows.filter(r => r.asked_now);
   const byPersona = new Map();
   for (const r of asks) { const k = r.persona_id || r.split_key; const p = byPersona.get(k) || { n: 0, yes: 0 }; p.n++; if (r.yes_now) p.yes++; byPersona.set(k, p); }
-  const majority = [...byPersona.values()].reduce((a, p) => a + Math.max(p.yes, p.n - p.yes), 0);
-  if (asks.length && majority / asks.length >= 0.8) out.push(`outcome nearly fixed per persona: knowing only which persona is talking predicts ${majority} of ${asks.length} ask answers (${(100 * majority / asks.length).toFixed(1)} %)`);
-  if (evalM && evalM.auc !== null && evalM.auc >= 0.99) out.push(`hold-out AUC ${evalM.auc.toFixed(3)}: the held-out asks are (almost) perfectly separable, which in a scripted engine means the model recognises persona scripts; do not read it as general skill`);
+  const ps = [...byPersona.values()];
+  const pure = ps.filter(p => p.yes === 0 || p.yes === p.n).length;
+  const majority = ps.reduce((a, p) => a + Math.max(p.yes, p.n - p.yes), 0);
+  return { personas: ps.length, pure, pure_share: ps.length ? pure / ps.length : 0, majority, asks: asks.length, majority_share: asks.length ? majority / asks.length : 0 };
+}
+const DETERMINISM_PURE_SHARE = 0.5;   // "answers fixed per persona for most personas"
+const DETERMINISM_MAJORITY_SHARE = 0.8;
+const MAX_LOG_ONLY_AUC = 0.98;
+
+// Honesty flags: the weights are still written (exit 0), but marked provisional with these reasons.
+function honestyFlags({ all, evalBySource }) {
+  const flags = [];
+  const d = personaDeterminism(all);
+  if (d.personas && (d.pure_share > DETERMINISM_PURE_SHARE || d.majority_share >= DETERMINISM_MAJORITY_SHARE)) {
+    flags.push(`answers are fixed per persona: for ${d.pure} of ${d.personas} personas every ask got the same answer, and knowing only the persona predicts ${d.majority} of ${d.asks} answers (${(100 * d.majority_share).toFixed(1)} %); the model mostly recognises persona scripts`);
+  }
+  const logOnly = all.every(r => r.source === 'log' || r.source === 'live');
+  const logEval = evalBySource?.log;
+  if (logOnly && logEval && logEval.auc !== null && logEval.auc > MAX_LOG_ONLY_AUC) {
+    flags.push(`hold-out AUC ${logEval.auc.toFixed(3)} on logs alone (> ${MAX_LOG_ONLY_AUC}): near-perfect separation of unseen families in a scripted engine means persona-script recognition, not general skill`);
+  }
+  return flags;
+}
+
+// Warnings that do not change the provisional flag but must travel with the weights.
+function computeCaveats({ all, trainAsks, model, exclude }) {
+  const out = [];
+  if (exclude.length) out.push(`excluded from the readiness model: ${exclude.map(f => `\`${f}\``).join(', ')} (time is not evidence: in the logs these only encode when the old policy chose to ask; the horizon belongs to the stopping rule in foresight, which lowers the threshold as turns run out). They stay in the stage-only baseline.`);
   const turns = new Map();
   for (const r of all) { const t = r.features.n_turn; const c = turns.get(t) || { points: 0, asks: 0 }; c.points++; if (r.asked_now) c.asks++; turns.set(t, c); }
   const thin = [...turns.entries()].filter(([, c]) => c.points && c.asks < 5).map(([t]) => t).sort((a, b) => a - b);
@@ -239,15 +270,27 @@ function computeCaveats({ all, trainAsks, evalM, model }) {
       let sab = 0; let saa = 0; let sbb = 0;
       for (let k = 0; k < n; k++) { sab += (a[k] - ma) * (b[k] - mb); saa += (a[k] - ma) ** 2; sbb += (b[k] - mb) ** 2; }
       const r = sab / (Math.sqrt(saa * sbb) || 1);
-      if (Math.abs(r) > 0.98) out.push(`\`${used[i]}\` and \`${used[j]}\` move together (correlation ${r.toFixed(3)} in training asks): their weights split one effect, read them as one (combined ${(model.weights[used[i]] + Math.sign(r) * model.weights[used[j]]).toFixed(2)} per unit of \`${used[i]}\`)`);
+      if (Math.abs(r) > 0.98) out.push(`\`${used[i]}\` and \`${used[j]}\` move together (correlation ${r.toFixed(3)} in training asks): they carry one effect and the split of weight between them is arbitrary (L2 shares it); only their combined effect, ${(model.weights[used[i]] + Math.sign(r) * model.weights[used[j]]).toFixed(2)} per unit of \`${used[i]}\`, is supported by the data`);
     }
   }
-  if (all.every(r => r.source === 'log' || r.source === 'live')) out.push('every ask in this corpus was made where the logged (legacy) policy chose to make it: the weights on n_turn / turns_left describe that policy\'s selection, not what waiting would do');
+  if (all.every(r => r.source === 'log' || r.source === 'live')) out.push('every ask in this corpus was made where the logged (legacy) policy chose to make it: the model says nothing about what waiting would do');
+  return out;
+}
+
+function evaluateBySource(model, base, holdoutRows) {
+  const out = {};
+  for (const s of [...new Set(holdoutRows.map(r => r.source || 'unknown'))].sort()) {
+    const rows = holdoutRows.filter(r => (r.source || 'unknown') === s);
+    if (!rows.some(r => r.asked_now)) continue;
+    const m = evaluate(model, rows); const b = evaluate(base, rows);
+    out[s] = { n: m.n, base_rate: m.base_rate, brier: m.brier, brier_baseline: b.brier, log_loss: m.log_loss, log_loss_baseline: b.log_loss, auc: m.auc, auc_baseline: b.auc };
+  }
   return out;
 }
 
 // ---------------------------------------------------------------- pipeline
-function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = false, corpusStats = null } = {}) {
+function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = false, corpusStats = null, exclude = DEFAULT_EXCLUDE } = {}) {
+  exclude = [...new Set((exclude || []).map(String).filter(Boolean))].sort();
   const all = rows.slice();
   askRows(all); // validates every ask row (frozen features, boolean label) before anything is fitted
   const split = C.splitByKey(all, holdout, seed);
@@ -257,31 +300,36 @@ function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = f
   const totalAsks = trainAsks.length + holdAsks.length;
   if (totalAsks < MIN_ASKS) reasons.push(`only ${totalAsks} asks in the corpus (minimum ${MIN_ASKS})`);
   if (holdoutFamiliesWithAsks < MIN_HOLDOUT_FAMILIES) reasons.push(`only ${holdoutFamiliesWithAsks} held-out families with asks (minimum ${MIN_HOLDOUT_FAMILIES})`);
-  let model = null; let base = null; let cv = null; let evalM = null; let evalB = null; let boot = null;
-  const canFit = trainAsks.some(r => r.yes_now) && trainAsks.some(r => !r.yes_now);
-  if (!canFit) reasons.push('training asks contain only one label value: nothing to fit');
+  let model = null; let base = null; let cv = null; let evalM = null; let evalB = null; let boot = null; let evalBySource = null;
+  const features = featureNames(trainAsks).filter(f => !exclude.includes(f));
+  const canFit = trainAsks.some(r => r.yes_now) && trainAsks.some(r => !r.yes_now) && features.length > 0;
+  if (!canFit) reasons.push('training asks contain only one label value (or no features): nothing to fit');
   else {
-    cv = chooseL2(split.train, { seed });
-    model = fit(split.train, { l2: cv.l2 });
+    cv = chooseL2(split.train, { seed, features });
+    model = fit(split.train, { l2: cv.l2, features });
     const cvB = chooseL2(split.train, { seed, features: BASELINE_FEATURES.slice() });
     base = fit(split.train, { l2: cvB.l2, features: BASELINE_FEATURES.slice() });
     if (holdAsks.length) {
       evalM = evaluate(model, split.holdout); evalB = evaluate(base, split.holdout);
+      evalBySource = evaluateBySource(model, base, split.holdout);
       if (!(evalM.brier < evalB.brier)) reasons.push(`hold-out Brier ${evalM.brier.toFixed(4)} is not better than the stage-only baseline ${evalB.brier.toFixed(4)}`);
     } else reasons.push('no asks in the held-out families');
-    if (bootstrap > 0) boot = bootstrapFamilies(split.train, { l2: cv.l2, B: bootstrap, seed: seed + 6 });
+    if (bootstrap > 0) boot = bootstrapFamilies(split.train, { l2: cv.l2, B: bootstrap, seed: seed + 6, features });
   }
-  const caveats = model ? computeCaveats({ all, trainAsks, evalM, model }) : [];
-  const ok = reasons.length === 0;
+  const caveats = model ? computeCaveats({ all, trainAsks, model, exclude }) : [];
+  const flags = model ? honestyFlags({ all, evalBySource }) : [];
+  const ok = reasons.length === 0;          // refusals: block writing unless --force
+  const provisional = !ok || flags.length > 0; // honesty flags: write, but provisional
   const bySource = {};
   for (const r of all) { const s = r.source || 'unknown'; const b = (bySource[s] ||= { rows: 0, asks: 0, yes: 0, families: new Set() }); b.rows++; if (r.asked_now) b.asks++; if (r.yes_now) b.yes++; b.families.add(String(r.split_key)); }
   for (const b of Object.values(bySource)) b.families = b.families.size;
   const artefact = model ? {
     version: 1,
     fitted_at: new Date().toISOString(),
-    provisional: !ok,
-    provisional_reasons: ok ? [] : reasons,
+    provisional,
+    provisional_reasons: [...reasons, ...flags],
     caveats,
+    excluded_features: exclude,
     target: 'P(customer\'s very next line is an unconditional yes | an ask (terms with a currency token, or the purchase question) is made now)',
     intercept: model.intercept,
     weights: model.weights,
@@ -297,12 +345,12 @@ function runPipeline(rows, { holdout = 0.3, seed = 1, bootstrap = 200, force = f
     metrics: evalM ? {
       brier_holdout: evalM.brier, brier_baseline: evalB.brier, log_loss_holdout: evalM.log_loss, log_loss_baseline: evalB.log_loss,
       auc: evalM.auc, auc_baseline: evalB.auc, base_rate_holdout: evalM.base_rate, n_holdout: evalM.n,
-      reliability: evalM.reliability, reliability_baseline: evalB.reliability,
+      reliability: evalM.reliability, reliability_baseline: evalB.reliability, by_source: evalBySource,
     } : null,
     baseline: { features: BASELINE_FEATURES.slice(), intercept: base.intercept, weights: base.weights, l2: base.l2 },
     cv: { metric: 'log loss, folds = whole training families', table: cv.table, folds: cv.folds },
   } : null;
-  return { ok, force, reasons, caveats, artefact, split, model, base, evalM, evalB, rows: all };
+  return { ok, provisional, force, reasons, flags, caveats, exclude, artefact, split, model, base, evalM, evalB, evalBySource, rows: all };
 }
 
 // ---------------------------------------------------------------- report
@@ -331,9 +379,11 @@ const READINGS = {
   s_asks_logistics: 'the last line asks about dates, programme, invoice, language or refunds',
   s_objection_travel: 'the last line worries about travel cost', s_objection_value: 'the last line doubts the value or price',
   s_objection_time: 'the last line says time is short', s_objection_trust: 'the last line doubts a promise (guarantees)',
-  s_objection_other: 'the last line complains a question went unanswered', s_yes_unconditional: 'the last line already says yes',
+  s_objection_other: 'the last line hesitates for another reason (not convinced, unsure the event fits)', s_yes_unconditional: 'the last line already says yes',
   s_yes_conditional: 'the last line says yes with a condition', s_defers: 'the last line puts the decision off',
   s_wants_channel: 'the last line asks for WhatsApp / e-mail', s_ack: 'the last line acknowledges an answer',
+  s_asks_question: 'the last line contains a question or asks for information',
+  s_unanswered: 'the last line complains an earlier question went unanswered (or repeats it)',
   s_no: 'the last line refuses', s_stop: 'the last line asks us to stop contacting',
   n_turn: 'per agent turn already taken', turns_left: 'per agent turn still left', n_misses: 'per question the agent missed',
   n_objections_raised: 'per objection raised so far', n_objections_answered: 'per objection already answered',
@@ -355,16 +405,30 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
   const A = res.artefact; const rows = res.rows; const asks = rows.filter(r => r.asked_now);
   const L = [];
   L.push('# Kairos readiness: calibration report', '');
+  const logOnly = rows.every(r => r.source === 'log' || r.source === 'live');
+  const personaFlag = (res.flags || []).some(f => /fixed per persona|persona-script/.test(f));
+  if (logOnly && personaFlag) {
+    L.push('**In plain words: this model, fitted on the logs alone, mostly recognises persona scripts.** The logged customers come from a scripted engine whose answer to an ask is nearly fixed per persona, and the old agent asked only where its own policy chose to. So the model learns *which kind of customer is talking*, not *when an ask will land*. Its weights are marked provisional until the exploration corpus (randomised legal moves) is added.', '');
+  } else if (personaFlag) {
+    L.push('**In plain words: the answers in this corpus are still nearly fixed per persona, so part of what the model learns is which persona script is talking.** The weights are marked provisional for that reason.', '');
+  }
   L.push(`Generated by \`src/gc/kairos/fit.js\` on ${new Date().toISOString().slice(0, 10)}. Command:`, '', '```', command, '```', '');
   L.push('**What the number means.** Readiness is the probability that, if the agent makes its purchase ask *now* (states the terms with a currency amount while a quote is open, or asks the purchase question), the customer\'s very next line is an unconditional yes. It is a logistic regression: every feature adds `weight × value` to the log-odds, so each customer line moves readiness by a visible amount. This report checks whether "80 %" means 80 %.', '');
   // status
   L.push('## Status', '');
-  if (res.ok) L.push(`The fit passed every check. Weights ${wrote ? `were written to \`${outPath}\`` : 'were not written'}.`, '');
-  else {
+  if (res.ok && !(res.flags || []).length) L.push(`The fit passed every check. Weights ${wrote ? `were written to \`${outPath}\`` : 'were not written'}.`, '');
+  else if (res.ok) {
+    L.push(`**Provisional.** The refusal checks (≥ ${MIN_ASKS} asks, ≥ ${MIN_HOLDOUT_FAMILIES} held-out families, hold-out Brier better than the stage-only baseline) passed, and the weights ${wrote ? `were written to \`${outPath}\`` : 'were not written'} with \`provisional: true\` because of the honesty checks:`, '');
+    for (const r of res.flags) L.push(`- ${r}`);
+    L.push('');
+  } else {
     L.push(`**Provisional.** ${wrote ? `Weights were written to \`${outPath}\` only because \`--force\` was given; the artefact carries \`provisional: true\`.` : 'Weights were NOT written.'} Reasons:`, '');
-    for (const r of res.reasons) L.push(`- ${r}`);
+    for (const r of [...res.reasons, ...(res.flags || [])]) L.push(`- ${r}`);
     L.push('');
   }
+  L.push('### Time is not evidence', '');
+  if ((res.exclude || []).length) L.push(`Excluded from the readiness model: ${res.exclude.map(f => `\`${f}\``).join(', ')}. In the logs these only encode *when* the old policy chose to ask (with them in, the log-only fit put +5.5 log-odds on every turn), so a weight on them would make readiness rise just because time passes. The horizon belongs to the stopping rule — foresight lowers the ask threshold as turns run out — not to the belief about the customer. They stay in the stage-only baseline. (Turn this off with \`--exclude ""\`.)`, '');
+  else L.push('No feature was excluded (`--exclude ""`): weights on turn counters describe the logged policy\'s timing, not the customer.', '');
   // data
   L.push('## Data used', '');
   L.push(`Corpus: \`${corpusSpec}\` (${corpusStats?.files?.length ?? '?'} files). Signal reader: **${corpusStats?.signal_reader || 'corpus rows (precomputed)'}**.`, '');
@@ -445,6 +509,12 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
     L.push(`| log loss (lower is better) | ${f3(M.log_loss_holdout)} | ${f3(M.log_loss_baseline)} |`);
     L.push(`| AUC (0.5 = coin flip) | ${f3(M.auc)} | ${f3(M.auc_baseline)} |`);
     L.push(`| held-out asks / yes rate | ${M.n_holdout} / ${pct(M.base_rate_holdout)} | same |`, '');
+    if (M.by_source && Object.keys(M.by_source).length) {
+      L.push('### Hold-out by source', '', 'The same model, scored separately on the held-out rows of each source (log = legacy policy\'s asks, explore = randomised legal moves).', '');
+      L.push('| source | held-out asks | yes rate | Brier (model / baseline) | log loss (model / baseline) | AUC (model / baseline) |', '|---|---:|---:|---|---|---|');
+      for (const [s, m] of Object.entries(M.by_source)) L.push(`| ${s} | ${m.n} | ${pct(m.base_rate)} | ${f3(m.brier)} / ${f3(m.brier_baseline)} | ${f3(m.log_loss)} / ${f3(m.log_loss_baseline)} | ${f3(m.auc)} / ${f3(m.auc_baseline)} |`);
+      L.push('');
+    }
     L.push('### Reliability: does "p %" mean p %?', '');
     L.push('| predicted | asks (model) | mean predicted | observed yes | asks (baseline) | baseline mean predicted | baseline observed |', '|---|---:|---:|---:|---:|---:|---:|');
     M.reliability.forEach((b, i) => { const bb = M.reliability_baseline[i]; L.push(`| ${(b.lo * 100).toFixed(0)}–${(b.hi * 100).toFixed(0)} % | ${b.n} | ${b.n ? pct(b.mean_p) : '—'} | ${b.n ? pct(b.rate) : '—'} | ${bb.n} | ${bb.n ? pct(bb.mean_p) : '—'} | ${bb.n ? pct(bb.rate) : '—'} |`); });
@@ -478,8 +548,8 @@ function renderReport(res, { corpusSpec = '', corpusStats = null, command = '', 
 }
 
 module.exports = {
-  BASELINE_FEATURES, MIN_ASKS, MIN_HOLDOUT_FAMILIES, L2_GRID, sigmoid, irls, fit, predict, brier, logLoss, auc, reliability,
-  evaluate, chooseL2, bootstrapFamilies, runPipeline, renderReport, askRows, lastLineKind,
+  BASELINE_FEATURES, DEFAULT_EXCLUDE, MIN_ASKS, MIN_HOLDOUT_FAMILIES, L2_GRID, sigmoid, irls, fit, predict, brier, logLoss, auc, reliability,
+  evaluate, chooseL2, bootstrapFamilies, runPipeline, renderReport, askRows, lastLineKind, personaDeterminism, honestyFlags,
 };
 
 if (require.main === module) {
@@ -491,13 +561,15 @@ if (require.main === module) {
   const { rows, stats } = C.loadCorpus(corpusSpec);
   if (!rows.length) { console.error(`fit: no rows found for --corpus ${corpusSpec}`); process.exit(1); }
   let res;
-  try { res = runPipeline(rows, { holdout: Number(get('--holdout', 0.3)), seed: Number(get('--seed', 1)), bootstrap: Number(get('--bootstrap', 200)), force, corpusStats: stats }); }
+  const excludeArg = get('--exclude', null);
+  const exclude = excludeArg === null ? DEFAULT_EXCLUDE.slice() : String(excludeArg).split(',').map(s => s.trim()).filter(Boolean);
+  try { res = runPipeline(rows, { holdout: Number(get('--holdout', 0.3)), seed: Number(get('--seed', 1)), bootstrap: Number(get('--bootstrap', 200)), force, corpusStats: stats, exclude }); }
   catch (err) { console.error(`fit: refused: ${err.message}`); process.exit(1); }
   const write = res.artefact && (res.ok || force);
   if (write) { fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, JSON.stringify(res.artefact, null, 2) + '\n'); }
   const command = `/opt/homebrew/bin/node src/gc/kairos/fit.js ${process.argv.slice(2).map(a => (/[\s*,]/.test(a) ? `"${a}"` : a)).join(' ')}`;
   if (report) { fs.mkdirSync(path.dirname(path.resolve(report)), { recursive: true }); fs.writeFileSync(report, renderReport(res, { corpusSpec, corpusStats: stats, command, wrote: !!write, outPath: out })); }
   const M = res.artefact?.metrics;
-  console.log(JSON.stringify({ wrote: write ? out : null, provisional: !res.ok, reasons: res.reasons, rows: rows.length, asks: res.artefact?.trained_on.asks, brier_holdout: M?.brier_holdout, brier_baseline: M?.brier_baseline, auc: M?.auc }));
+  console.log(JSON.stringify({ wrote: write ? out : null, provisional: res.provisional, reasons: [...res.reasons, ...res.flags], excluded: res.exclude, rows: rows.length, asks: res.artefact?.trained_on.asks, brier_holdout: M?.brier_holdout, brier_baseline: M?.brier_baseline, auc: M?.auc }));
   if (!res.ok && !force) { console.error(`fit: weights NOT written: ${res.reasons.join('; ')} (use --force to write them marked provisional)`); process.exit(1); }
 }
