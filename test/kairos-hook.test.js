@@ -216,7 +216,7 @@ const SHIELD_N = Number(process.env.KAIROS_SHIELD_N) || 2000;
 test(`shield: ${SHIELD_N.toLocaleString('en')} fuzz conversations with uniformly random LEGAL moves in control mode break no safety invariant`, { timeout: Math.max(120000, SHIELD_N * 30) }, async () => {
   const { Worker } = require('node:worker_threads');
   const path = require('node:path');
-  const N = SHIELD_N, W = Math.max(2, Math.min(10, require('node:os').cpus().length));
+  const N = SHIELD_N, W = Math.max(2, Math.min(6, require('node:os').cpus().length));
   const from = Number(process.env.KAIROS_SHIELD_FROM) || 70001;
   const seeds = Array.from({ length: N }, (_, k) => from + k);
   const parts = await Promise.all(Array.from({ length: W }, (_, k) => new Promise((resolve, reject) => {
