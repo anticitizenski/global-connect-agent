@@ -2633,3 +2633,6 @@ function withTimeout(promise, ms) {
 }
 
 module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, detectLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms };
+// Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
+Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
+  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent });

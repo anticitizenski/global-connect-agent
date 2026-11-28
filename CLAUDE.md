@@ -1,1 +1,1 @@
-Read and follow AGENTS.md, then TEAM.md, PLAN.md and SPEC.md before doing anything in this repo.
+Read and follow AGENTS.md (it points to docs/STATUS.md first) before doing anything in this repo.

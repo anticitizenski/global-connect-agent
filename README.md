@@ -1,59 +1,69 @@
-# Global Connect — AI-агент по продаже билетов
+# Global Connect — an autonomous AI sales agent
 
-YC Ayı Hackathonu (QNBEYOND, 28–29.11.2026). Команда: Макс, Селим. Агенты: Claude (координация, проверка), Codex (пишет код).
+Hackathon entry, YC Ayı Hackathonu (QNBEYOND, Istanbul, 28–29.11.2026). Team: Max and Selim.
 
-**Начни отсюда:** этот файл → [TEAM.md](TEAM.md) (кто что делает) → [PLAN.md](PLAN.md) (логика и план) → [SPEC.md](SPEC.md) (технический контракт) → [AGENTS.md](AGENTS.md) (правила для агентов).
+The agent sells tickets for the fictional event "Girişimciler Global Connect 2027" to synthetic customers in the
+organizers' sandbox. It calls the customer (an AI-to-AI text call), follows up on WhatsApp or e-mail, asks the server
+for a quote, books exactly one order after an unconditional yes, and keeps the CRM record up to date. Prices come only
+from server quotes. Consent comes only from the server. No real person and no real data are ever involved.
 
-## Задача в двух словах
+**Shipped code: `src/gc/` only.** `src/live`, `src/seller`, the old stack in `src/sim` and `src/ui` are earlier
+experiments and are not shipped.
 
-Организаторы дали сервер с 1000 синтетических турецких фаундеров (550 США, 350 Европа/UK, 100 прочие). Наш агент 21 игровой день (1 реальный час = 1 день, примерно с 17:00 сб до 14:00 вс, без пропусков ночью) продаёт им билеты на вымышленный ивент в Стамбуле через 3 канала: звонок AI-to-AI (`/simulations`), WhatsApp и e-mail (`/messages`). Цены только с сервера (`/quotes`), заказ только после «да» (`/orders/confirm`), запись в CRM (`/leads`).
+## Results so far
 
-- **25 баллов из 100 ставит песочница** на скрытых сценариях: правильный оффер и билет, один заказ, уважение отписки, follow-up через правильный канал. Остальное — жюри (AI 20, техническая глубина 15, …).
-- **Красные линии:** реальный человек или реальные данные = 0 баллов; не работает один из 3 каналов = максимум 50.
-- **Сдача:** вс 16:00. Топ-5 питчат в 17:30.
+| What | Result | Source |
+|---|---|---|
+| 10 open scenarios, live sandbox, agent v1 (28.11 18:33) | 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json) |
+| Same, after the organizers changed the lead API (21:52, before our migration) | 3 / 10, 0 violations: the agent found no consent and stayed silent | [open-scenarios-2152-before-api-migration.json](docs/evidence/open-scenarios-2152-before-api-migration.json) |
+| Same, after the migration (22:27) | 8 / 10; causes and fixes in progress | [docs/STATUS.md](docs/STATUS.md) |
+| Tests (offline, against a local twin of the sandbox) | 903 green | `npm test` |
+| Seller model bake-off: 4 models × all effort levels on 40 personas | every model wins the same 17 of 40; 8.92 USD | [model-bakeoff-v2.md](docs/evidence/model-bakeoff-v2.md) |
+| Live rehearsal on 65 personas | 40 % of 60 pilot conversations won, 0 audit entries | [rehearsal-report.md](docs/evidence/rehearsal-report.md) |
+| Offline fuzzing of the safety layer | about 1.33 million conversations | [fuzz-report.md](docs/evidence/fuzz-report.md) |
+| Live fault drills (lost confirm, sold out, opt-out) | one order, no order, silence | [hidden-scenario-drills.md](docs/evidence/hidden-scenario-drills.md) |
+| Possible hidden scenarios, catalogued and turned into tests | 109 + 21 from a reviewer | [CATALOGUE.md](docs/hidden-scenarios/CATALOGUE.md) |
 
-Все материалы кейса: [docs/case/](docs/case/) — официальные слайды (PDF и текст), наши записи задания, правил, хинтов и контекста ивента.
+The bake-off result matters: the sandbox customer is a keyword automaton, so the outcome is set by the agent's
+order of actions, not by the model's prose. That is why the work went into the decision logic below.
 
-## Наш подход
+## How to run
 
-1. **Продавец** (главный модуль): ведёт клиента по карточке, звонок выясняет потребность, follow-up по плану на 21 день, «купите?» только когда готовность выше порога и один раз.
-2. **Каналы:** одни ворота для всех отправок. Внутри все защиты: отписка по каналу, лимит касаний, ключ повтора, цифры только из оффера, заказ только после «да».
-3. **CRM:** карточки, история всех каналов, офферы, заказы, журнал. Потом дашборд для жюри.
-4. **Судья:** каждый игровой день разбирает разговоры (факты считает код, выводы AI с цитатами), правит плейбук и пороги на завтра. Сам проверяется на «правде» наших персон.
-5. **Двойники 1000 персон:** после получения API копируем профили и тестируем тактику без лимитов перед каждым реальным часом.
+Node 24 or newer, no npm dependencies. Keys live in `.env` (never in git): `GC_API_BASE_URL`, `GC_API_KEY` and a
+model key.
 
-Логика с доски команды (TR = P × Q, тип клиента по звонку, вес пакета, порог уверенности, стоп-краны) — в [PLAN.md](PLAN.md), раздел «Логика Продавца».
-
-Многое переносим из нашей рабочей CRM (продажи медицинского туризма): принципы в [docs/CRM-PRACTICES.md](docs/CRM-PRACTICES.md). Сам код той CRM в репозиторий не кладём.
-
-## Статус (сб 28.11, 17:30)
-
-| Что | Статус |
-|---|---|
-| План, контракт, правила для агентов, синхронизация | готово |
-| Персоны (1000, ровно по квотам) и Судья | готово, 44 теста проходят |
-| Подключение к модели, база, стоп-краны, проверка цен, Продавец, ворота, поддельный API | пишет Codex A |
-| Модель через подписку ChatGPT вместо платного API (`tasks/A2.md`) | следующий шаг после Codex A |
-| Общий прогон: персоны × дни → Судья → плейбук → прогон | после Codex A |
-| Настоящий API организаторов | ждём спецификацию, потом около 40 минут |
-| Дашборд CRM для жюри | свободно, предложено Селиму |
-| Питч | свободно, предложено Селиму |
-
-## Решения, которые уже приняты
-
-- Стек: Node 24, без npm-зависимостей, SQLite, тесты `npm test`.
-- Модель агента: через подписку ChatGPT (`codex exec`), платный ключ API только запасной вариант. Код пишет Codex на gpt-6-astra.
-- Ключи никогда не идут через git: только в `.env` у каждого, передаём лично.
-- Синхронизация каждые 5 минут (`scripts/sync.sh`), коммит только при зелёных тестах, без force-push.
-
-## Открытые вопросы к организаторам
-
-Ссылка на API; лимит касаний на персону или на команду; входит ли звонок в лимит; держат ли билет отдельным запросом перед `/orders/confirm`; что сдаём в 16:00. Ответы пишем в [TEAM.md](TEAM.md).
-
-## Запуск
-
-```bash
-npm test
+```sh
+npm test                                   # all tests, offline, no keys needed
+node src/gc/serve.js --dry                 # read-only: what the agent would do on the current run
+node scripts/live10.js 10                  # dev cycle: reset the DEV run → agent for 10 min → /dev/evaluate
+node scripts/night-loop.js --until 08:00   # the same cycle on a schedule (dev run only)
 ```
 
-Подробности запуска агента появятся, когда будет готов общий прогон.
+The watcher `src/gc/serve.js` is the agent for a judged run: it notices the hidden run, works every lead once and
+then answers incoming events. Exactly one watcher may run for the whole team. Instructions: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+## Kairos, the decision core (in five lines)
+
+1. **Shield** — hard guards that nothing can override: consent from the server, prices from quotes, one order, every sentence checked.
+2. **Sensor** — each customer line becomes named signals ("asks price", "defers", "conditional yes"…), via the OpenAI Decisions API with a rule fallback.
+3. **Readiness** — a logistic regression gives one number: the probability that an ask made now gets an unconditional yes. It is calibrated and reported.
+4. **Foresight** — Monte-Carlo futures on a customer model learned from logs: ask when asking now is worth more than waiting.
+5. **Arena** — self-play against an adversarial customer; a new version is promoted only if it is not worse on held-out scenarios.
+
+Built tonight, in shadow mode first. Details and what is honest to claim: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Map of the docs
+
+| File | What it is |
+|---|---|
+| [docs/STATUS.md](docs/STATUS.md) | The single state page: what works now, tonight's checklist, who runs what (Russian) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kairos on one page, for the jury |
+| [AGENTS.md](AGENTS.md) | Rules for every coding agent in this repo |
+| [TEAM.md](TEAM.md) | The team's inbox: requests, server task queue, organizers' answers (Russian) |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Running the watcher on the server |
+| [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Each organizer rule → the code that enforces it → the proof |
+| [docs/api/REAL-CONTRACT.md](docs/api/REAL-CONTRACT.md), [docs/api/customer-engine.md](docs/api/customer-engine.md) | The real API and how the sandbox customer behaves |
+| [docs/EXPLAINED-RU.md](docs/EXPLAINED-RU.md) | Everything in plain Russian |
+| [docs/case/](docs/case/) | The official case slides and our notes from the briefing |
+| [docs/evidence/](docs/evidence/) | Raw evidence behind every number above |
+| [docs/archive/](docs/archive/) | Superseded plans and notes |
