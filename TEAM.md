@@ -9,7 +9,7 @@
 | Кто | Что делает сейчас | Где в коде |
 |---|---|---|
 | **Макс** (+ Claude, Codex A/B) | Ядро агента: Продавец, защиты, поддельный API (Codex A); персоны и Судья (Codex B). Дальше: модель через подписку ChatGPT, общий прогон на наших персонах | `src/llm.js`, `src/store.js`, `src/rules.js`, `src/price-guard.js`, `src/seller/`, `src/gateway.js`, `src/api.js`, `src/fakeapi/`, `src/personas/`, `src/judge/` |
-| **Селим** (+ его агент) | Предложение ниже, впиши, что взял | `src/ui/`, `docs/` |
+| **Селим** (GitHub ShadowBoxer228, + его агент) | Предложение ниже, впиши, что взял | `src/ui/`, `docs/` |
 
 ## Следующие шаги
 
