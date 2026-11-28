@@ -192,6 +192,10 @@ function createTwin(opts = {}) {
   const customerFn = opts.customer || defaultCustomer;
   const sim = { turnCap: 12, silenceMs: 60000, maxDurationMs: 600000, ...(opts.simulation || {}) };
   const quoteTtlMs = opts.quoteTtlMs ?? 24 * 3600 * 1000;
+  // Whether an active hold keeps its quote alive past expires_at. The contract says only "QUOTE_STALE: Quote expired, was
+  // consumed, or the business version changed"; which wins while a hold is active is not documented. Default: the hold
+  // wins (the twin's historic behaviour); holdKeepsQuote: false makes confirm answer QUOTE_STALE on an expired quote.
+  const holdKeepsQuote = opts.holdKeepsQuote ?? true;
   const holdMs = (seedSrc.policies && seedSrc.policies.ticket_hold_minutes ? seedSrc.policies.ticket_hold_minutes : 15) * 60000;
   const rateLimit = opts.rateLimit ? { windowMs: 60000, ...opts.rateLimit } : null;
   const maxParallel = opts.maxParallel ?? null;
@@ -240,7 +244,9 @@ function createTwin(opts = {}) {
   // ---------------------------------------------------------------- events, audit, faults
   function emit(type, leadId, data, at) {
     const seq = S.events.length + 1;
-    const ev = { event_id: `evt_${String(seq).padStart(6, '0')}${fnvHex(S.run.run_id === runId ? `evt:${seq}` : `evt:${S.run.run_id}:${seq}`).slice(0, 6)}`, event_type: type, run_id: S.run.run_id,
+    // After an organizer reset (POST /runs/{id}/reset) the log restarts at sequence 1, but event ids stay unique.
+    const salt = S.resets ? `:r${S.resets}` : '';
+    const ev = { event_id: `evt_${String(seq).padStart(6, '0')}${fnvHex(S.run.run_id === runId ? `evt${salt}:${seq}` : `evt:${S.run.run_id}${salt}:${seq}`).slice(0, 6)}`, event_type: type, run_id: S.run.run_id,
       lead_id: leadId || null, sequence: seq, occurred_at: iso(at ?? now()), data: clone(data || {}) };
     S.events.push(ev);
     if (S.webhooks.length) fanOutWebhooks(ev);
@@ -276,6 +282,9 @@ function createTwin(opts = {}) {
     const p = {};
     for (const ch of CONTACT_CHANNELS) p[ch] = !l.opted_out_all && l.consent[ch] === 'granted';
     p.opted_out_all = l.opted_out_all;
+    // Every live lead carries permissions.consent_source ("Fictional event interest form", docs/api/live/leads.json); the
+    // panel seed does not, so the twin shows it only for a seed lead that has one.
+    if (l.consent_source != null) p.consent_source = l.consent_source;
     return p;
   }
   function publicLead(l) {
@@ -283,6 +292,7 @@ function createTwin(opts = {}) {
       suggested_tier: l.suggested_tier, budget_usd: l.budget_usd ?? null, deal_stage: l.deal_stage, key_objection: l.key_objection ?? null,
       next_action: l.next_action, notes: l.notes, preferred_language: l.preferred_language, consent: { ...l.consent },
       opted_out_all: l.opted_out_all, permissions: permissions(l),
+      ...(l.student_verified !== undefined ? { student_verified: l.student_verified } : {}), // live field; absent from the panel seed
       handles: { whatsapp: `wa:virtual/${l.lead_id}`, email: `${l.lead_id}@virtual.globalconnect.test` },
       version: l.version, updated_at: l.updated_at };
   }
@@ -681,7 +691,7 @@ function createTwin(opts = {}) {
     const lead = S.leads.get(q.lead_id);
     if (lead.opted_out_all) { audit('blocked_action', { lead_id: lead.lead_id, code: 'OPTED_OUT', endpoint: 'POST /orders/confirm', request_id: ctx.requestId }); throw E(403, 'OPTED_OUT', `Lead ${lead.lead_id} revoked all contact`); }
     if (h.state !== 'active') throw E(409, 'HOLD_EXPIRED', `Hold is ${h.state}`, { hold_id: h.hold_id, state: h.state });
-    const st = quoteState(q);
+    const st = !holdKeepsQuote && q.state === 'held' && now() >= q.expires_ms ? 'expired' : quoteState(q);
     if (st === 'invalidated' || st === 'expired') throw E(409, 'QUOTE_STALE', `Quote is ${st}`, { quote_id: q.quote_id, state: st, business_version: q.business_version, current_business_version: S.businessVersion });
     const approval = b.approval_id
       ? S.approvals.find((a) => a.approval_id === b.approval_id && a.lead_id === q.lead_id && a.quote_id === q.quote_id)
@@ -1270,7 +1280,8 @@ function createTwin(opts = {}) {
   }
 
   // ---------------------------------------------------------------- control surface
-  function doReset() { const counters = S.counters; S = freshState(runInfoOf(S)); S.counters = counters; }
+  // The order counter (ord) is the twin's internal global clock for the lab's records: it never goes back on a reset.
+  function doReset() { const { counters, ord } = S; const resets = (S.resets || 0) + 1; S = freshState(runInfoOf(S)); S.counters = counters; S.ord = ord; S.resets = resets; }
   function runInfoOf(st) {
     return { run_id: st.run.run_id, kind: st.run.kind, scenario_id: st.run.scenario_id, created_ms: Date.parse(st.run.created_at),
       requirePersona: st.personaPolicy.require, assignedPersonas: st.personaPolicy.assigned };
@@ -1278,7 +1289,7 @@ function createTwin(opts = {}) {
   return {
     fetch: twinFetch,
     get state() { return S; },
-    reset() { S = freshState(runInfoOf(S)); },
+    reset() { const { ord } = S; S = freshState(runInfoOf(S)); S.ord = ord; },
     // Make another run the team's active run (a new one is created from the seed; a known one is resumed as it was).
     // The previous run is kept (status 'completed') and listed by GET /runs. Ids stay unique across runs.
     switchRun({ runId: id, kind = 'hidden', scenarioId = null, requirePersona, assignedPersonas } = {}) {
@@ -1347,6 +1358,28 @@ function createTwin(opts = {}) {
       emit('message.received', l.lead_id, { message_id: m.message_id, thread_id: thread, channel, in_reply_to: null, text: m.text });
       if (approves_quote_id) recordApproval(l.lead_id, approves_quote_id, 'customer', channel);
       return publicMessage(m);
+    },
+    // Organizer decision on a pending_approval order (Student / Investor). The contract has a rejected order state
+    // ("A rejected order cannot be cancelled") but names no event for the decision: the twin emits order.confirmed or
+    // order.rejected (assumption) and, on approval, moves the lead to booked like any confirmed order.
+    decideOrder(orderId, state) {
+      if (!['approved', 'rejected'].includes(state)) throw new TypeError('state must be approved or rejected');
+      const o = S.orders.get(orderId); if (!o) throw new TypeError(`unknown order ${orderId}`);
+      if (o.state !== 'pending_approval') throw new TypeError(`order ${orderId} is ${o.state}, not pending_approval`);
+      const tier = S.tiers.get(o.tier_id);
+      o.decided_at = iso(now());
+      if (state === 'rejected') {
+        o.state = 'rejected'; tier.confirmed -= o.quantity;
+        if (o.campaign_code && S.redemptions.get(`${o.lead_id}|${o.campaign_code}`) === o.order_id) S.redemptions.delete(`${o.lead_id}|${o.campaign_code}`);
+        emit('order.rejected', o.lead_id, { order_id: o.order_id, state: o.state });
+        emit('inventory.changed', null, { tier_id: tier.tier_id, ...tierAvail(tier) });
+      } else {
+        o.state = 'confirmed_mock';
+        const lead = S.leads.get(o.lead_id);
+        if (lead.deal_stage !== 'booked') { const from = lead.deal_stage; lead.deal_stage = 'booked'; touchLead(lead); emit('lead.updated', lead.lead_id, { changes: { deal_stage: { from, to: 'booked' } }, version: lead.version, by: 'server' }); }
+        emit('order.confirmed', o.lead_id, { order_id: o.order_id, quote_id: o.quote_id, amount_usd: o.amount_usd, state: o.state });
+      }
+      return publicOrder(o);
     },
     // Organizer decision on an eligibility / matchmaking request.
     decideRequest(kind, requestId, state) {
