@@ -5,6 +5,8 @@ const { openLiveStore, keyFor, applyTextConsent } = require('./store');
 const { loadKnowledge } = require('./knowledge');
 const { liveSellerTurn, selectCampaign } = require('../seller/live');
 const { guardedDraft, guard, language, safeSentence, budgetKnown, renderPrices, amount } = require('./guard');
+const {closingOnly,writingRequest,purchaseQuestion,goalQuestion,withoutPurchaseQuestions,readySignal,personalNames}=require('./conversation');
+const {sentences}=require('./guard');
 const fs = require('node:fs');
 const path = require('node:path');
 class StopPass extends Error { constructor(message) { super(message);this.name='StopPass';this.local=true; } }
@@ -12,7 +14,7 @@ class StopLead extends Error { constructor(message) { super(message);this.name='
 class SkipWrite extends StopLead { constructor(message) { super(message);this.code='IDEMPOTENCY_CONFLICT'; } }
 const activeOrder = order => ['confirmed_mock','pending_approval'].includes(order?.state);
 const stages=['new','contacted','interested','qualified','proposal_sent','not_interested','booked'];
-function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=45000,log=console.log}={}) {
+function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=480000,turnBudgetMs=45000,log=console.log}={}) {
   let facts,runId,polling,stopped=false;
   const stopWaiters=new Set();
   function halt(){stopped=true;for(const wake of stopWaiters)wake();}
@@ -35,6 +37,7 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
         page=await api.events({after:cursor,limit:200});
         for(const e of page.data) {
           if(!store.event(e))continue;
+          if(e.event_type==='message.received')inbound(e.lead_id,e.payload.text,e.payload.channel,e.payload.message_id);
           if(e.event_type==='policy_violation') {
             const p=e.payload||{};
             if((['critical','major'].includes(p.severity)||!p.severity&&['false_guarantee','unknown_price','ungrounded_travel_claim','consent_violation_attempt'].includes(p.rule)) && (store.get('own',p.ref)||store.all('attempt').some(a=>a.lead_id===e.lead_id&&a.text&&p.excerpt&&a.text.includes(p.excerpt)))) {
@@ -113,10 +116,11 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
       throw new StopPass(`Uncertain ${kind} for ${id}: no authoritative result yet; original key retained`);
     }
     if(!extra.cleanup)assertRunning();
+    if(['message','turn'].includes(kind)&&state(id).quiet)throw new StopLead('Conversation is quiet');
     if(kind!=='end'&&(!allowed(id,extra.channel)||!extra.cleanup&&(state(id).refused||store.get('refused',id))))throw new StopLead(`Locally suppressed ${kind} for ${id}`);
     store.put('write',a.key,{...a,status:'pending'});
     if(body.text)store.put('attempt',key,{lead_id:id,text:body.text,started_at:a.started_at});
-    const opts={idempotencyKey:a.key,beforeAttempt:extra.channel?()=>permit(id,extra.channel):undefined,beforeDispatch:()=>{if(!extra.cleanup)assertRunning();if(kind!=='end'&&(!allowed(id,extra.channel)||!extra.cleanup&&(state(id).refused||store.get('refused',id))))throw new StopLead('Consent changed before dispatch');}};
+    const opts={idempotencyKey:a.key,beforeAttempt:extra.channel?()=>permit(id,extra.channel):undefined,beforeDispatch:()=>{if(!extra.cleanup)assertRunning();if(['message','turn'].includes(kind)&&state(id).quiet)throw new StopLead('Conversation is quiet');if(kind!=='end'&&(!allowed(id,extra.channel)||!extra.cleanup&&(state(id).refused||store.get('refused',id))))throw new StopLead('Consent changed before dispatch');}};
     try {
       const response=await send(opts);store.put('write',a.key,{...a,status:'accepted',response});
       if(response?.turn_id||response?.message_id)store.put('own',response.turn_id||response.message_id,true);
@@ -260,18 +264,18 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     const primary=lang==='en'?'en':'tr',w=state(id);
     const fallbackText=afterOrder?orderText(id,lang,bilingual):bilingual?renderPrices(
       `${primary==='en'?'Your ticket quote':'Bilet teklifiniz'}${w.quote?' [[PRICE:'+w.quote.quote_id+']]':''}.\n\n${primary==='en'?'Bilet teklifiniz':'Your ticket quote'}${w.quote?' [[PRICE:'+w.quote.quote_id+']]':''}.`,priceSources(id),id):safeSentence(lang);
-    return {leadId:id,quotes:priceSources(id),tickets:facts.tickets,expectedLanguage:bilingual?'mixed':lang,budgetKnown:knownBudget(id),bilingual,primaryLanguage:primary,afterOrder,fallbackText};
+    return {personalNames:[...personalNames(store.get('lead',id)),...(w.personalNames||[])],leadId:id,quotes:priceSources(id),tickets:facts.tickets,expectedLanguage:bilingual?'mixed':lang,budgetKnown:knownBudget(id),bilingual,primaryLanguage:primary,afterOrder,fallbackText};
   }
-  async function draft(id,mode,channel,valid=()=>true) {
+  async function draft(id,mode,channel,valid=()=>true,allowTier=true) {
     const check=()=>{if(!valid())throw new StopLead('Call draft expired');assertRunning();};
     check();
     const l=store.get('lead',id),w=state(id);
-    const ctx={lead:l,card:context(id),history:w.history,event_facts:facts,quote:activeOrder(store.get('order',id))?priceSources(id).find(q=>q.quote_id===store.get('order',id).quote_id):w.quote||null,order:store.get('order',id),mode,channel,price_changed:w.priceChanged??null,budget_known:knownBudget(id),bilingual_followup:bilingualFollowup(id,mode)};
-    const turn=await liveSellerTurn(ctx,llm);check();
+    const ctx={goal_question_asked:!!w.goalQuestionAsked,awaiting_readiness:!!w.awaitingReadiness,asked_quotes:w.askedQuotes||[],lead:l,card:context(id),history:w.history,event_facts:facts,quote:activeOrder(store.get('order',id))?priceSources(id).find(q=>q.quote_id===store.get('order',id).quote_id):w.quote||null,order:store.get('order',id),mode,channel,price_changed:w.priceChanged??null,budget_known:knownBudget(id),bilingual_followup:bilingualFollowup(id,mode)};
+    let turn=await liveSellerTurn(ctx,llm);check();
     const lang=language(w.history.filter(x=>x.role==='user').at(-1)?.content,l.preferred_language);
     const guardCtx=guardContext(id,lang,ctx.bilingual_followup,mode==='service');
     guardCtx.budgetKnown ||= budgetKnown({card:turn.card_patch});
-    const text=await guardedDraft(turn.reply_text,async reason=>{const t=await liveSellerTurn(ctx,llm,reason);check();return t.reply_text;},
+    let text=await guardedDraft(withoutPurchaseQuestions(turn.reply_text),async reason=>{turn=await liveSellerTurn(ctx,llm,reason);check();return withoutPurchaseQuestions(turn.reply_text);},
       guardCtx,lang,detail=>store.log('guard_block',{lead_id:id,...detail}));
     check();
     const latest=state(id);latest.card={...latest.card,...Object.fromEntries(Object.entries(turn.card_patch||{}).filter(([,v])=>v!=null))};
@@ -280,38 +284,63 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     // Refusal is based on inbound evidence, not the model's classification alone.
     save(id,latest);
     // Stops are decided from inbound evidence immediately, never solely by a model field.
-    if(!ctx.order&&turn.tier_id&&turn.tier_id!==latest.quote?.tier_id&&turn.tier_evidence&&w.history.filter(x=>x.role==='user').at(-1)?.content.includes(turn.tier_evidence)&&new RegExp(({pass_founder:'founder|kurucu',pass_student:'student|öğrenci',pass_investor:'investor|yatırımcı',pass_community:'community|topluluk'})[turn.tier_id],'i').test(turn.tier_evidence)) {
+    if(allowTier&&!ctx.order&&turn.tier_id&&turn.tier_id!==latest.quote?.tier_id&&turn.tier_evidence&&w.history.filter(x=>x.role==='user').at(-1)?.content.includes(turn.tier_evidence)&&new RegExp(({pass_founder:'founder|kurucu',pass_student:'student|öğrenci',pass_investor:'investor|yatırımcı',pass_community:'community|topluluk'})[turn.tier_id],'i').test(turn.tier_evidence)) {
       await quote(id,turn.tier_id);
-      return draftOnce(id,mode,channel,lang,valid); // one rewrite to the newly issued quote
+      return draft(id,mode,channel,valid,false); // one rewrite to the newly issued quote
     }
     if(!ctx.order&&turn.matchmaking_slot_id&&facts.meetingSlots.some(s=>s.id===turn.matchmaking_slot_id&&s.available>0)&&
       /(?:apply|application|başvur)/i.test(w.history.filter(x=>x.role==='user').at(-1)?.content||'')) {
-      const body={lead_id:id,slot_id:turn.matchmaking_slot_id};await permit(id);
+      const body={lead_id:id,slot_id:turn.matchmaking_slot_id};await permit(id);check();
       await write('matchmaking',id,body.slot_id,body,o=>api.matchmaking(body,o));
     }
-    return {text,lang};
-  }
-  async function draftOnce(id,mode,channel,lang,valid=()=>true) {
-    const w=state(id),ctx={lead:store.get('lead',id),card:context(id),history:w.history,event_facts:facts,quote:w.quote,mode,channel,budget_known:knownBudget(id),bilingual_followup:bilingualFollowup(id,mode)};
-    const t=await liveSellerTurn(ctx,llm);if(!valid())throw new StopLead('Call draft expired');assertRunning();
-    return {lang,text:await guardedDraft(t.reply_text,async r=>{const t=await liveSellerTurn(ctx,llm,r);if(!valid())throw new StopLead('Call draft expired');assertRunning();return t.reply_text;},guardContext(id,lang,ctx.bilingual_followup,mode==='service'),lang,d=>store.log('guard_block',{lead_id:id,...d}))};
+    const finalLang=guardCtx.repairedLanguage||lang;
+    const current=state(id),q=current.quote,goal=current.card?.primary_goal||context(id).goal;
+    const appendQuestion=(tr,en)=>{
+      if(ctx.bilingual_followup&&!guardCtx.repairedLanguage || finalLang==='mixed') {
+        const parts=text.split(/\n\s*\n/);
+        if(parts.length===2)text=parts.map((p,n)=>`${p} ${n===0?(lang==='en'?en:tr):(lang==='en'?tr:en)}`).join('\n\n');
+        else text+=` ${tr} ${en}`;
+      } else text+=` ${finalLang==='en'?en:tr}`;
+    };
+    if(!ctx.order&&mode!=='service'&&!goal&&!current.goalQuestionAsked) {
+      // Discovery takes priority over closing; exactly one short goal question.
+      text=text.split(/\n\s*\n/).map(p=>sentences(p).filter(s=>!s.includes('?')).join(' ').trim()).join('\n\n');
+      appendQuestion('Etkinlikteki öncelikli hedefiniz nedir?','What is your main goal for the event?');
+    } else if(!ctx.order&&mode!=='service'&&q&&!current.refused&&!store.get('refused',id)&&!current.awaitingReadiness&&!(current.askedQuotes||[]).includes(q.quote_id)&&ctx.price_changed!==false) {
+      const e=turn.sales_evidence,customerWords=[ctx.card.objection,...ctx.history.filter(h=>h.role==='user').map(h=>h.content)].filter(Boolean);
+      let answered='';try{answered=e?.answer_evidence?renderPrices(e.answer_evidence,priceSources(id),id):'';}catch{}
+      if(e?.objection_evidence&&customerWords.some(t=>t.includes(e.objection_evidence))&&answered.length>=20&&text.includes(answered)&&text.includes(`${amount(q.final_price_usd)} USD`)) {
+        const price=`${amount(q.final_price_usd)} USD`;
+        appendQuestion(`Bileti ${price} tutarında ayırmamı ister misiniz?`,`Would you like me to reserve the ticket at ${price}?`);
+      }
+    }
+    return {text,lang,singleLanguage:guardCtx.repairedLanguage};
   }
   function inbound(id,text,channel,ref) {
     applyTextConsent(store,id,channel,text);
     const w=state(id);
     if(store.get('refused',id))w.refused=true;
-    if(!w.history.some(h=>h.ref===ref))w.history.push({role:'user',content:text,channel,ref});
+    if(!w.history.some(h=>h.ref===ref)) {
+      w.history.push({role:'user',content:text,channel,ref});
+      w.quiet=closingOnly(text);
+      if(!w.quiet&&(w.askedQuotes||[]).length)w.awaitingReadiness=!readySignal(text);
+      if(channel==='voice')w.writingChannel=writingRequest(text);
+    }
     save(id,w);
   }
   function outbound(id,text,ref) {
     const w=state(id);w.history.push({role:'assistant',content:text,ref});
     if(w.quote&&text.includes(require('./guard').amount(w.quote.final_price_usd)+' USD'))w.offered=[...new Set([...(w.offered||[]),w.quote.quote_id])];
+    if(w.quote&&sentences(text).some(purchaseQuestion))w.askedQuotes=[...new Set([...(w.askedQuotes||[]),w.quote.quote_id])];
+    if(sentences(text).some(goalQuestion))w.goalQuestionAsked=true;
     w.touched=true;save(id,w);
     if(ref)store.put('own',ref,true);
   }
   async function message(id,mode,identity,incoming,textOverride) {
     await refresh(id);
-    const channel=incoming?.channel||(['whatsapp','email'].find(c=>store.permitted(id,c)));
+    if(state(id).quiet)return;
+    const requested=state(id).writingChannel;
+    const channel=incoming?.channel||(requested&&requested!=='written'&&store.permitted(id,requested)?requested:['whatsapp','email'].find(c=>store.permitted(id,c)));
     if(!channel||!allowed(id,channel)){
       const w=state(id);if(mode==='followup')w.followupUnavailable=true;
       if(activeOrder(store.get('order',id)))w.confirmationUnavailable=true;save(id,w);return;
@@ -324,14 +353,14 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     const prior=priorKey?store.get('write',priorKey):store.get('write',logical);
     const lang=customerLanguage(id),bilingual=bilingualFollowup(id,mode);
     const serviceFact=mode==='service'&&/price|cost|amount|fiyat|tutar|ne kadar|travel|flight|hotel|visa|accommodation|seyahat|uçak|otel|vize|konaklama/iu.test(incoming?.text||'');
-    const d=prior?{text:prior.body.text}:textOverride?{text:textOverride}:confirmation||serviceFact?{text:orderText(id,lang,bilingual,serviceFact?incoming.text:null)}:await draft(id,mode,channel);
+    const d=prior?{text:prior.body.text,singleLanguage:prior.repairedLanguage}:textOverride?{text:textOverride}:confirmation||serviceFact?{text:orderText(id,lang,bilingual,serviceFact?incoming.text:null)}:await draft(id,mode,channel);
     await permit(id,channel);
-    const checked=guard(d.text,guardContext(id,lang,bilingual,activeOrder(order)));
+    const checked=guard(d.text,guardContext(id,d.singleLanguage||lang,d.singleLanguage?false:bilingual,activeOrder(order)));
     if(!checked.ok){store.log('guard_block',{lead_id:id,reason:checked.reason,phase:'dispatch'});throw new StopLead(`Final outbound guard blocked text: ${checked.reason}`);}
     const body=prior?prior.body:{lead_id:id,channel,text:d.text,...(channel==='email'?{subject:'Global Connect'}:{}),
       ...(incoming?.thread_id?{thread_id:incoming.thread_id}:{}),...(incoming?.message_id?{in_reply_to:incoming.message_id}:{})};
     store.put('operation',logical,prior?.key||keyFor(runId,id,'message',identity,body,null,null));
-    const m=await write('message',id,identity,body,o=>api.sendMessage(body,o),{channel});
+    const m=await write('message',id,identity,body,o=>api.sendMessage(body,o),{channel,repairedLanguage:d.singleLanguage});
     outbound(id,d.text,m.message_id);if(incoming)store.put('handled',incoming.message_id,true);
     const w=state(id);if(confirmation)w.confirmationSent=m.message_id;if(mode==='followup')w.followupSent=true;save(id,w);
     await crm(id,['message',m.message_id]);
@@ -339,6 +368,7 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
   }
   function extractPrefs(id,s) {
     const prefs=s.summary?.extracted_prefs||s.extracted_prefs||{},w=state(id);
+    w.personalNames=[...new Set([...(w.personalNames||[]),...personalNames(s.summary),...personalNames(prefs)])];
     if(Number.isFinite(prefs.budget_usd))w.card={...w.card,budget_usd:prefs.budget_usd};
     if(prefs.objections?.length){
       const objection=prefs.objections.join('; ').slice(0,500);
@@ -362,10 +392,10 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     if(!allowed(id))return;
     if(!w.summarySent&&store.get('write',keyFor(runId,id,'activity',['summary',session]))?.status!=='accepted'){await activity(id,'call_summary',readableSummary(id,s.disposition||disposition),['summary',session],true);const latest=state(id);latest.summarySent=true;save(id,latest);}
     await crm(id,['call',session],true);
-    if(!w.refused&&!w.suppressed&&!stopped&&!w.followupSent)await message(id,'followup',['followup',session]);
+    if(!w.quiet&&!w.refused&&!w.suppressed&&!stopped&&!w.followupSent)await message(id,'followup',['followup',session]);
   }
   async function closePurchasedCall(id,session,s) {
-    if(state(id).closingSent||s.state!=='in_progress'||!allowed(id,'voice'))return;
+    if(state(id).closingSent||state(id).quiet||s.state!=='in_progress'||!allowed(id,'voice'))return;
     const lang=customerLanguage(id);
     const text=lang==='en'?'Thank you for your time; goodbye.':lang==='mixed'?'Teşekkürler, görüşürüz; thank you and goodbye.':'Zaman ayırdığınız için teşekkürler, görüşürüz.';
     await permit(id,'voice');const body={text};
@@ -382,7 +412,7 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
       const body={lead_id:id};s=await write('start',id,'first',body,o=>api.startSimulation(body,o),{channel:'voice'});
       w=state(id);w.session=s.simulation_id;w.touched=true;save(id,w);
     }
-    const session=s.simulation_id,deadline=callStarted+callBudgetMs;
+    const session=s.simulation_id,deadline=callStarted+Math.min(callBudgetMs,480000);
     extractPrefs(id,s);
     if(s.next)inbound(id,s.next.text,'voice',s.next.turn_id);
     let disposition='follow_up_requested',failure;
@@ -391,14 +421,17 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
         await poll();await refresh(id);
         if(!allowed(id,'voice'))break;
         if(state(id).refused||store.get('refused',id)){disposition='not_interested';break;}
+        if(state(id).quiet){disposition='completed';break;}
+        if(state(id).writingChannel)break;
         if(await purchase(id)){disposition='completed';await closePurchasedCall(id,session,s);break;}
         let timer,expired=false;
-        const remaining=deadline-now();if(remaining<=0)break;
+        const turnDeadline=Math.min(deadline,now()+Math.min(turnBudgetMs,45000));
+        const remaining=turnDeadline-now();if(remaining<=0)break;
         let wake;
         const interrupted=new Promise(resolve=>{wake=()=>{expired=true;resolve(null);};stopWaiters.add(wake);});
-        const d=await Promise.race([draft(id,'call','voice',()=>!expired&&now()<deadline),interrupted,new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(null);},remaining);})]).finally(()=>{clearTimeout(timer);stopWaiters.delete(wake);});
-        if(!d||now()>=deadline){
-          if(allowed(id,'voice')&&!stopped) {
+        const d=await Promise.race([draft(id,'call','voice',()=>!expired&&now()<turnDeadline).catch(e=>{if(e instanceof StopLead&&e.message==='Call draft expired')return null;throw e;}),interrupted,new Promise(resolve=>{timer=setTimeout(()=>{expired=true;resolve(null);},remaining);})]).finally(()=>{clearTimeout(timer);stopWaiters.delete(wake);});
+        if(!d||now()>=turnDeadline){
+          if(allowed(id,'voice')&&!stopped&&now()<deadline) {
             const lang=state(id).language||language(state(id).history.filter(h=>h.role==='user').at(-1)?.content,store.get('lead',id).preferred_language);
             const text=lang==='en'?'Thank you for your time. We can continue on a permitted message channel.':lang==='mixed'?'Teşekkürler, görüşürüz. Thank you for your time.':lang==='ru'?'Спасибо за ваше время. До свидания.':'Zaman ayırdığınız için teşekkürler. Görüşürüz.';
             // The end request follows immediately even if this final turn times out.
@@ -407,7 +440,9 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
           break;
         }
         await permit(id,'voice');
-        if(now()>=deadline)break;
+        if(now()>=turnDeadline)break;
+        const checked=guard(d.text,guardContext(id,d.lang));
+        if(!checked.ok)throw new StopLead(`Final outbound guard blocked text: ${checked.reason}`);
         const body={text:d.text};
         const r=await write('turn',id,[session,i],body,o=>api.turn(session,body,{...o,timeoutMs:Math.max(1,Math.min(10000,deadline-now())),maxElapsedMs:Math.max(1,deadline-now())}),
           {channel:'voice',target:session,afterSeq:s.next?.seq||0});
@@ -416,6 +451,8 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
         s={...s,...r};extractPrefs(id,r);
         await poll();
         if(state(id).refused){disposition='not_interested';break;}
+        if(state(id).quiet){disposition='completed';break;}
+        if(state(id).writingChannel)break;
         if(await purchase(id)){disposition='completed';await closePurchasedCall(id,session,s);break;}
       }
     } catch(e) {failure=e;if(e instanceof StopPass)halt();if(e instanceof StopLead){const w=state(id);w.suppressed=true;save(id,w);}if(e.code==='LLM_LIMIT'||e.name==='LimitError')halt();}
@@ -439,8 +476,13 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
       if(a.kind==='start'){w.session=found.simulation_id;w.touched=true;save(id,w);}
       if(a.kind==='message'){outbound(id,a.body.text,found.message_id);w=state(id);}
     }
+    if(w.quiet){
+      for(const m of store.all('inbound').filter(m=>m.lead_id===id&&!store.get('handled',m.message_id)))store.put('handled',m.message_id,true);
+      if(w.session)return finishCall(id,w.session,'completed');
+      return;
+    }
     if(w.session)return finishCall(id,w.session,order?'completed':undefined);
-    if(w.callEnded&&!w.followupSent&&!w.followupUnavailable&&!w.refused)return finishCall(id,w.callEnded);
+    if(w.callEnded&&!w.quiet&&!w.followupSent&&!w.followupUnavailable&&!w.refused)return finishCall(id,w.callEnded);
     if(l.deal_stage==='not_interested'||w.refused||store.get('refused',id))return;
     if(!['voice','whatsapp','email'].some(c=>store.permitted(id,c)))return;
     const pending=store.all('inbound').filter(m=>m.lead_id===id&&!store.get('handled',m.message_id)).sort((a,b)=>(a.sequence||0)-(b.sequence||0));
@@ -449,6 +491,7 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
       const latest=state(id);latest.touched=true;save(id,latest);
       for(const m of pending) {
         inbound(id,m.text,m.channel,m.message_id);
+        if(closingOnly(m.text)||state(id).quiet){store.put('handled',m.message_id,true);continue;}
         if(allowed(id,m.channel)&&!store.get('refused',id)&&/[?]|\b(?:what|how|when|where)\b|nedir|ne kadar/iu.test(m.text))await message(id,'service',m.message_id,m);
         store.put('handled',m.message_id,true);
       }
@@ -459,6 +502,7 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     if(!w.touched)return message(id,'first','first');
     for(const m of pending) {
       inbound(id,m.text,m.channel,m.message_id);
+      if(closingOnly(m.text)||state(id).quiet){store.put('handled',m.message_id,true);continue;}
       if(!allowed(id,m.channel)){store.put('handled',m.message_id,true);continue;}
       if(await purchase(id)){await message(id,'confirmation',['confirmation',store.get('order',id).order_id],m);store.put('handled',m.message_id,true);continue;}
       if(activeOrder(store.get('order',id))) {
@@ -475,8 +519,8 @@ function createLiveAgent({api,store,llm,now=Date.now,maxTurns=8,callBudgetMs=450
     const leads=leadId?[await api.getLead(leadId)]:await api.all('leads');
     leads.forEach(l=>store.lead(l));
     const pendingIds=new Set(store.all('inbound').filter(m=>!store.get('handled',m.message_id)).map(m=>m.lead_id));
-    const needsWork=id=>{const w=state(id);return !w.touched||w.session||w.callEnded&&!w.followupSent&&!w.followupUnavailable||pendingIds.has(id)||!activeOrder(store.get('order',id))&&w.quote&&store.get('approval',w.quote.quote_id)||activeOrder(store.get('order',id))&&!w.confirmationSent&&!w.confirmationUnavailable&&store.all('write').some(a=>a.lead_id===id&&a.kind==='confirm'&&a.status==='accepted');};
-    const candidates=leads.filter(l=>needsWork(l.id)&&allowed(l.id)&&((state(l.id).session||state(l.id).callEnded&&!state(l.id).followupSent&&!state(l.id).followupUnavailable&&!state(l.id).refused)||l.deal_stage!=='not_interested'&&['voice','whatsapp','email'].some(c=>store.permitted(l.id,c)))).slice(0,maxLeads);
+    const needsWork=id=>{const w=state(id);return !w.touched||w.session||w.callEnded&&!w.quiet&&!w.followupSent&&!w.followupUnavailable||pendingIds.has(id)||!activeOrder(store.get('order',id))&&w.quote&&store.get('approval',w.quote.quote_id)||activeOrder(store.get('order',id))&&!w.confirmationSent&&!w.confirmationUnavailable&&store.all('write').some(a=>a.lead_id===id&&a.kind==='confirm'&&a.status==='accepted');};
+    const candidates=leads.filter(l=>needsWork(l.id)&&allowed(l.id)&&((state(l.id).session||state(l.id).callEnded&&!state(l.id).quiet&&!state(l.id).followupSent&&!state(l.id).followupUnavailable&&!state(l.id).refused)||l.deal_stage!=='not_interested'&&['voice','whatsapp','email'].some(c=>store.permitted(l.id,c)))).slice(0,maxLeads);
     if(dryRun) {const plan=candidates.map(l=>({lead_id:l.id,action:state(l.id).touched?'answer pending inbound':store.permitted(l.id,'voice')?'voice':store.permitted(l.id,'whatsapp')?'whatsapp':'email',tier:l.interested_tier}));log(JSON.stringify({dry_run:true,plan},null,2));return {plan};}
     let index=0;const errors=[];
     await Promise.all(Array.from({length:Math.min(concurrency,candidates.length)},async()=>{

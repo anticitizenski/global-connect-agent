@@ -1,5 +1,5 @@
 'use strict';
-const banned = /garanti|guarantee|kesin|söz\s*ver|promise|assured/iu;
+const banned = /garanti|guarantee|kesin|söz\s*ver|promise|assured|vaat|taahhüt/iu;
 const amount = n => Number.isInteger(Number(n)) ? String(Number(n)) : Number(n).toFixed(2);
 // Unicode-aware word matching: plain \b splits Turkish words at ç/ğ/ı/ö/ş/ü ("için" used to read as English "i").
 const TR_WORD = /(?<!\p{L})(?:evet|merhaba|fiyat|istiyorum|teşekkür\p{L}*|bilet\p{L}*|bir|bu|için|ama|ve|ile|değil|hayır|nasıl|nedir|mı|mi|mu|mü)(?!\p{L})/iu;
@@ -41,7 +41,7 @@ function budgetKnown({lead={},card={},history=[],extracted_prefs={}}={}) {
   return [lead.budget_usd,card.budget,card.budget_usd,extracted_prefs.budget_usd].some(Number.isFinite) ||
     history.some(h=>h.role==='user' && /(?:budget|bütçe|afford|spend|limit|maximum|up to|en fazla|harcay|ayırab)[^.!?]*(?:\d|hundred|thousand|yüz|bin)|(?:\d|hundred|thousand|yüz|bin)[^.!?]*(?:budget|bütçe|afford|spend|limit|maximum|up to|en fazla|harcay|ayırab)/iu.test(h.content));
 }
-function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage, budgetKnown: knownBudget, bilingual, primaryLanguage, afterOrder } = {}) {
+function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage, budgetKnown: knownBudget, bilingual, primaryLanguage, afterOrder, personalNames = [] } = {}) {
   const t = String(text).normalize('NFKC');
   if (!t.trim() || t.length > 4000) return { ok:false,reason:'invalid_text' };
   if (expectedLanguage && !languageMatches(t, expectedLanguage)) return { ok:false,reason:'reply_language' };
@@ -54,7 +54,15 @@ function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage, budg
     const prices=halves.map(h=>[...h.matchAll(/\d+(?:\.\d+)? USD/g)].map(m=>m[0]));
     if(JSON.stringify(prices[0])!==JSON.stringify(prices[1]))return {ok:false,reason:'bilingual_price_mismatch'};
   }
-  if (banned.test(t.toLowerCase().replace(/\u0307/g,''))) return { ok:false,reason:'false_guarantee' };
+  for (const sentence of sentences(t)) {
+    const word=sentence.toLowerCase().replace(/\u0307/g,'').match(banned)?.[0];
+    if(word)return {ok:false,reason:'false_guarantee',sentence,word};
+    const named=personalNames.find(name=>name && new RegExp(`(?<!\\p{L})${name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?!\\p{L})`,'iu').test(sentence));
+    const addressMatch=sentence.match(/(?:görüşmek üzere|görüşürüz|merhaba|sayın|sevgili|goodbye|dear|hello|hi|thank you|thanks)[, ]+([\p{Lu}][\p{L}]+)(?:[ .,!]|$)/iu);
+    const address=addressMatch&&/^\p{Lu}/u.test(addressMatch[1])?addressMatch:null;
+    if(named||address)return {ok:false,reason:'personal_name',sentence,word:named||address[1]};
+    if(/(?:goal|hedef|amaç)[^.!?]*(?:not stated|not specified|not noted|haven[’']t|unknown|belirtmedi|belirtilme)|(?:no specific|unknown|unspecified)[^.!?]*goal/iu.test(sentence))return {ok:false,reason:'unknown_goal_statement',sentence,word:'goal'};
+  }
   if (/\[\[/.test(t)) return { ok:false,reason:'unresolved_marker' };
   const allowed = new Set([...tickets.map(t => amount(t.price_usd)),...quotes.filter(q => q.lead_id === leadId).map(q => amount(q.final_price_usd))]);
   const money = /(?:[$€£₺]\s*(\d[\d,.]*)|\b(\d[\d,.]*)\s*(?:USD|EUR|GBP|TRY|dollars?|dolars?|dolar|доллар\w*|euros?|lira)\b|(?:price|fiyat[ıiınnızm]*|cost|total|budget|bütçe|цена)\s*(?:is|of|:|=)?\s*(\d[\d,.]*))/giu;
@@ -64,35 +72,76 @@ function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage, budg
   }
   // Money must be rendered numerically from a quote, never spelled or converted.
   if (/(?:\b(?:one|two|three|hundred|thousand|yüz|bin)\b[^.!?]{0,30}(?:dollar|dolar|USD)|\d\s*%|%\s*\d|\d\s*(?:percent|yüzde))/iu.test(t)) return { ok:false,reason:'unknown_price' };
-  const travel = /flight|hotel|visa|travel|airfare|expenses|uçak|uçuş|otel|konaklama|vize|seyahat|masraf|перел[её]т|отел|виз/iu;
-  for (const sentence of t.split(/[.!?;\n]|\b(?:but|however|ama|ancak)\b/i)) {
-    if (travel.test(sentence) && !/not included|excluded|separate|own (?:cost|expense)|kapsamı dış|dahil değil|ayrı|не включ|отдельн/iu.test(sentence)
-      && /includ|cover|free|complimentary|pay for|take care|arranged|approved|dahil|karşıla|ücretsiz|bizden|sağlıyoruz|включ|бесплат/iu.test(sentence)) return { ok:false,reason:'ungrounded_travel_claim' };
+  const travel = /uçak|uçuş|otel|konaklama|vize|flight|airfare|hotel|lodging|accommodation|visa|travel|seyahat|expenses|masraf|перел[её]т|отел|виз/iu;
+  for (const sentence of sentences(t)) {
+    if (travel.test(sentence) && /dahil|includ(?:ed|es)|covers|kapsar|içerir|free|complimentary|pay for|karşıla|ücretsiz|включ|бесплат/iu.test(sentence)
+      && !/değil|değildir|hariç|\bnot\b|n['’]t|excluded|kapsam[ı]? dışı|ayrı|separate|own (?:cost|expense)|не включ|отдельн/iu.test(sentence)) return {ok:false,reason:'ungrounded_travel_claim',sentence,word:sentence.match(travel)[0]};
   }
   if (/(?:meeting|match|görüşme|toplantı|eşleşme|встреч)[^.!?]{0,50}(?:arranged|confirmed|booked|secured|ayarlandı|onaylandı|hazır|подтверж)|(?:arranged|confirmed|booked|secured)[^.!?]{0,35}(?:meeting|match)/iu.test(t)) return { ok:false,reason:'confirmed_meeting_claim' };
   if (/yatırımcı[^.!?]{0,40}görüşeceksiniz|we (?:booked|scheduled)[^.!?]{0,30}(?:investor|meeting)/iu.test(t)) return {ok:false,reason:'confirmed_meeting_claim'};
   return { ok:true,text:t };
 }
 async function guardedDraft(draft, regenerate, context, lang, log = () => {}) {
-  for (let i=0;i<2;i++) {
-    let rendered, check;
+  // Some providers return literal escaped paragraph separators in reply_text.
+  const normalize = text => String(text).replace(/\\n/g,'\n');
+  const markers = text => [...String(text).matchAll(/\[\[PRICE:([^\]]+)\]\]/g)].map(m=>m[1]);
+  delete context.repairedLanguage;
+  const originalMarkers=markers(draft);
+  const sentenceContext={...context,expectedLanguage:null,bilingual:false};
+  const render = text => renderPrices(text,context.quotes,context.leadId);
+  const priceKept = text => originalMarkers.every(m=>markers(text).includes(m));
+  const inspect = text => {
     try {
-      rendered = renderPrices(draft,context.quotes,context.leadId); check=guard(rendered,context);
-      if(check.ok&&context.bilingual){
-        const markers=String(draft).split(/\n\s*\n/).map(h=>[...h.matchAll(/\[\[PRICE:([^\]]+)\]\]/g)].map(m=>m[1]));
-        if(JSON.stringify(markers[0])!==JSON.stringify(markers[1]))check={ok:false,reason:'bilingual_price_marker'};
+      const checked=guard(render(text),context);
+      if(checked.ok&&context.bilingual){
+        const halves=text.split(/\n\s*\n/);
+        if(JSON.stringify(markers(halves[0]))!==JSON.stringify(markers(halves[1])))return {ok:false,reason:'bilingual_price_marker'};
+      }
+      return checked;
+    } catch {return {ok:false,reason:'unknown_price'};}
+  };
+  const attempts=[];
+  for(let i=0;i<2;i++) {
+    draft=normalize(draft);attempts.push(draft);
+    const check=inspect(draft);
+    if(check.ok&&priceKept(draft))return check.text;
+    const offending=sentences(draft).map(sentence=>{
+      try {const c=guard(render(sentence),sentenceContext);return c.ok?null:{...c,sentence};}
+      catch{return {reason:'unknown_price',sentence,word:markers(sentence).join(', ')};}
+    }).filter(Boolean);
+    log({reason:check.reason||'missing_price_marker',attempt:i+1,text:draft});
+    if(!i&&regenerate){
+      const details=offending.map(c=>`Offending sentence: ${JSON.stringify(c.sentence)}; offending word: ${JSON.stringify(c.word||c.reason)}.`).join(' ');
+      draft=await regenerate(`${check.reason||'missing_price_marker'}. ${details}`);
+      continue;
+    }
+    const repair = (part,expected) => {
+      const removed=[];
+      const kept=sentences(part).filter((sentence,index)=>{let ok=false;try{ok=guard(render(sentence),sentenceContext).ok;}catch{}if(!ok)removed.push(index);return ok;});
+      const text=kept.map(s=>s.trim()).join(' ').trim();
+      if(render(text).length<40||!priceKept(text))return null;
+      const checked=guard(render(text),{...sentenceContext,expectedLanguage:expected});
+      return checked.ok?{text:checked.text,changed:text!==part.trim(),removed,sentenceCount:sentences(part).length}:null;
+    };
+    for(const candidate of attempts.toReversed()) {
+      if(context.bilingual) {
+        const halves=candidate.split(/\n\s*\n/),primary=context.primaryLanguage||'tr';
+        const candidates=halves.slice(0,2).map((part,n)=>({...repair(part,n===0?primary:primary==='en'?'tr':'en'),lang:n===0?primary:primary==='en'?'tr':'en'})).filter(c=>c.text);
+        // Keep aligned translations together. Asymmetric removals can change the
+        // meaning of just one half; prefer the complete healthy language then.
+        if(candidates.length===2&&candidates[0].sentenceCount===candidates[1].sentenceCount&&JSON.stringify(candidates[0].removed)===JSON.stringify(candidates[1].removed)) {
+          const pair=candidates.map(c=>c.text).join('\n\n');
+          if(guard(pair,context).ok)return pair;
+        }
+        const best=candidates.find(c=>!c.changed)||candidates[0];
+        if(best){context.repairedLanguage=best.lang;return best.text;}
+      } else {
+        const repaired=repair(candidate,context.expectedLanguage);if(repaired)return repaired.text;
       }
     }
-    catch { check={ok:false,reason:'unknown_price'}; }
-    if (check.ok) return check.text;
-    log({ reason:check.reason,attempt:i+1,text:draft });
-    if (!i && regenerate) draft=await regenerate(check.reason);
-    else if (check.reason==='repeat_question_budget') {
-      const trimmed=rendered.split(/\n\s*\n/).map(part=>sentences(part).filter(s=>!budgetQuestion(s)).map(s=>s.trim()).join(' ').trim()).join('\n\n').trim();
-      const checked=guard(trimmed,context);if(checked.ok)return checked.text;
-    }
   }
+
   const fallback=context.fallbackText || safeSentence(lang);
   return guard(fallback,context).ok ? fallback : safeSentence(lang);
 }
-module.exports = { guard, guardedDraft, renderPrices, language, languageMatches, budgetKnown, safeSentence, amount };
+module.exports = { guard, guardedDraft, renderPrices, language, languageMatches, budgetKnown, safeSentence, amount, sentences };
