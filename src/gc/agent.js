@@ -314,6 +314,82 @@ const TOPIC_COVER = { refund: /[iİ]ade|refund/iu, venue: /mekân|mekan|venue|a�
   agenda: /\d{1,2}[:.]\d{2}|başvuru|application|apply/iu, catalog: /\d{1,2}\s*[-–]\s*\d{1,2}\s+(?:May|Mayıs)|\d{4}-\d{2}-\d{2}/iu,
   order_status: /pending|onay\s+bekl|not confirmed|kesinleşmedi|confirmed|onaylandı|aktif değil|not active/iu };
 
+// ---------------------------------------------------------------- move selection (the single decision point)
+// One snapshot `c` of everything the move rules read, frozen at the decision point (built by moveContext() in respond()):
+//   proposed       the model's next_move            cheaper      a cheaper tier was just quoted (customer asked, budget below)
+//   reviewFiled    the organizer review was filed this turn at the customer's request
+//   intent         the customer's intent after the code overrides     wantsToBuy   a wish to buy in this line
+//   pendingQuestion a customer question waits for its answer          turnsLeft    agent turns left (null on written channels)
+//   closingReserve the last turns kept for the offer                   tier         a fitting tier is known
+//   missing        a fact that changes the ticket is missing           quoteOpen    a server quote is open
+//   termsShown     that quote's terms were presented                   purchaseAsked the purchase question was asked for them
+//   needTerms      changed terms must be presented anew                hasOrder     any order (also pending / cancelled) in memory
+//   orderLocked    an active order, or one cancelled in this run
+// The early exits before this point (stop, no, an unconditional yes to presented terms → booking, the after-sale turn)
+// are not moves and stay where they are.
+
+const lastTurn = c => c.turnsLeft !== null && c.turnsLeft !== undefined && c.turnsLeft <= 1;
+const newTermsPending = c => !!c.needTerms && !c.hasOrder && !!c.tier && !c.termsShown;
+
+// The moves the hard rules permit right now, whatever anyone prefers. Hard rule = a rule that today's chain never lets a
+// later preference undo (checked exhaustively by test/kairos-hook.test.js: the legacy move is always one of these).
+function legalMoves(c) {
+  // H1. On the last agent turn the only move is to close.
+  if (lastTurn(c)) return ['end'];
+  // H2. The customer deferred ("later"): the only move is the follow-up, unless changed terms still have to be presented.
+  if (c.intent === 'later' && !newTermsPending(c)) return ['follow_up'];
+  const out = [];
+  // H3. Discovery only while a fact that changes the ticket (the tier) is still missing.
+  if (c.missing) out.push('discover');
+  out.push('answer');
+  // H4. No quote and no purchase ask to a customer with an active order or one cancelled in this run.
+  // H5. A quote (or an ask) needs an open quote or a tier to quote; without either there is nothing to present.
+  const quotable = !c.orderLocked && (!!c.quoteOpen || !!c.tier);
+  if (quotable) out.push('quote');
+  // H6. At most one purchase ask per set of terms. (An ask without an open quote fetches one first; when the server
+  //     gives none, the move falls back to answer after the decision: no purchase question without terms.)
+  if (quotable && !c.purchaseAsked) out.push('ask_to_buy');
+  // H7. A pending customer question is answered before anything closes (unless the customer deferred).
+  if (!c.pendingQuestion || c.intent === 'later') out.push('follow_up', 'end');
+  return out;
+}
+
+// Today's preference among the legal moves, bit-for-bit the chain that used to sit inline in respond().
+// `modelEnded`: the model chose to close and no rule changed that before the turn limits (its own closing line may be used).
+function legacyTrace(c) {
+  let move = c.proposed;
+  if (c.cheaper) move = 'quote';
+  if (c.reviewFiled && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
+  if (c.intent === 'later') move = 'follow_up';
+  if (move === 'discover' && !c.missing) move = 'answer'; // nothing that changes the ticket is missing
+  if (move === 'quote' && !c.tier) move = 'discover';
+  if (move === 'ask_to_buy' && c.purchaseAsked) move = 'answer';
+  if (move === 'ask_to_buy' && !c.quoteOpen) move = 'quote';
+  if (c.intent === 'yes' && c.quoteOpen && !c.termsShown && !c.purchaseAsked) move = 'ask_to_buy';
+  // A wish to buy before any terms were shown, or terms that changed (quantity / tier): get the server quote, present
+  // it and ask for agreement to exactly those terms. The early yes is not an approval of terms never shown.
+  // (changed terms already reset purchaseAsked; a purchase question asked once is not asked again for the same terms)
+  if ((c.needTerms || c.wantsToBuy) && !c.hasOrder && c.tier && !c.termsShown) move = c.purchaseAsked ? 'quote' : 'ask_to_buy';
+  // A pending question is answered before anything closes (the keyword customer counts a closing line as a miss).
+  if (c.pendingQuestion && (move === 'end' || move === 'follow_up') && c.intent !== 'later' && !lastTurn(c)) move = 'answer';
+  const modelEnded = move === 'end' || move === 'follow_up';
+  if (lastTurn(c)) move = 'end';
+  else if (c.turnsLeft !== null && c.turnsLeft !== undefined && c.turnsLeft <= c.closingReserve && ['discover', 'answer'].includes(move) && c.tier && !c.hasOrder) {
+    move = c.termsShown && !c.purchaseAsked ? 'ask_to_buy' : c.quoteOpen ? move : 'quote';
+  }
+  // A booked (or just cancelled) customer is never sold to again: no quote, no purchase question.
+  if (c.orderLocked && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
+  // Nothing to quote (no open quote, no tier): a "quote" renders exactly like an answer, so it is called one.
+  if (!c.quoteOpen && !c.tier && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
+  return { move, modelEnded };
+}
+function legacyChoose(c) { return legacyTrace(c).move; }
+
+const DECIDER_MODES = Object.freeze(['off', 'shadow', 'control']);
+const DECIDER_TIMEOUT_MS = 1500;
+const KAIROS_SEGMENTS = Object.freeze(['founder', 'investor', 'student', 'operator']);
+const KAIROS_CHANNELS = Object.freeze({ voice: 'ch_voice', whatsapp: 'ch_whatsapp', email: 'ch_email' });
+
 // ---------------------------------------------------------------- agent
 function createAgent({ client, llm, knowledge = null, options = {}, onStep = null } = {}) {
   if (!client) throw new Error('client required');
@@ -1167,11 +1243,112 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return text;
   }
 
+  // ------------------------------------------------------------ the decision core hook (Kairos, README §5)
+  const deciderMode = (() => {
+    const m = String(opt.deciderMode ?? process.env.GC_DECIDER ?? 'off').trim().toLowerCase();
+    return DECIDER_MODES.includes(m) ? m : 'off';
+  })();
+  let decider = opt.decider || null;
+  let deciderLoad = null; // { error } once a lazy load was tried
+  function currentDecider() {
+    if (decider || deciderMode === 'off') return decider;
+    if (!deciderLoad) {
+      deciderLoad = {};
+      try { decider = require('./kairos/decider').createDecider({ mode: deciderMode }); }
+      catch (err) { deciderLoad.error = String(err?.message || err).slice(0, 200); }
+    }
+    return decider;
+  }
+  // Conversation state the features need and memory does not keep elsewhere (per lead, reset with the run). Kept only
+  // while the hook is on. Same definitions as the corpus built from logs (src/gc/kairos/corpus.js): every customer line
+  // with an objection counts as raised; objections on earlier lines (the agent has replied to them) count as answered.
+  // An objection is read by the signal reader (src/gc/kairos/signals.js, or opt.kairosSignals) when there is one, else by
+  // the agent's own objection rules.
+  let signalReader;
+  function objectionLine(text, channel) {
+    if (signalReader === undefined) {
+      signalReader = typeof opt.kairosSignals === 'function' ? opt.kairosSignals : null;
+      if (!signalReader) { try { signalReader = require('./kairos/signals').readSignalsSync; } catch { signalReader = null; } }
+    }
+    if (signalReader) {
+      try { const s = signalReader(text, { channel }) || {}; return Object.keys(s).some(k => k.startsWith('s_objection_') && s[k] >= 0.5); } catch { /* the agent's own rules */ }
+    }
+    return !!objectionIn(text);
+  }
+  function noteKairosTurn(mem, text, channel) {
+    if (deciderMode === 'off') return;
+    const k = mem.kairos || (mem.kairos = { turns: 0, misses: 0, raised: 0, answered: 0 });
+    k.turns++;
+    if (UNANSWERED_RE.test(text)) k.misses++;
+    k.answered = k.raised;
+    if (objectionLine(text, channel)) k.raised++;
+  }
+  function moveContext(mem, { proposed, cheaper, reviewFiled, intent, wantsToBuy, question, turnsLeft }) {
+    return {
+      proposed, cheaper: !!cheaper, reviewFiled: !!reviewFiled, intent, wantsToBuy: !!wantsToBuy, pendingQuestion: !!question,
+      turnsLeft: turnsLeft ?? null, closingReserve: opt.closingReserve, tier: !!tierFor(mem), missing: missingFacts(mem).length > 0,
+      quoteOpen: !!mem.quote, termsShown: !!mem.quote && mem.termsPresentedFor === mem.quote.quote_id,
+      purchaseAsked: !!mem.purchaseAsked, needTerms: !!mem.needTerms, hasOrder: !!mem.order,
+      orderLocked: !!(B.isActiveOrder(mem.order) || mem.cancelledOrder),
+    };
+  }
+  // State and context features (README §1), frozen before the decision. Signals are read by the decider from the text.
+  function kairosFeatures(mem, mc, channel) {
+    const k = mem.kairos || { turns: 0, misses: 0, raised: 0, answered: 0 };
+    const tier = tierFor(mem);
+    const price = mem.quote ? quoteView(mem.quote, mem.knowledge)?.finalNum : (tier && mem.knowledge?.ticket ? K.tierPriceOf(mem.knowledge.ticket(tier)) : null);
+    const budget = mem.facts?.budget_usd;
+    const seg = K.segmentOf(mem.lead);
+    const f = {
+      n_turn: k.turns, turns_left: mc.turnsLeft ?? opt.maxTurns, n_misses: k.misses,
+      n_objections_raised: k.raised, n_objections_answered: Math.min(k.answered, k.raised),
+      quote_open: mc.quoteOpen ? 1 : 0, terms_presented: mc.termsShown ? 1 : 0, asked: mc.purchaseAsked ? 1 : 0,
+      budget_known: typeof budget === 'number' ? 1 : 0,
+      budget_ge_price: typeof budget !== 'number' || typeof price !== 'number' ? 0.5 : budget >= price ? 1 : 0,
+    };
+    for (const [ch, name] of Object.entries(KAIROS_CHANNELS)) f[name] = channel === ch ? 1 : 0;
+    for (const s of KAIROS_SEGMENTS) f[`seg_${s}`] = seg === s ? 1 : 0;
+    return f;
+  }
+  function deadline(promise, ms) {
+    let t;
+    return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`decider timeout after ${ms} ms`)), ms); })]).finally(() => clearTimeout(t));
+  }
+  // shadow: the decider is asked and logged, the legacy move is used. control: the decider's move is used when the hard
+  // rules allow it, otherwise the legacy move (overruled). A decider that throws or is slow never breaks a turn.
+  async function kairosMove(mem, { legacy, legal, mc, customerText, channel, turnsLeft, intent, msgId }) {
+    if (deciderMode === 'off') return legacy;
+    const dc = currentDecider();
+    if (!dc || typeof dc.decide !== 'function') {
+      if (!mem.kairosLoadLogged) { mem.kairosLoadLogged = true; step(mem, 'kairos_error', { mode: deciderMode, message: deciderLoad?.error || 'no decider', legacy_move: legacy }); }
+      return legacy;
+    }
+    const ctx = {
+      runId: stateRunId || opt.runNonce, leadId: mem.leadId, channel, turn: mem.kairos?.turns ?? 0, turnsLeft: turnsLeft ?? null,
+      customerText: customerText ?? null, msgId: msgId ?? null, intent, legacyMove: legacy, legalMoves: legal.slice(),
+      features: Object.freeze(kairosFeatures(mem, mc, channel)),
+      quote: mem.quote ? { quote_id: mem.quote.quote_id, total_usd: quoteView(mem.quote, mem.knowledge)?.finalNum ?? null } : null,
+      lang: mem.language || null,
+    };
+    let res;
+    try { res = await deadline(Promise.resolve().then(() => dc.decide(ctx)), opt.deciderTimeoutMs ?? DECIDER_TIMEOUT_MS); }
+    catch (err) { step(mem, 'kairos_error', { mode: deciderMode, message: String(err?.message || err).slice(0, 200), legacy_move: legacy }); return legacy; }
+    const km = res && typeof res === 'object' ? res.move : undefined;
+    const p = typeof res?.readiness?.p === 'number' ? res.readiness.p : (typeof res?.readiness === 'number' ? res.readiness : null);
+    const threshold = typeof res?.foresight?.threshold === 'number' ? res.foresight.threshold : null;
+    const rec = { mode: deciderMode, move: km ?? null, legacy_move: legacy, p, threshold, agree: km === legacy };
+    if (deciderMode === 'shadow') { step(mem, 'kairos', rec); return legacy; }
+    const ok = typeof km === 'string' && legal.includes(km);
+    step(mem, 'kairos', ok ? rec : { ...rec, overruled: true, legal_moves: legal });
+    return ok ? km : legacy;
+  }
+
   // One conversation turn: model decision → code rules → actions → checked text. Returns
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
-  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0 } = {}) {
+  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null } = {}) {
     const turnStart = Date.now();
     dropExpiredQuote(mem);
+    if (customerText) noteKairosTurn(mem, customerText, channel);
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
@@ -1257,15 +1434,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!['no', 'stop_all', 'stop_channel'].includes(intent)) mem.engaged = true;
     } else if (!mem.language) mem.language = lang0 || (K.residenceOf(mem.lead) === 'TR' ? 'tr' : 'en');
     if (mem.language !== lang0) step(mem, 'language', { from: lang0, to: mem.language });
-    step(mem, 'decision', { intent, move: d.next_move, language: mem.language, unanswered: mem.unanswered });
+    // Step `decision` records the FINAL move: logged at the decision point below, or here as an early exit (move null).
+    const decisionRec = { language: mem.language, unanswered: mem.unanswered };
+    const exitDecision = exit => step(mem, 'decision', { ...decisionRec, intent, move: null, exit, model_move: d.next_move });
     const L = tx(mem.language);
     // Purchase-agreement rules, the open hold, and the after-sale conversation (src/gc/booking.js).
     if (customerText) {
       const after = await afterSaleTurn(mem, customerText, { intent, hard, ruleIntent, channel });
       intent = after.intent;
-      if (after.result) return after.result;
+      if (after.result) { exitDecision('after_sale'); return after.result; }
     }
 
+    if (intent === 'stop_all' || intent === 'stop_channel') exitDecision('stop');
+    else if (intent === 'no') exitDecision('no');
+    else if (intent === 'yes' && mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order && isUnconditionalYes(customerText, intent)) exitDecision('book');
     if (intent === 'stop_all' || intent === 'stop_channel') {
       const textWhich = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
       const which = await stopChannels(mem, customerText, channel, textWhich);
@@ -1334,39 +1516,24 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (mem.eligibility?.state !== 'error') { mem.eligibilityByRequest = true; reviewLine = F.text(mem.language).reviewFiled(renderTierName(mem, tierFor(mem))); }
     }
 
-    // Move selection (code decides what is allowed).
-    let move = d.next_move;
-    if (cheaper) move = 'quote';
-    if (reviewLine && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
-    if (intent === 'later') move = 'follow_up';
-    if (move === 'discover' && !missingFacts(mem).length) move = 'answer'; // nothing that changes the ticket is missing
-    if (move === 'quote' && !tierFor(mem)) move = 'discover';
-    if (move === 'ask_to_buy' && (mem.purchaseAsked)) move = 'answer';
-    if (move === 'ask_to_buy' && !mem.quote) move = 'quote';
-    if (intent === 'yes' && mem.quote && mem.termsPresentedFor !== mem.quote.quote_id && !mem.purchaseAsked) move = 'ask_to_buy';
-    // A wish to buy before any terms were shown, or terms that changed (quantity / tier): get the server quote, present
-    // it and ask for agreement to exactly those terms. The early yes is not an approval of terms never shown.
+    // Move selection: the single decision point. Code decides what is allowed (legalMoves), the legacy preference
+    // (legacyTrace) or the decision core (Kairos, src/gc/kairos/) picks among the allowed moves.
     // A bare "yes" counts as a wish to buy only about a ticket or after a purchase question ("Yes, I am a founder" is not).
     const wantsToBuy = !!customerText && !['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)
       && (BUY_WISH_RE.test(customerText) || (intent === 'yes' && (mem.purchaseAsked || /bilet|ticket|(?<!\p{L})pass(?!\p{L})/iu.test(customerText))));
-    if ((mem.needTerms || wantsToBuy) && !mem.order && tierFor(mem) && !(mem.quote && mem.termsPresentedFor === mem.quote.quote_id)) {
-      // (changed terms already reset purchaseAsked; a purchase question asked once is not asked again for the same terms)
-      move = mem.purchaseAsked ? 'quote' : 'ask_to_buy';
-    }
-    // A pending question is answered before anything closes (the keyword customer counts a closing line as a miss).
-    if (question && (move === 'end' || move === 'follow_up') && intent !== 'later' && !(turnsLeft !== null && turnsLeft <= 1)) move = 'answer';
-    const modelEnded = move === 'end' || move === 'follow_up';
-    if (turnsLeft !== null && turnsLeft <= 1) move = 'end';
-    else if (turnsLeft !== null && turnsLeft <= opt.closingReserve && ['discover', 'answer'].includes(move) && tierFor(mem) && !mem.order) {
-      move = mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.purchaseAsked ? 'ask_to_buy' : mem.quote ? move : 'quote';
-    }
-    // A booked (or just cancelled) customer is never sold to again: no quote, no purchase question.
-    if ((B.isActiveOrder(mem.order) || mem.cancelledOrder) && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
+    const mc = moveContext(mem, { proposed: d.next_move, cheaper, reviewFiled: !!reviewLine, intent, wantsToBuy, question, turnsLeft });
+    const legacy = legacyTrace(mc);
+    const legal = legalMoves(mc);
+    const modelEnded = legacy.modelEnded;
+    // (no await when the hook is off: an extra microtask would reorder concurrent conversations against today's runs)
+    let move = deciderMode === 'off' ? legacy.move : await kairosMove(mem, { legacy: legacy.move, legal, mc, customerText, channel, turnsLeft, intent, msgId });
+    // After the decision: a quote or an ask needs the server quote; when none can be had, the move is an answer.
     const wantsPrice = /\{\{\s*PRICE\s*\}\}/.test(d.reply_text) || move === 'quote' || move === 'ask_to_buy';
     if (wantsPrice && !mem.quote && tierFor(mem)) {
       try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); }
       if (!mem.quote && (move === 'quote' || move === 'ask_to_buy')) move = 'answer';
     }
+    step(mem, 'decision', { ...decisionRec, intent, move, model_move: d.next_move, legacy_move: legacy.move, legal_moves: legal });
     // Fewer seats than asked for (or none): say how many are left, never a silent fallback.
     if (mem.shortage && !mem.quote) {
       const sh = mem.shortage; mem.shortage = null;
@@ -2548,7 +2715,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.allClosed || mem.closed.has(channel)) return { lead_id: leadId, action: 'ignored_closed_channel' };
     // The order state comes from the server once per process: a booked customer is served, never sold to again.
     if (!mem.order && !mem.orderChecked) { mem.orderChecked = true; try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
-    const r = await respond(mem, text, { channel, purpose: 'reply' });
+    const r = await respond(mem, text, { channel, purpose: 'reply', msgId: messageId ?? null });
     // Asked for the details here, or on a channel without consent (the reply says they come here instead): they are in it.
     const detailsHere = r.requested === channel || (r.requested && r.requested !== channel && !channelAllowed(mem, r.requested));
     if (r.text && detailsHere && !r.booking) r.text = await withDetails(mem, r.text, channel);
@@ -2674,7 +2841,8 @@ function withTimeout(promise, ms) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms };
+module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
+  legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
   AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent });

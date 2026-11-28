@@ -80,3 +80,19 @@ context parts), quote: {quote_id, total_usd} | null, lang}` and calls `await dec
 `shadow`: the legacy move is used; step `kairos` logs `{mode, move, legacy_move, p, threshold}`.
 `control`: Kairos's move is used if it is in `legalMoves`, else the legacy move (logged as `overruled`).
 Step `decision` logs the FINAL move. Default mode comes from `GC_DECIDER` (`off` | `shadow` | `control`), default `off`.
+
+Built (`agent.js`: `legalMoves(c)`, `legacyChoose(c)`, exported). The hard rules, checked to contain the legacy move in every
+state the rules read (`test/kairos-hook.test.js`) and to hold under 2,000 fuzz conversations of uniformly random legal moves:
+- H1. On the last agent turn (`turnsLeft ≤ 1`) the only move is `end`.
+- H2. The customer deferred ("later"): the only move is `follow_up`, unless changed terms still have to be presented.
+- H3. `discover` only while a fact that changes the ticket (the tier) is missing.
+- H4. No `quote` and no `ask_to_buy` to a customer with an active order or one cancelled in this run.
+- H5. `quote` / `ask_to_buy` need an open quote or a tier to quote. An ask without an open quote fetches one first; when the
+  server gives none, the move becomes `answer` after the decision (no purchase question without terms).
+- H6. At most one `ask_to_buy` per set of terms.
+- H7. A pending customer question blocks `end` and `follow_up` (unless the customer deferred).
+Stop, no, an unconditional yes to presented terms (booking) and the after-sale turn exit before the decision point.
+A decider that throws or takes over 1500 ms logs `kairos_error`; the legacy move is used.
+Exploration corpus: `node src/gc/kairos/explore.js --count 200000 --eps 0.5 --seed 1 --out <file>` (rows `source: "explore"`,
+plus `legacy_move`, `explored`, `p_move` = propensity of the chosen move, `twin_stage` = the persona engine's hidden stage,
+never a feature).
