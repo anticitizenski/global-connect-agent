@@ -1,0 +1,598 @@
+{
+  "version": 1,
+  "fitted_at": "2026-11-28T21:43:06.989Z",
+  "provisional": false,
+  "provisional_reasons": [],
+  "caveats": [
+    "outcome nearly fixed per persona: knowing only which persona is talking predicts 735 of 867 ask answers (84.8 %)",
+    "hold-out AUC 1.000: the held-out asks are (almost) perfectly separable, which in a scripted engine means the model recognises persona scripts; do not read it as general skill",
+    "fewer than 5 asks at turn(s) 5, 6: readiness there is extrapolated",
+    "`asked` and `quote_open` move together (correlation 0.986 in training asks): their weights split one effect, read them as one (combined -0.15 per unit of `asked`)",
+    "`asked` and `terms_presented` move together (correlation 1.000 in training asks): their weights split one effect, read them as one (combined -0.46 per unit of `asked`)",
+    "`n_turn` and `turns_left` move together (correlation -1.000 in training asks): their weights split one effect, read them as one (combined 5.47 per unit of `n_turn`)",
+    "`quote_open` and `terms_presented` move together (correlation 0.986 in training asks): their weights split one effect, read them as one (combined -0.15 per unit of `quote_open`)",
+    "every ask in this corpus was made where the logged (legacy) policy chose to make it: the weights on n_turn / turns_left describe that policy's selection, not what waiting would do"
+  ],
+  "target": "P(customer's very next line is an unconditional yes | an ask (terms with a currency token, or the purchase question) is made now)",
+  "intercept": 11.08209064241517,
+  "weights": {
+    "asked": -0.23005738721529978,
+    "budget_ge_price": -1.05230823946266,
+    "budget_known": 3.3702430785652484,
+    "ch_email": 0,
+    "ch_voice": 0,
+    "ch_whatsapp": 0,
+    "n_misses": -1.9715924105552878,
+    "n_objections_answered": -2.8935548426674558,
+    "n_objections_raised": 0.6277811982253109,
+    "n_turn": 2.7325660235681593,
+    "quote_open": 0.08053965549286844,
+    "s_ack": 1.603445610188665,
+    "s_asks_discount": 3.5391736227184554,
+    "s_asks_how_to_buy": 0,
+    "s_asks_logistics": 1.0665653091356162,
+    "s_asks_price": 7.384332404298467,
+    "s_defers": -1.7063544987994206,
+    "s_no": 0,
+    "s_objection_other": -0.9676349567696052,
+    "s_objection_time": 0.4932994610864985,
+    "s_objection_travel": -1.156011795496956,
+    "s_objection_trust": -0.7266416403288379,
+    "s_objection_value": 2.2945050988257027,
+    "s_states_budget": -2.1617062936624163,
+    "s_stop": 0,
+    "s_wants_channel": -2.5826901918949345,
+    "s_yes_conditional": -0.15917327558626682,
+    "s_yes_unconditional": 0,
+    "seg_founder": -0.13097533932681146,
+    "seg_investor": 1.0214827616401565,
+    "seg_operator": -1.4758963962322986,
+    "seg_student": 0.58538897391895,
+    "terms_presented": -0.23005738721529978,
+    "turns_left": -2.7325660235681593
+  },
+  "units": "raw feature units: logit = intercept + sum(weight × value)",
+  "l2": 0.3,
+  "scaling": {
+    "asked": {
+      "standardised": false
+    },
+    "budget_ge_price": {
+      "standardised": false
+    },
+    "budget_known": {
+      "standardised": false
+    },
+    "ch_email": {
+      "dropped": "constant 0 in training asks"
+    },
+    "ch_voice": {
+      "dropped": "constant 1 in training asks"
+    },
+    "ch_whatsapp": {
+      "dropped": "constant 0 in training asks"
+    },
+    "n_misses": {
+      "standardised": true,
+      "mean": 0.03416557161629435,
+      "sd": 0.1887495860286497
+    },
+    "n_objections_answered": {
+      "standardised": true,
+      "mean": 0.7293035479632063,
+      "sd": 0.7395674152740365
+    },
+    "n_objections_raised": {
+      "standardised": true,
+      "mean": 1.0683311432325886,
+      "sd": 0.7659360651619556
+    },
+    "n_turn": {
+      "standardised": true,
+      "mean": 2.084099868593955,
+      "sd": 0.9553897240649305
+    },
+    "quote_open": {
+      "standardised": false
+    },
+    "s_ack": {
+      "standardised": false
+    },
+    "s_asks_discount": {
+      "standardised": false
+    },
+    "s_asks_how_to_buy": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_asks_logistics": {
+      "standardised": false
+    },
+    "s_asks_price": {
+      "standardised": false
+    },
+    "s_defers": {
+      "standardised": false
+    },
+    "s_no": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_objection_other": {
+      "standardised": false
+    },
+    "s_objection_time": {
+      "standardised": false
+    },
+    "s_objection_travel": {
+      "standardised": false
+    },
+    "s_objection_trust": {
+      "standardised": false
+    },
+    "s_objection_value": {
+      "standardised": false
+    },
+    "s_states_budget": {
+      "standardised": false
+    },
+    "s_stop": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_wants_channel": {
+      "standardised": false
+    },
+    "s_yes_conditional": {
+      "standardised": false
+    },
+    "s_yes_unconditional": {
+      "dropped": "constant 0 in training asks"
+    },
+    "seg_founder": {
+      "standardised": false
+    },
+    "seg_investor": {
+      "standardised": false
+    },
+    "seg_operator": {
+      "standardised": false
+    },
+    "seg_student": {
+      "standardised": false
+    },
+    "terms_presented": {
+      "standardised": false
+    },
+    "turns_left": {
+      "standardised": true,
+      "mean": 6.915900131406045,
+      "sd": 0.9553897240649305
+    }
+  },
+  "uncertainty": {
+    "asked": {
+      "se": 1.4797711609109558,
+      "lo90": -0.8718245856636493,
+      "hi90": 0.5648900092284608
+    },
+    "budget_ge_price": {
+      "se": 1.6083506585569693,
+      "lo90": -1.4913441943163543,
+      "hi90": 0.6158414884660975
+    },
+    "budget_known": {
+      "se": 0.8630221205953855,
+      "lo90": -0.38862503537952797,
+      "hi90": 4.5504326072444234
+    },
+    "ch_email": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "ch_voice": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "ch_whatsapp": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "n_misses": {
+      "se": 1.9685399887591863,
+      "lo90": -3.601249875249782,
+      "hi90": 0.2937387755503089
+    },
+    "n_objections_answered": {
+      "se": 1.2767121139839552,
+      "lo90": -4.59286187482997,
+      "hi90": 0.08204439029609567
+    },
+    "n_objections_raised": {
+      "se": 1.1619717110987833,
+      "lo90": -2.8925291874742127,
+      "hi90": 2.05673822756989
+    },
+    "n_turn": {
+      "se": 1.4274724474004281,
+      "lo90": 1.3252675587390814,
+      "hi90": 3.714579601413005
+    },
+    "quote_open": {
+      "se": 1.4224666522279683,
+      "lo90": -0.8721723755433737,
+      "hi90": 0.46554655180435306
+    },
+    "s_ack": {
+      "se": 0.8953874651342789,
+      "lo90": -1.1612233676393704,
+      "hi90": 3.252155219866323
+    },
+    "s_asks_discount": {
+      "se": 1.1089102025767716,
+      "lo90": 1.1033360313104261,
+      "hi90": 5.396548818263028
+    },
+    "s_asks_how_to_buy": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_asks_logistics": {
+      "se": 1.028633388321677,
+      "lo90": -1.449957172209188,
+      "hi90": 2.7305633377388356
+    },
+    "s_asks_price": {
+      "se": 1.1700336880933757,
+      "lo90": 1.7784365753206803,
+      "hi90": 7.848138973971158
+    },
+    "s_defers": {
+      "se": 1.2096390938737314,
+      "lo90": -2.667982605027816,
+      "hi90": -0.4130518514211055
+    },
+    "s_no": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_objection_other": {
+      "se": 1.6095115409429137,
+      "lo90": -1.2552091725646308,
+      "hi90": 0
+    },
+    "s_objection_time": {
+      "se": 1.1605128434989431,
+      "lo90": -0.621271148013853,
+      "hi90": 0.862093124941895
+    },
+    "s_objection_travel": {
+      "se": 1.4415052745780856,
+      "lo90": -1.277135689164708,
+      "hi90": -0.016081698128067257
+    },
+    "s_objection_trust": {
+      "se": 1.530529682014535,
+      "lo90": -0.9411776872020784,
+      "hi90": -0.01216016041439252
+    },
+    "s_objection_value": {
+      "se": 1.127212641353994,
+      "lo90": -0.24564917868219505,
+      "hi90": 2.7902068857877205
+    },
+    "s_states_budget": {
+      "se": 1.284901347857161,
+      "lo90": -4.064402397463525,
+      "hi90": 0
+    },
+    "s_stop": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_wants_channel": {
+      "se": 1.026731262556893,
+      "lo90": -5.611572683377897,
+      "hi90": 0.13762224083207336
+    },
+    "s_yes_conditional": {
+      "se": 1.708651557050943,
+      "lo90": -0.4871547090866193,
+      "hi90": 0
+    },
+    "s_yes_unconditional": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "seg_founder": {
+      "se": 1.0294604818964441,
+      "lo90": -1.8003733200235446,
+      "hi90": 1.042404993881334
+    },
+    "seg_investor": {
+      "se": 1.034914714258289,
+      "lo90": 0.1370165359161416,
+      "hi90": 2.526891125366859
+    },
+    "seg_operator": {
+      "se": 1.0912426668016129,
+      "lo90": -2.4156622833052186,
+      "hi90": -0.009543485953602297
+    },
+    "seg_student": {
+      "se": 1.0546437917242937,
+      "lo90": -0.5080310342748796,
+      "hi90": 1.2819174869235812
+    },
+    "terms_presented": {
+      "se": 1.479771160910956,
+      "lo90": -0.8718245856636492,
+      "hi90": 0.5648900092284607
+    },
+    "turns_left": {
+      "se": 1.4274724474004281,
+      "lo90": -3.7145796014130306,
+      "hi90": -1.325267558739088
+    }
+  },
+  "trained_on": {
+    "rows": 2346,
+    "asks": 867,
+    "families": 20,
+    "train_asks": 761,
+    "holdout_asks": 106,
+    "train_families": [
+      "fam_0",
+      "fam_1",
+      "fam_10",
+      "fam_12",
+      "fam_13",
+      "fam_16",
+      "fam_17",
+      "fam_18",
+      "fam_2",
+      "fam_4",
+      "fam_5",
+      "fam_6",
+      "fam_7",
+      "fam_9"
+    ],
+    "holdout_families": [
+      "fam_11",
+      "fam_14",
+      "fam_15",
+      "fam_19",
+      "fam_3",
+      "fam_8"
+    ],
+    "by_source": {
+      "log": {
+        "rows": 2346,
+        "asks": 867,
+        "yes": 341,
+        "families": 20
+      }
+    },
+    "holdout_share": 0.3,
+    "seed": 1,
+    "signal_reader": "local"
+  },
+  "metrics": {
+    "brier_holdout": 0.02691696249355022,
+    "brier_baseline": 0.24760956366351397,
+    "log_loss_holdout": 0.11363795415110244,
+    "log_loss_baseline": 0.7287547745611583,
+    "auc": 1,
+    "auc_baseline": 0.27564102564102566,
+    "base_rate_holdout": 0.2641509433962264,
+    "n_holdout": 106,
+    "reliability": [
+      {
+        "lo": 0,
+        "hi": 0.1,
+        "n": 71,
+        "mean_p": 0.012836283575342354,
+        "rate": 0
+      },
+      {
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.2,
+        "hi": 0.3,
+        "n": 5,
+        "mean_p": 0.20464923104777286,
+        "rate": 0
+      },
+      {
+        "lo": 0.3,
+        "hi": 0.4,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.4,
+        "hi": 0.5,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 2,
+        "mean_p": 0.5435264041879063,
+        "rate": 0
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 23,
+        "mean_p": 0.7059062799451951,
+        "rate": 1
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.9,
+        "hi": 1,
+        "n": 5,
+        "mean_p": 0.9245430935425432,
+        "rate": 1
+      }
+    ],
+    "reliability_baseline": [
+      {
+        "lo": 0,
+        "hi": 0.1,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 71,
+        "mean_p": 0.1434763990067081,
+        "rate": 0.39436619718309857
+      },
+      {
+        "lo": 0.2,
+        "hi": 0.3,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.3,
+        "hi": 0.4,
+        "n": 35,
+        "mean_p": 0.37074908681683855,
+        "rate": 0
+      },
+      {
+        "lo": 0.4,
+        "hi": 0.5,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.9,
+        "hi": 1,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      }
+    ]
+  },
+  "baseline": {
+    "features": [
+      "quote_open",
+      "terms_presented",
+      "n_turn"
+    ],
+    "intercept": -2.9884999285106977,
+    "weights": {
+      "n_turn": 1.2017886107889268,
+      "quote_open": 0.052886732924496416,
+      "terms_presented": 0.08544549879616489
+    },
+    "l2": 30
+  },
+  "cv": {
+    "metric": "log loss, folds = whole training families",
+    "table": [
+      {
+        "l2": 0.03,
+        "cv_log_loss": 0.530738933525852,
+        "cv_brier": 0.08832134218696389
+      },
+      {
+        "l2": 0.1,
+        "cv_log_loss": 0.44568288693728114,
+        "cv_brier": 0.0917141230915059
+      },
+      {
+        "l2": 0.3,
+        "cv_log_loss": 0.41787174264397897,
+        "cv_brier": 0.1060174042400067
+      },
+      {
+        "l2": 1,
+        "cv_log_loss": 0.4485769745550386,
+        "cv_brier": 0.13625353790488948
+      },
+      {
+        "l2": 3,
+        "cv_log_loss": 0.49409781023674887,
+        "cv_brier": 0.15356072618338013
+      },
+      {
+        "l2": 10,
+        "cv_log_loss": 0.5256931480211129,
+        "cv_brier": 0.16488079951532833
+      },
+      {
+        "l2": 30,
+        "cv_log_loss": 0.5561884859209394,
+        "cv_brier": 0.1798015242112227
+      },
+      {
+        "l2": 100,
+        "cv_log_loss": 0.6042063870688679,
+        "cv_brier": 0.20464570694910525
+      }
+    ],
+    "folds": 5
+  }
+}
