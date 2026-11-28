@@ -945,7 +945,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // "Newest" = latest `at`/`created_at` when present, otherwise later in the array.
   function lessonsFor(mem) {
     const seg = K.segmentOf(mem.lead), obj = String(K.objectionOf(mem.lead) || mem.facts.objection || '').toLowerCase();
-    const scen = opt.scenarioId;
+    const scen = mem.scenarioId ?? opt.scenarioId;
     const items = lessonList.map((l, i) => ({ l, i, t: Date.parse(l?.at || l?.created_at || '') || null }))
       .filter(({ l }) => {
         if (typeof l === 'string') return !!l.trim();
@@ -1729,7 +1729,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.sessions++;
     let sim;
     try {
-      sim = await client.startSimulation({ lead_id: mem.leadId, ...(opt.scenarioId ? { scenario_id: opt.scenarioId } : {}), ...(personaId ? { persona_id: personaId } : {}) },
+      const scenarioId = mem.scenarioId ?? opt.scenarioId ?? null;
+      sim = await client.startSimulation({ lead_id: mem.leadId, ...(scenarioId ? { scenario_id: scenarioId } : {}), ...(personaId ? { persona_id: personaId } : {}) },
         { scope: `${mem.leadId}:${opt.runNonce}:s${mem.sessions}` });
     } catch (err) {
       step(mem, 'simulation_error', { code: err.code });
@@ -2266,9 +2267,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       return outcome(mem, { stopped_reason: 'error', error: { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
     } finally { running.delete(leadId); }
   }
-  async function workLeadInner(leadId, { scenarioId = null, personaId = null } = {}) {
-    if (scenarioId) opt.scenarioId = scenarioId;
+  // force: work a lead that was already worked in this process (a second open scenario on the same lead, scripts/dev-cycle.js):
+  // a NEW voice session is opened, with scenarioId when given, even if a follow-up is scheduled or an order exists. Every
+  // guard still runs: consent is re-read from the server (voice only: a forced session never falls back to a written
+  // opening), a customer who asked to stop or said no is not contacted, and a booked customer gets the order's status
+  // (book() never creates a second order; afterSaleTurn answers from the existing order, no new quote or purchase question).
+  // scenarioId belongs to this call only: a later call without one starts bare.
+  async function workLeadInner(leadId, { scenarioId = null, personaId = null, force = false } = {}) {
     const mem = memoryFor(leadId);
+    mem.scenarioId = scenarioId || null;
     if (personaId) mem.personaId = personaId;
     mem.steps = [];
     mem.runStart = mem.transcript.length;
@@ -2298,7 +2305,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     // We scheduled the next touch ourselves (follow-up task / call back) and it is not due yet: no new contact before it.
     // (Only while the CRM still shows that next step: after a sandbox reset the lead is fresh and is worked normally.)
-    if (mem.followUpDue && opt.now() < mem.followUpDue && mem.followUpTask && String(crmField(mem, mem.lead, 'next_action') || '') === mem.followUpTask.slice(0, 500)) {
+    if (force) {
+      step(mem, 'forced_session', { scenario_id: mem.scenarioId ?? opt.scenarioId ?? null, contacted_before: !!mem.contacted, order: mem.order?.order_id ?? null });
+      // A new conversation: a yes in it counts only for terms presented in it ("Evet, buyrun." answering the phone is no
+      // yes to last session's recap), and the purchase question may be asked once in it. Facts and the quote are kept.
+      if (mem.contacted) { mem.termsPresentedFor = null; mem.purchaseAsked = false; mem.unanswered = 0; mem.lastQuestion = null; }
+    }
+    if (!force && mem.followUpDue && opt.now() < mem.followUpDue && mem.followUpTask && String(crmField(mem, mem.lead, 'next_action') || '') === mem.followUpTask.slice(0, 500)) {
       step(mem, 'follow_up_not_due', { due_at: new Date(mem.followUpDue).toISOString() });
       return outcome(mem, { stopped_reason: 'follow_up_scheduled', steps: mem.steps.slice() });
     }
@@ -2306,10 +2319,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (existing) {
       mem.order = existing;
       step(mem, 'existing_order', { order_id: existing.order_id, state: existing.state });
-      if (opt.skipIfOrdered) return outcome(mem, { stopped_reason: 'already_ordered', steps: mem.steps.slice() });
+      if (opt.skipIfOrdered && !force) return outcome(mem, { stopped_reason: 'already_ordered', steps: mem.steps.slice() });
     }
 
     let channel = chooseChannel(mem, consent);
+    if (force) {
+      if (!channelAllowed(mem, 'voice', consent)) { step(mem, 'forced_session_skipped', { reason: 'no_voice_consent' }); return outcome(mem, { stopped_reason: 'no_voice_consent', steps: mem.steps.slice() }); }
+      channel = 'voice';
+    }
     step(mem, 'channel', { channel });
     let voice = null;
     if (channel === 'voice') {
@@ -2318,6 +2335,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!voice.ok) {
         // A busy session means another run is talking to this lead right now: never open a second channel at the same time.
         if (voice.reason === 'simulation_busy') return outcome(mem, { channel_used: null, stopped_reason: 'simulation_busy', steps: mem.steps.slice() });
+        if (force) return outcome(mem, { channel_used: null, stopped_reason: voice.reason || 'voice_failed', steps: mem.steps.slice() });
         channel = chooseChannel(mem); step(mem, 'channel', { channel, after: voice.reason });
         if (channel === 'voice') return outcome(mem, { channel_used: null, stopped_reason: voice.reason || 'voice_failed', steps: mem.steps.slice() });
       }

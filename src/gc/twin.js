@@ -1,6 +1,6 @@
 'use strict';
 // In-memory twin of the Global Connect Sales Sandbox API (docs/api/openapi.json).
-// createTwin({ seed, customer, now, ... }).fetch is a drop-in for global fetch: point a client at it with fetchImpl.
+// createTwin({ seed, customer, scenarioCustomers, now, ... }).fetch is a drop-in for global fetch: point a client at it with fetchImpl.
 // Deterministic: ids are counters, time is a twin clock that only moves with advance(ms), and asynchronous work
 // (message delivery, customer replies) runs at the start of the next request or inside advance()/flush().
 
@@ -382,7 +382,10 @@ function createTwin(opts = {}) {
       }
     }
     try {
-      const r = await customerFn({ lead: fullLead(lead), channel, history: clone(history), scenario_id: scenarioId || null });
+      // opts.scenarioCustomers: { sc_07: customerFn, … } — a session started with that scenario_id (and the lead's written
+      // replies after it) follow that script, like the live server; any other session uses the default customer.
+      const fn = (scenarioId && opts.scenarioCustomers && typeof opts.scenarioCustomers[scenarioId] === 'function' && opts.scenarioCustomers[scenarioId]) || customerFn;
+      const r = await fn({ lead: fullLead(lead), channel, history: clone(history), scenario_id: scenarioId || null });
       return log(r && typeof r === 'object' ? r : null);
     } catch (e) {
       audit('customer_error', { lead_id: lead.lead_id, channel, message: String(e && e.message || e) });

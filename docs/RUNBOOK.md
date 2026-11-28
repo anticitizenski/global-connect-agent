@@ -116,3 +116,15 @@ Events that were already answered are not answered again. If the state file is u
 
 - Whether `/simulations/start` needs `persona_id` in a hidden run is unknown. `--persona auto` handles both cases. Expect a few `persona: the server wants persona_id … retrying …` lines if one is needed.
 - How the hidden run reports its `status` is unknown. Any status that does not mean the run is finished (`completed`, `archived`, …) is worked. An unusual status raises an alarm once.
+
+## 8. Dev measuring cycle (laptop, dev runs only): `scripts/dev-cycle.js`
+
+Measures the 10 open scenarios the way the organizers script them: each scenario's lead is worked with its `scenario_id` on `/simulations/start` (one agent for the whole cycle; a second scenario on the same lead opens a new voice session with every guard intact), then every other lead bare, then it waits until the run is quiet, evaluates and reads the audit. It refuses any run that is not `dev` before writing anything, and every write re-checks that the current run is still that dev run.
+
+```sh
+node scripts/dev-cycle.js --once                                   # one cycle, subscription route ($0), gpt-6.2-sol medium
+node scripts/dev-cycle.js --every 45 --until 08:00                 # loop
+node scripts/dev-cycle.js --once --route api --scenarios-only      # paid route, capped by LLM_BUDGET_USD in .env
+```
+
+Output in `.runs/night/`: `cycles.jsonl` (one line per cycle: passed/total, per-scenario pass, failing checks, audit rules and excerpts, orders, sim timeouts, model latency p50/p95, USD, minutes), `eval-<n>.json`, `transcripts-<n>.jsonl`, `dev-cycle.log`; `API_CHANGED.json` when the API shape changes. A failed write or network call is logged and the loop goes on.
