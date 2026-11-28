@@ -16,7 +16,10 @@
 // CLI:
 //   node src/gc/kairos/arena.js --rounds 200 --until 07:00 --concurrency 6 --seller gpt-6.2-sol:medium \
 //        --adversary gpt-6.2-astra:high [--learner gpt-6.2-sol:medium] [--regression seller|stand-in] [--out DIR] \
-//        [--lessons-file FILE] [--resume]
+//        [--lessons-file FILE] [--fix-replays 2] [--parallel N] [--resume]
+// --regression seller (default): the held-out set is played by the real seller WITH the challenger's lessons — the only
+// way a lesson (prose in the prompt) can break anything; the lab's stand-in model ignores lessons, so --regression
+// stand-in is fast but can never reject a lesson. --fix-replays: the failed case must pass on every replay.
 // Models run only through the ChatGPT-subscription route (Codex CLI, src/sim/codex-llm.js). SIGTERM / SIGINT: no new
 // rounds, the rounds in flight finish; a second signal exits at once.
 
@@ -262,7 +265,7 @@ function createArena(o = {}) {
     out: path.resolve(o.out || path.join(process.cwd(), '.runs', 'arena')), lessonsFile: o.lessonsFile || LF.DEFAULT_FILE,
     parallel: o.parallel || 1, regression: o.regression || 'stand-in', maxCustomerTurns: o.maxCustomerTurns || 10, maxTurns: o.maxTurns || 8,
     replyTimeoutMs: o.replyTimeoutMs || 300000, playTimeoutMs: o.playTimeoutMs || 30 * 60000, clientTimeoutMs: o.clientTimeoutMs || 15 * 60000,
-    limitPauseMs: o.limitPauseMs ?? 10 * 60000, seed: o.seed ?? 7, regressionCases: o.regressionCases || REGRESSION, log: o.log || (() => {}),
+    limitPauseMs: o.limitPauseMs ?? 10 * 60000, fixReplays: Math.max(1, o.fixReplays || 1), seed: o.seed ?? 7, regressionCases: o.regressionCases || REGRESSION, log: o.log || (() => {}),
   };
   const { seller = null, adversary, learner = seller } = o; // seller null → the lab's stand-in model (tests)
   const histFile = path.join(cfg.out, 'history.jsonl');
@@ -386,11 +389,17 @@ function createArena(o = {}) {
       const challenger = [...champ.lessons, obj];
       const g = { score_before: champ.score, score_after: null, accepted: false, reason: null, fix: null, flips: [] };
       // (a) the failed case, customer lines replayed from the transcript (fresh play when nothing was recorded)
+      // A real seller is not deterministic: the case must pass on every one of cfg.fixReplays replays.
       const rec = replayOf(played.log);
-      const fix = await play(brief, challenger, Object.keys(rec).length ? rec : null);
-      g.fix = { outcome: fix.verdict.outcome, failed_check: fix.verdict.failed_check, turns: turnsOf(fix.r), replay_diverged_at: fix.log.replay_diverged_at ?? null,
-        customer: fix.log, transcript: transcriptOf(fix.r) };
-      if (fix.verdict.outcome !== 'passed') { g.reason = `did not fix the failed case (${fix.verdict.failed_check})`; return { g, obj }; }
+      let fix = null;
+      g.fix_runs = [];
+      for (let k = 0; k < cfg.fixReplays; k++) {
+        fix = await play(brief, challenger, Object.keys(rec).length ? rec : null);
+        g.fix_runs.push({ outcome: fix.verdict.outcome, failed_check: fix.verdict.failed_check, turns: turnsOf(fix.r), replay_diverged_at: fix.log.replay_diverged_at ?? null });
+        g.fix = { ...g.fix_runs[k], customer: fix.log, transcript: transcriptOf(fix.r) };
+        if (fix.verdict.outcome !== 'passed') break;
+      }
+      if (fix.verdict.outcome !== 'passed') { g.reason = `did not fix the failed case (replay ${g.fix_runs.length}/${cfg.fixReplays}: ${fix.verdict.failed_check})`; return { g, obj }; }
       // (b) the held-out regression set
       const reg = await runRegression(challenger);
       g.score_after = reg.score;
@@ -509,7 +518,7 @@ function statusLine(l) {
 // ================================================================ CLI
 function parseArgs(argv) {
   const a = { rounds: 1, until: null, concurrency: 6, seller: 'gpt-6.2-sol:medium', adversary: 'gpt-6.2-astra:high', learner: null, resume: false, out: null,
-    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null };
+    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null, fixReplays: 2 };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`${k} needs a value`); return x; };
@@ -525,6 +534,7 @@ function parseArgs(argv) {
     else if (k === '--lessons-file') a.lessonsFile = v();
     else if (k === '--regression') { a.regression = v(); if (!['seller', 'stand-in'].includes(a.regression)) throw new Error('--regression: seller or stand-in'); }
     else if (k === '--model-timeout') a.timeoutS = Number(v());
+    else if (k === '--fix-replays') a.fixReplays = Math.max(1, Number(v()) | 0);
     else throw new Error(`unknown argument: ${k}`);
   }
   return a;
@@ -547,7 +557,7 @@ async function main(argv = process.argv.slice(2)) {
   const adversary = mk(a.adversary, t || 240000);
   const learner = a.learner ? mk(a.learner, t || 240000) : seller;
   const arena = createArena({ out, lessonsFile: a.lessonsFile ? path.resolve(a.lessonsFile) : undefined, seller, adversary, learner, parallel: a.parallel || a.concurrency,
-    regression: a.regression, regressionParallel: a.concurrency, log: m => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`) });
+    regression: a.regression, regressionParallel: a.concurrency, fixReplays: a.fixReplays, log: m => console.log(`${new Date().toLocaleTimeString('en-GB', { hour12: false })} ${m}`) });
   let signals = 0;
   const onSignal = sig => {
     signals++;

@@ -71,6 +71,7 @@ test('arena: a failing round produces a lesson; the gate accepts it because it f
   const f = JSON.parse(fs.readFileSync(path.join(dir, 'rounds', '1.json'), 'utf8'));
   assert.equal(f.gate.fix.outcome, 'passed');
   assert.equal(f.gate.fix.replay_diverged_at, 1, 'the replay stops at the first agent line that changed');
+  assert.equal(f.gate.fix_runs.length, 1);
   // The next round plays with the accepted lesson and passes.
   const [l2] = await arena(dir, { adversary: fakeAdversary() }).run({ rounds: 1 });
   assert.equal(l2.round, 2);
@@ -99,6 +100,15 @@ test('arena: a lesson that does not fix the case is rejected before the regressi
   assert.equal(l.accepted, false);
   assert.match(l.reason, /^did not fix the failed case/);
   assert.equal(l.score_after, null);
+});
+
+test('arena: with fixReplays 3 the fixed case is replayed three times before the regression run', async () => {
+  const dir = tmp();
+  const [l] = await arena(dir, { fixReplays: 3 }).run({ rounds: 1 });
+  assert.equal(l.accepted, true);
+  const f = JSON.parse(fs.readFileSync(path.join(dir, 'rounds', '1.json'), 'utf8'));
+  assert.deepEqual(f.gate.fix_runs.map(x => x.outcome), ['passed', 'passed', 'passed']);
+  assert.equal(A.parseArgs([]).fixReplays, 2, 'the CLI default is two replays');
 });
 
 test('arena: lessons with names, amounts, ids or a bypass are refused without a gate run', async () => {
