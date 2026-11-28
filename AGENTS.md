@@ -1,0 +1,23 @@
+# Rules for every agent working in this repo (Codex, Claude, others)
+
+Project: Global Connect — an autonomous AI sales agent that sells tickets for a fictional Istanbul startup event to 1000 synthetic personas over 21 simulated days (hackathon, 28–29.11.2026).
+
+## Read first
+1. `TEAM.md` — who is doing what right now, next steps, requests between teammates, answers from the organizers. Update your row when you start or finish a task, and add a one-line entry to its log.
+2. `PLAN.md` (Russian) — business rules, seller logic, the 5 build steps, the case's hard rules.
+3. `SPEC.md` — technical contract: layout, file ownership, data shapes, gateway checks.
+
+## Ownership
+- Change only the folders your person owns (see the «Сейчас» table in `TEAM.md` and the ownership table in `SPEC.md`). Need a change elsewhere? Add a line under «Просьбы друг другу» in `TEAM.md`.
+- Shared files (`TEAM.md`, `PLAN.md`, `SPEC.md`, `package.json`): small edits only, never rewrite them.
+
+## Git and sync
+- Do not run git yourself (no commit, push, pull, reset, rebase, force-push). `scripts/sync.sh` commits, pulls and pushes every 5 minutes, and only when tests pass and nothing is running.
+- When you run long work (a build task, the hourly agent), create `.runs/<name>.busy` at the start and delete it at the end, so sync does not pull code under you.
+- Keep `npm test` green: sync will not commit while tests fail. Tests must be fast and must not use the network.
+
+## Hard rules
+- Zero npm dependencies; Node 24; CommonJS.
+- Never commit `.env`, keys or tokens, `vendor/`, or data about real people. Personas are synthetic; contacting a real person or using real data disqualifies the team.
+- Any price or discount shown to a customer comes from a `/quotes` response; the agent never computes money.
+- Respect opt-out per channel (even an attempt counts), order only after an explicit "yes", one order per customer, no guarantees of investors or results.
