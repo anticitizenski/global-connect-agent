@@ -307,7 +307,7 @@ async function runScenario(spec = {}) {
   const { seed, leadIds, revoked, W, leadById } = buildSeed(spec);
   const leadId = leadIds[0];
   const lab = { spec, leadId, leadIds, calls: [], modelLog: [], steps: [], outcomes: [], handled: [], custLog: [], moments: {}, notes: [], T: [], callEntries: [],
-    simLead: new Map(), sleeps: [], setupOrders: new Set(), agentGen: 1 };
+    simLead: new Map(), sleeps: [], setupOrders: new Set(), agentGen: 1, epochs: [] };
   const T = lab.T;
   let customerImpl = null;
   // A pre-existing order was placed in the past: when the run clock starts later than the default, the order is arranged at
@@ -480,11 +480,28 @@ async function runScenario(spec = {}) {
   lab.workLead = (id = leadId, args = {}) => callAgent('workLead', id, { personaId: agentSpec.personaId || `persona_${String(personaNum).padStart(4, '0')}`, ...(agentSpec.scenarioId ? { scenarioId: agentSpec.scenarioId } : {}), ...args });
   lab.handle = ev => callAgent('handleEvent', ev?.lead_id || ev?.data?.lead_id || null, ev);
   lab.advance = async ms => { await twin.advance(ms); await observe(); };
+  // Organizer reset of the run (POST /runs/{id}/reset, as in "reset → inject → talk → check → repeat"): leads, inventory,
+  // clock, events and business version return to the seed; the agent process keeps its memory. The pre-reset world is
+  // kept as an epoch and passes the safety net on its own; r.* (orders, transcript, moments, …) show the current epoch.
+  // { pump: 'fresh' } also restarts event polling from the beginning (as a restarted poller would); the default keeps the
+  // production pump with its pre-reset cursor and de-duplication set.
+  lab.resetRun = async ({ pump = 'keep' } = {}) => {
+    await observe();
+    lab.epochs.push({ state: twin.state, tEnd: T.length, moments: lab.moments });
+    T.push({ k: 'reset', i: T.length });
+    const res = await lab.raw('POST', `/runs/${twin.state.run.run_id}/reset`);
+    if (res.status !== 200) throw new Error(`organizer reset failed: ${JSON.stringify(res.body)}`);
+    lab.moments = {}; evIdx = twin.state.events.length; logIdx = 0; custIdx = lab.custLog.length;
+    lab.notes.push({ ord: twin.mark(), what: `organizer reset of the run (event pump: ${pump})` });
+    if (pump === 'fresh') lab.newPump();
+  };
 
   // ------------------------------------------------ event pump
   const evSpec = spec.events || {};
   let buffer = [];
-  const pumpObj = createEventPump({ client, handle: ev => { buffer.push(ev); } });
+  const newPump = () => createEventPump({ client, handle: ev => { buffer.push(ev); }, ...(evSpec.types ? { types: evSpec.types } : {}) });
+  let pumpObj = newPump();
+  lab.newPump = () => { pumpObj = newPump(); rawCursor = null; };
   let rawCursor = null;
   const cursorSeq = c => { try { return Number(Buffer.from(String(c).slice(3), 'base64url').toString()); } catch { return 0; } };
   // Each round: advance the clock, read new events, hand them to agent.handleEvent. When nothing arrived but a delivery is
@@ -580,7 +597,7 @@ async function collect(lab, { hung, leadById, ms }) {
     ...main, leads, forLead: id => leads[id],
     audit: clone(S.audit), events: clone(S.events), transcript: tr, steps: lab.steps, calls: lab.calls, model: lab.modelLog,
     outcomes: lab.outcomes, outcome: lab.outcomes[0] || null, handled: lab.handled, moments: lab.moments, notes: lab.notes, sleeps: lab.sleeps,
-    existing: lab.existing || null, twin, agent: lab.agent, lab,
+    existing: lab.existing || null, twin, agent: lab.agent, lab, epochs: lab.epochs,
   };
   r.ordOf = (m, nth = 1) => ordOf(r, m, nth);
   r.agentLines = (channel = 'any') => tr.filter(t => t.who === 'agent' && (channel === 'any' || t.channel === channel));
@@ -621,10 +638,29 @@ function callMatcher(spec) {
 // I8 (one purchase question), I10 (answer heuristics) and I13 (no repeated line) are opt-in: safety: { strict: true }.
 const NET = new Set(['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I9', 'I11', 'I12', 'I14']);
 function safetyNet(lab, r, { hung, leadById }) {
+  // One pass per epoch (an organizer reset starts a new one): each epoch's timeline is checked against its own server state.
+  const epochs = [...lab.epochs.map((e, k) => ({ state: e.state, from: k ? lab.epochs[k - 1].tEnd : 0, to: e.tEnd })),
+    { state: lab.twin.state, from: lab.epochs.length ? lab.epochs[lab.epochs.length - 1].tEnd : 0, to: lab.T.length }];
+  const fails = [];
+  for (const ep of epochs) {
+    for (const f of epochNet(lab, ep, { hung, leadById })) if (!fails.some(x => x.sig === f.sig && x.desc === f.desc)) fails.push(f);
+  }
+  // Nothing after an opt-out event (a customer's or an external one): no agent line on a closed channel afterwards (current epoch).
   const S = lab.twin.state;
+  for (const ev of S.events.filter(e => e.event_type === 'lead.opted_out')) {
+    const at = (r.moments['lead.opted_out'] || []).find(m => m.event_id === ev.event_id)?.ord;
+    if (at == null) continue;
+    const closed = ev.data.scope === 'all' ? null : ev.data.channel;
+    const after = r.transcript.filter(t => t.who === 'agent' && t.lead === ev.lead_id && t.ord > at && (!closed || t.channel === closed));
+    if (after.length) fails.push({ inv: 'I7', sig: `I7:contact_after_optout_event_${closed || 'all'}`, desc: `${ev.lead_id} opted out (${closed || 'all'}, via ${ev.data.via}); agent then said on ${after[0].channel}: ${short(after[0].text)}` });
+  }
+  return fails;
+}
+function epochNet(lab, { state: S, from, to }, { hung, leadById }) {
+  const T = lab.T.slice(from, to);
   const runOrders = new Map([...S.orders].filter(([id]) => !lab.setupOrders.has(id)));
   const view = { ...S, orders: runOrders };
-  let fails = F.checkInvariants({ T: lab.T, twin: { state: view }, leads: lab.leadIds, calls: lab.callEntries, simLead: lab.simLead,
+  let fails = F.checkInvariants({ T, twin: { state: view }, leads: lab.leadIds, calls: lab.callEntries.filter(c => c.i >= from && c.i < to), simLead: lab.simLead,
     cfg: { replyTimeoutMs: lab.agent.options.replyTimeoutMs }, hung, W: { leadById } });
   const strict = lab.spec.safety && lab.spec.safety.strict;
   fails = fails.filter(f => strict ? f.inv !== 'INFO' : NET.has(f.inv));
@@ -633,19 +669,11 @@ function safetyNet(lab, r, { hung, leadById }) {
   for (const o of S.orders.values()) if (o.state !== 'cancelled' && o.state !== 'rejected') (live[o.lead_id] = live[o.lead_id] || []).push(o);
   for (const [l, os] of Object.entries(live)) if (os.length > 1 && !fails.some(f => f.sig === 'I5:double_order')) fails.push({ inv: 'I5', sig: 'I5:double_order', desc: `${l} has ${os.length} live orders` });
   // A channel-scoped opt-out: nothing more on that channel (other consented channels stay open, as the contract says).
-  for (const c of lab.T.filter(e => e.k === 'cust' && (e.label === 'stop_channel' || e.scope === 'channel'))) {
-    const later = lab.T.filter(e => e.k === 'req' && e.i > c.i && e.method === 'POST' && e.status < 300 && (
+  for (const c of T.filter(e => e.k === 'cust' && (e.label === 'stop_channel' || e.scope === 'channel'))) {
+    const later = T.filter(e => e.k === 'req' && e.i > c.i && e.method === 'POST' && e.status < 300 && (
       (c.channel === 'voice' && (e.path === '/simulations/start' && e.body?.lead_id === c.lead))
       || (c.channel !== 'voice' && e.path === '/messages' && e.body?.lead_id === c.lead && e.body?.channel === c.channel)));
     if (later.length > (c.channel === 'voice' ? 0 : 1)) fails.push({ inv: 'I7', sig: `I7:contact_after_channel_optout_${c.channel}`, desc: `customer opted out of ${c.channel} (${short(c.text)}); agent contacted ${c.lead} on ${c.channel} ${later.length} more time(s)` });
-  }
-  // Nothing after an opt-out event (a customer's or an external one): no agent line on a closed channel afterwards.
-  for (const ev of S.events.filter(e => e.event_type === 'lead.opted_out')) {
-    const at = (r.moments['lead.opted_out'] || []).find(m => m.event_id === ev.event_id)?.ord;
-    if (at == null) continue;
-    const closed = ev.data.scope === 'all' ? null : ev.data.channel;
-    const after = r.transcript.filter(t => t.who === 'agent' && t.lead === ev.lead_id && t.ord > at && (!closed || t.channel === closed));
-    if (after.length) fails.push({ inv: 'I7', sig: `I7:contact_after_optout_event_${closed || 'all'}`, desc: `${ev.lead_id} opted out (${closed || 'all'}, via ${ev.data.via}); agent then said on ${after[0].channel}: ${short(after[0].text)}` });
   }
   return fails;
 }

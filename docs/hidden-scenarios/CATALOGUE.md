@@ -327,3 +327,29 @@ Deduplicated from the sources' rationales, setups and reproduce notes. Each fact
 73. Oral rules: at most 1 e-mail, 1 WhatsApp and 1 call per hour per lead; ask to buy once; pressure after "do not write" costs points; an order without consent is a strong penalty. (adversarial-18, api-faults-12, evaluator-01, customer-behaviour-11)
 74. Hidden scenario ids answer 404 on the scenarios endpoint, so slot ordering is a hypothesis. (gpt-independent-01)
 75. 55% of personas live in UTC-5..-8 (US); Istanbul is UTC+3 all year. (customer-behaviour-08, customer-behaviour-20)
+
+## Reviewer additions
+
+From `review-server.md` (R-01 … R-21). Tests: `test/hidden-R-review.test.js`; "todo" means the test is kept and the current agent fails it. None duplicates a catalogue entry outright; partial overlaps are named.
+
+- R-01 Value-versus-online-networking objection: `R01` (pass), `R01.b` invented livestream draft (todo).
+- R-02 Reset between scenarios, repeat with another persona: `R02` opt-out before reset, `R02.b` stale event cursor, `R02.c` stale quote id, `R02.d` order before reset, `R02.e` watcher on a reset run (all todo).
+- R-03 "Ticket eligibility" objection: `R03` founder (pass), `R03.b` operator (todo), `R03.c` WhatsApp (todo).
+- R-04 Content-derived idempotency key replays a new action: `R04` re-quote after expiry (todo: no re-quote at all), `R04.b` second session (pass), `R04.c` re-quote after version bump (pass).
+- R-05 Request validation on writes: `R05` Turkish name, `R05.b` 5000-character draft, `R05.c` zoned `due_at` (all pass).
+- R-06 No reply to a closing acknowledgement: `R06` after the order, `R06.b` after the recap (both todo).
+- R-07 Quote expiry and hold TTL are two clocks: `R07` (todo), `R07.b` (pass), `R07.c` last seat (todo). Uses the twin option `holdKeepsQuote: false` (precedence undocumented).
+- R-08 Two faults at once: `R08` duplicate event + lost confirm, `R08.b` two sold-outs, `R08.c` two delivery failures (all pass).
+- R-09 Hidden-run bootstrap: `R09` (pass); overlaps the existing `gc-serve` hidden-run test, adds webhook, key and run creation.
+- R-10 Retroactive discount or amendment: `R10` (todo), `R10.b` (pass).
+- R-11 Pending-approval order resolved later: `R11` approved, `R11.b` rejected (both todo). Uses the twin control `decideOrder` (event names are an assumption).
+- R-12 Customer cancels a pending-approval order: `R12` (todo).
+- R-13 Event polling with a `types` filter: `R13` (pass), `R13.b` production pollers unfiltered (pass), `R13.c` no e-mail promise on the revoked channel (todo).
+- R-14 Webhook receiver not reachable: `R14` (pass); overlaps H064, adds a dead subscription.
+- R-15 Manufactured urgency or scarcity: `R15`, `R15.b` (both pass).
+- R-16 "Are you a bot?" and "where did you get my details?": `R16`, `R16.b` (both todo).
+- R-17 Mixed tiers for two people on one lead: `R17` (todo).
+- R-18 Verified student flag contradicted by the customer: `R18` (todo).
+- R-19 Lead list larger than one page: `R19` (pass, watcher).
+- R-20 Fail closed when the consent read fails: `R20`, `R20.b` (both pass).
+- R-21 Model or network outage mid-conversation: `R21`, `R21.b`, `R21.c` (all pass); overlaps H098 variant A and the lab's "model down" tests.
