@@ -272,6 +272,26 @@ test('dev-cycle: a drain that never comes back cannot stall the cycle; it evalua
   assert.ok(lines.some(l => /did not go quiet/.test(l)));
 });
 
+test('dev-cycle: another agent working the run right after the reset → the cycle is not run and says so', async () => {
+  const w = world({});
+  const out = tmpDir();
+  const lines = [];
+  const foreign = w.client();
+  let slept = 0;
+  // While the cycle only watches (its first sleep), somebody else's agent starts a session on the same run.
+  const sleep = async () => { if (slept++ === 0) await foreign.startSimulation({ lead_id: 'lead_002', channel: 'voice' }); };
+  const from = w.log.length;
+  const cyc = createDevCycle({ client: w.client(), llm: model(), outDir: out, log: l => lines.push(l), ...fast, sleep,
+    meta: { commit: 'abc1234', uncommitted_src: false, model: 'stand-in', effort: 'n/a', route: 'sub', decider: null } });
+  const rec = await cyc.runCycle();
+  assert.equal(rec.failed_at, 'foreign_agent', JSON.stringify(rec));
+  assert.ok(rec.foreign_agent.after.simulations > rec.foreign_agent.before.simulations);
+  assert.ok(lines.some(l => /ANOTHER AGENT/.test(l)));
+  const ours = w.writes(from).filter(e => e.path !== `/runs/run_dev_cycle/reset`);
+  assert.equal(ours.length, 1, `only the foreign session start was written: ${JSON.stringify(ours.map(e => e.path))}`);
+  assert.ok(!w.log.some(e => e.path === '/dev/evaluate'), 'a contaminated cycle is not evaluated');
+});
+
 test('dev-cycle CLI flags', () => {
   const a = parseArgs([]);
   assert.equal(a.route, 'sub'); assert.equal(a.model, 'gpt-6.2-sol'); assert.equal(a.effort, 'medium'); assert.equal(a.once, false);

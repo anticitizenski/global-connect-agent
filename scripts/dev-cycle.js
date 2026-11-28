@@ -212,7 +212,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
   quietMs = 60000, maxWaitMs = 360000, pollMs = 10000, drainRounds = 4, drainPauseMs = 15000, scenariosOnly = false, concurrency = 3,
   meta = {}, usd = () => 0, makeAgent = createAgent, engineMapPath = path.join(ROOT, 'docs/api/live/engine-map.json'), runCheckMs = 5000,
   cycleMs = 40 * 60000, callTimeoutMs = 60000, drainTimeoutMs = 180000, progressMs = 30000, evalReserveMs = 120000,
-  lessons = null, kairos = null } = {}) {
+  lessons = null, kairos = null, foreignWaitMs = 8000 } = {}) {
   if (!client) throw new Error('client required');
   // A call that does not come back in time is abandoned (it may still finish in the background; its writes are refused
   // once the cycle closes its run gate), so no await in the cycle can stall it.
@@ -253,6 +253,21 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     try { await withTimeout(client.resetRun(runId), callTimeoutMs, 'reset'); if (typeof client.noteRunReset === 'function') client.noteRunReset('dev-cycle reset'); }
     catch (e) { note(`POST /runs/${runId}/reset`, e); return finish({ failed_at: 'reset' }); }
     log(`cycle ${n}: run ${runId} reset`);
+
+    // ---- one live agent per run: after the reset nothing may move until this cycle's agent starts. A message, a
+    // session or a CRM activity that appears while we only watch was written by somebody else's agent on this key
+    // (a watcher left running on another machine). Such a cycle measures two agents at once: it is not run.
+    const activity = st => { const c = st?.counts || {}; const sum = o => Object.values(o || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      return { messages: sum(c.messages_by_status), simulations: sum(c.simulations_by_state), activities: Number(c.activities) || 0 }; };
+    try {
+      const before = activity(await withTimeout(client.runState(runId), callTimeoutMs, 'GET run state (foreign agent check)'));
+      await sleep(foreignWaitMs);
+      const after = activity(await withTimeout(client.runState(runId), callTimeoutMs, 'GET run state (foreign agent check)'));
+      if (after.messages > before.messages || after.simulations > before.simulations || after.activities > before.activities) {
+        log(`!!! ANOTHER AGENT IS WORKING THIS RUN: after the reset, with our agent idle, the run moved from ${JSON.stringify(before)} to ${JSON.stringify(after)}. Cycle ${n} is not run; stop the other watcher (one live agent per run).`);
+        return finish({ failed_at: 'foreign_agent', foreign_agent: { before, after } });
+      }
+    } catch (e) { note('foreign agent check', e); /* the check could not be made: the cycle goes on */ }
 
     // ---- one agent for the whole cycle
     const gated = devOnlyClient(client, runId, { now, checkMs: runCheckMs });
