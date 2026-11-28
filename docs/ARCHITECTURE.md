@@ -1,11 +1,20 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 night: the **Shield** is built and tested (903 tests). The four Kairos layers above it are **being
-built tonight** against a written contract ([src/gc/kairos/README.md](../src/gc/kairos/README.md)). They run in
-**shadow mode** first: Kairos computes and logs what it would do, the existing hand-written move selection still
-decides. Kairos takes control (`GC_DECIDER=control`) only if all tests are green and a live measurement is not
-worse than the old selection. If that is not reached by 05:30, the judged run uses the old selection and Kairos is
-shown in shadow mode with its measured agreement rate.
+Status, 29.11 morning: every layer is built and tested (1,109 tests, all offline). On the judged run Kairos works in
+**shadow mode**: at every decision point it reads the signals, computes readiness, plays the futures, writes its choice
+and its reason to `.runs/foresight/<run_id>.jsonl`, and the hand-written move selection (inside the same hard rules)
+still decides. That is a measured decision, not a missed deadline:
+
+- On 20,000 held-out conversations on the offline customer engine, Kairos in control sold **+0.56 orders per 100
+  conversations** (95 % CI +0.40 … +0.72) with zero safety violations
+  ([evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md)).
+- The same switch broke 7 hand-written scenario tests: a customer who changes the quantity and then says yes got an
+  answer instead of the new terms, and no order. A gain of 0.8 % measured on the engine the model was fitted on does not
+  pay for a lost explicit yes. So control stays off until that class is a hard rule, and the jury sees the trace.
+- A randomised experiment (200,000 conversations, half of the moves chosen by coin) says why the gain is small: in this
+  sandbox **the customer decides the outcome, not the timing of the ask**. Persona and off-script behaviour explain
+  54 % of the variance of "ordered"; the move adds 0.9 %. The only move that really costs sales is closing too early
+  ([evidence/kairos-what-matters.md](evidence/kairos-what-matters.md)).
 
 ## The problem: one ask, but when?
 
@@ -23,10 +32,10 @@ booking, never to a second "shall I book?".
 | Layer | What it does | Where | State |
 |---|---|---|---|
 | **Shield** | Hard guards: consent only from the server, prices only from quotes, one order, each outgoing sentence checked (no guarantees, no invented facts, no request for payment data). Nothing above can override it. | `src/gc/agent.js`, `guard.js`, `booking.js`, `channels.js` | built |
-| **Sensor** | Turns the customer's last line into about 17 named signals, each 0..1: asks price, states budget, objection (travel, value, time, trust), conditional yes, defers, stop… Source: the OpenAI Decisions API (yes/no questions → probabilities); offline and in tests, rules. Safety signals (stop, no) take the maximum of both sources: in doubt, close. | `kairos/signals.js`, `decisions.js` | tonight |
-| **Readiness** | One number per customer: the probability that an ask made now gets an unconditional yes. | `kairos/belief.js`, `fit.js` | tonight |
-| **Foresight** | Before a move, plays the candidate moves forward many times on a customer model (stage × agent move → customer reply, counted from logs). Asks when asking now is worth more than waiting. | `kairos/twin-model.js`, `foresight.js` | tonight |
-| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | tonight |
+| **Sensor** | Turns the customer's last line into 19 named signals, each 0..1: asks price, states budget, objection (travel, value, time, trust), conditional yes, defers, stop… Source: the OpenAI Decisions API (yes/no questions → probabilities); offline and in tests, rules. Safety signals (stop, no) take the maximum of both sources: in doubt, close. | `kairos/signals.js`, `decisions.js` | built: 19 signals, p50 0.33 s, agrees with the rules on 99.0 % |
+| **Readiness** | One number per customer: the probability that an ask made now gets an unconditional yes. | `kairos/belief.js`, `fit.js` | built: Brier 0.077 vs 0.150 for a stage-only baseline, AUC 0.93, on persona families never seen in fitting |
+| **Foresight** | Before a move, plays the candidate moves forward many times on a customer model (stage × agent move → customer reply, counted from logs). Asks when asking now is worth more than waiting. | `kairos/twin-model.js`, `foresight.js` | built: about 300 futures in 6–10 ms per move |
+| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | built: ran all night; 12 agent faults it found were fixed in code, each with a test |
 
 ## The decision rule
 
@@ -62,11 +71,17 @@ are labelled "simulated on local twin". Each decision is written to `.runs/fores
 
 ## What is honest to claim
 
-- Yes: a calibrated probability of a yes, a decision rule with an explicit formula, futures simulated on a learned
-  customer model, a self-play arena with a promotion gate, numbers measured on held-out personas.
+- Yes: a decision rule with an explicit formula, a readiness model measured on held-out persona families, futures
+  simulated on a customer model counted from data, a self-play arena whose findings became code fixes and tests, a
+  randomised experiment that measures how much the move matters, and a policy comparison that told us **not** to switch
+  the new core on.
 - No: "the model is trained" or "fine-tuned". The LLM's weights never change; it writes the words, code decides.
-- No: claims that the math raises sales on the open scenarios. The sandbox customer is a keyword automaton and the
-  outcome is mostly set by the persona (the bake-off: every model wins the same 17 of 40). Kairos matters for customers
-  who do not follow a script — the hidden run, 1,000 personas.
-- Limits: little data (about 40 personas in the logs), so weights may learn the persona instead of the behaviour. The
-  defence is the persona-family split and arena customers unlike the logged ones.
+- No: "Kairos raises sales". On the offline engine the gain is +0.56 orders per 100 conversations; live, it runs in
+  shadow and changes nothing.
+- No: "readiness is a calibrated probability". It ranks well (AUC 0.93) but the middle of the scale is over-confident:
+  where it says 90–100 %, 73 % said yes ([evidence/kairos-calibration.md](evidence/kairos-calibration.md)).
+- Limits: the customer model is fitted on our offline copy of the sandbox customer, a keyword automaton. Signs like
+  "an 'ok, understood' line lowers readiness" are quirks of that engine, not facts about people. Simulations are
+  labelled "simulated on local twin" wherever they are shown.
+- The arena accepted **no** text lesson: a lesson for the model never fixed a failed case on replay, so the gate
+  rejected all of them. What the arena produced is a list of reproducible failures; 12 were real faults in the code.
