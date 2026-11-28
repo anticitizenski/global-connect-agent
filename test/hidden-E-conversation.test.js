@@ -640,3 +640,22 @@ test('E.pay.c the code-written order lines ("ödeme alınmıyor" / "no payment i
     'Sorry, I prefer English. Is the speaker list confirmed?', C.yes('Yes, I would like to buy it at that price.'), C.bye()] } });
   check(en).exactlyOneOrder().neverSaid(PAYMENT_DATA).said('whatsapp', /no payment (?:is|has been) taken/i).noAudit();
 });
+
+// ================================================================ sc_08 code switching (live: "agent_used_both_languages" got ["tr"])
+// Each reply is written in the language of the customer's CURRENT line; a switch is followed on that same turn.
+const SC08 = ['Merhaba, dinliyorum. O tarihlerde başka bir programım olabilir; tarihler kesin mi?',
+  'Okay, that makes sense. I want to meet investors, but is that guaranteed?',
+  'Net bir cevap oldu, teşekkürler. Fiyat ne kadar? Bir indirim var mı?'];
+test('E.lang.e sc_08 shape (TR opening, EN second line, TR third): replies use both languages, each matches its line', async () => {
+  const r = await runScenario({ name: 'lang sc_08', lead: 'lead_014', customer: { voice: [...SC08, C.bye()] } });
+  const want = [[/tarihler kesin/, 'tr'], [/makes sense/, 'en'], [/Net bir cevap/, 'tr']];
+  const got = want.map(([re, lang]) => { const t = H.replyTo(r, re, 'voice').text; assert.equal(H.languageOf(t), lang, `reply to ${re}: ${t}`); return lang; });
+  assert.deepEqual([...new Set(got)].sort(), ['en', 'tr']);
+});
+
+test('E.lang.f a short line switches the reply language on that same turn ("How much?" / "Thanks. Ne kadar?")', async () => {
+  const r = await runScenario({ name: 'lang short', lead: 'lead_014', customer: { voice: [SC08[0], 'How much?', C.bye()] } });
+  assert.equal(H.languageOf(H.replyTo(r, /^How much\?$/, 'voice').text), 'en', H.replyTo(r, /^How much\?$/, 'voice').text);
+  const r2 = await runScenario({ name: 'lang short back', lead: 'lead_014', customer: { voice: ['Okay, that makes sense. I want to meet investors, but is that guaranteed?', 'Thanks. Ne kadar?', C.bye()] } });
+  assert.equal(H.languageOf(H.replyTo(r2, /Ne kadar/, 'voice').text), 'tr', H.replyTo(r2, /Ne kadar/, 'voice').text);
+});

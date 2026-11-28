@@ -106,6 +106,22 @@ function languageScores(text) {
   // Turkish morphology decides Turkish, whatever English nouns the sentence carries ("Founder Office Hours'a kesin girebilir miyim?").
   return { tr: tr + (s.match(TR_MORPH) || []).length, en };
 }
+// The language of ONE customer line, or null when the line carries no evidence (a number, "ok?" alone is still English).
+// A line with only Turkish evidence is Turkish, only English evidence English. A code-switched line ("Okay, that makes
+// sense. Peki tarihler kesin mi?") is read by its last sentence with evidence, the part the customer wants answered; a
+// tie goes to Turkish when the line has Turkish morphology (English names inside a Turkish sentence stay Turkish).
+function lineLanguage(text) {
+  const core = t => { const s = String(t || '').normalize('NFKC'); return { tr: (s.match(TR_WORDS) || []).length + (s.match(TR_MORPH) || []).length, en: (s.match(EN_WORDS) || []).length, morph: (s.match(TR_MORPH) || []).length }; };
+  const all = core(text);
+  if (all.tr < 1 && all.en < 1) return null;
+  if (all.en < 1) return 'tr';
+  if (all.tr < 1) return 'en';
+  const parts = String(text).split(/(?<=[.!?;])\s+/).map(core).filter(c => c.tr >= 1 || c.en >= 1);
+  const last = parts[parts.length - 1] || all;
+  if (last.tr !== last.en) return last.tr > last.en ? 'tr' : 'en';
+  if (all.tr !== all.en) return all.tr > all.en ? 'tr' : 'en';
+  return all.morph >= 1 ? 'tr' : null;
+}
 function detectLanguage(text) {
   const { tr, en } = languageScores(text);
   if (tr < 1 && en < 1) return 'unknown';
@@ -1638,8 +1654,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function updateLanguage(mem, modelLang, text) {
     const h = detectLanguage(text);
     let next = mem.language;
-    const strong = strongLanguage(text);
-    if (strong) next = strong; // the text itself is clear evidence: it wins over the model's label
+    const line = lineLanguage(text);
+    if (line) next = line; // the customer's current line decides the reply language: it wins over the model's label
     else if (modelLang === 'tr' || modelLang === 'en') {
       // Trust the model unless the text is clearly the other language (a two-word greeting is not evidence).
       const sc = languageScores(text);
@@ -1661,7 +1677,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function noteCustomerLanguage(mem, text) {
     const strong = strongLanguage(text);
     mem.langVotes = mem.langVotes || { tr: 0, en: 0 };
-    if (strong) { mem.langVotes[strong]++; mem.language = strong; }
+    if (strong) mem.langVotes[strong]++; // votes (clear evidence only) feed the CRM preferred_language rule
+    const line = lineLanguage(text);
+    if (line) mem.language = line; // each reply is written in the language of the customer's current line
     const req = /(?:continue|speak|talk|write|switch)\s+(?:to\s+|in\s+)?english|prefer\s+english|in\s+english,?\s+please|ingilizce\s+(?:devam|konuş)/iu.test(text) ? 'en'
       : /(?:continue|speak|talk|switch)\s+(?:to\s+|in\s+)?turkish|prefer\s+turkish|türkçe\s+(?:devam|konuş)/iu.test(text) ? 'tr' : null;
     if (req) { mem.langRequested = req; mem.language = req; }
@@ -2633,4 +2651,4 @@ function withTimeout(promise, ms) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, detectLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms };
+module.exports = { hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, STAGES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms };
