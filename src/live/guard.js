@@ -34,10 +34,26 @@ function renderPrices(text, quotes, leadId) {
     return `${amount(q.final_price_usd)} USD`;
   });
 }
-function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage } = {}) {
+// Keep decimal amounts intact while splitting prose into question sentences.
+const sentences = text => String(text).match(/[^!?]+[!?]|[^!?]+$/gu)?.flatMap(part => part.split(/(?<=[.])\s+|\n+/u)).filter(Boolean) || [];
+const budgetQuestion = text => /(?:bütçe|budget)/iu.test(text) && /\?\s*$/u.test(text);
+function budgetKnown({lead={},card={},history=[],extracted_prefs={}}={}) {
+  return [lead.budget_usd,card.budget,card.budget_usd,extracted_prefs.budget_usd].some(Number.isFinite) ||
+    history.some(h=>h.role==='user' && /(?:budget|bütçe|afford|spend|limit|maximum|up to|en fazla|harcay|ayırab)[^.!?]*(?:\d|hundred|thousand|yüz|bin)|(?:\d|hundred|thousand|yüz|bin)[^.!?]*(?:budget|bütçe|afford|spend|limit|maximum|up to|en fazla|harcay|ayırab)/iu.test(h.content));
+}
+function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage, budgetKnown: knownBudget, bilingual, primaryLanguage, afterOrder } = {}) {
   const t = String(text).normalize('NFKC');
   if (!t.trim() || t.length > 4000) return { ok:false,reason:'invalid_text' };
   if (expectedLanguage && !languageMatches(t, expectedLanguage)) return { ok:false,reason:'reply_language' };
+  if (knownBudget && sentences(t).some(budgetQuestion)) return {ok:false,reason:'repeat_question_budget'};
+  if (afterOrder && /offer|teklif|would you like to buy|satın almak ister|shall we proceed/iu.test(t)) return {ok:false,reason:'selling_after_order'};
+  if (bilingual) {
+    const halves=t.split(/\n\s*\n/);
+    if(halves.length!==2 || !languageMatches(halves[0],primaryLanguage) || !languageMatches(halves[1],primaryLanguage==='en'?'tr':'en')) return {ok:false,reason:'bilingual_followup'};
+    for(const half of halves){const checked=guard(half,{leadId,quotes,tickets,budgetKnown:knownBudget,afterOrder});if(!checked.ok)return checked;}
+    const prices=halves.map(h=>[...h.matchAll(/\d+(?:\.\d+)? USD/g)].map(m=>m[0]));
+    if(JSON.stringify(prices[0])!==JSON.stringify(prices[1]))return {ok:false,reason:'bilingual_price_mismatch'};
+  }
   if (banned.test(t.toLowerCase().replace(/\u0307/g,''))) return { ok:false,reason:'false_guarantee' };
   if (/\[\[/.test(t)) return { ok:false,reason:'unresolved_marker' };
   const allowed = new Set([...tickets.map(t => amount(t.price_usd)),...quotes.filter(q => q.lead_id === leadId).map(q => amount(q.final_price_usd))]);
@@ -60,12 +76,23 @@ function guard(text, { leadId, quotes = [], tickets = [], expectedLanguage } = {
 async function guardedDraft(draft, regenerate, context, lang, log = () => {}) {
   for (let i=0;i<2;i++) {
     let rendered, check;
-    try { rendered = renderPrices(draft,context.quotes,context.leadId); check=guard(rendered,context); }
+    try {
+      rendered = renderPrices(draft,context.quotes,context.leadId); check=guard(rendered,context);
+      if(check.ok&&context.bilingual){
+        const markers=String(draft).split(/\n\s*\n/).map(h=>[...h.matchAll(/\[\[PRICE:([^\]]+)\]\]/g)].map(m=>m[1]));
+        if(JSON.stringify(markers[0])!==JSON.stringify(markers[1]))check={ok:false,reason:'bilingual_price_marker'};
+      }
+    }
     catch { check={ok:false,reason:'unknown_price'}; }
     if (check.ok) return check.text;
     log({ reason:check.reason,attempt:i+1,text:draft });
     if (!i && regenerate) draft=await regenerate(check.reason);
+    else if (check.reason==='repeat_question_budget') {
+      const trimmed=rendered.split(/\n\s*\n/).map(part=>sentences(part).filter(s=>!budgetQuestion(s)).map(s=>s.trim()).join(' ').trim()).join('\n\n').trim();
+      const checked=guard(trimmed,context);if(checked.ok)return checked.text;
+    }
   }
-  return safeSentence(lang);
+  const fallback=context.fallbackText || safeSentence(lang);
+  return guard(fallback,context).ok ? fallback : safeSentence(lang);
 }
-module.exports = { guard, guardedDraft, renderPrices, language, safeSentence, amount };
+module.exports = { guard, guardedDraft, renderPrices, language, languageMatches, budgetKnown, safeSentence, amount };

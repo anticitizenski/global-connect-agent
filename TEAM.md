@@ -8,7 +8,7 @@
 
 | Кто | Что делает сейчас | Где в коде |
 |---|---|---|
-| **Макс** (+ Claude, Codex A/B) | Ядро агента: Продавец, защиты, поддельный API (Codex A: A4 готово — турецкий стиль, плейбук v1, EN-зеркало, CRM trail; 74/74 A-тестов); Codex B: B3 готово — приватный briefing и сценарный audit в facts, 67/67 B-тестов. Общий прогон готов (S1). Первый настоящий прогон 10×3: 0 заказов, 0 нарушений, все касания только звонки. Builder A5 готов: реальный sandbox client/runner, offline double, 51 live-тест; 133/133 live+A, 235/235 npm test. Координатор проверяет один лид в сети | `src/llm.js`, `src/store.js`, `src/rules.js`, `src/price-guard.js`, `src/seller/`, `src/gateway.js`, `src/api.js`, `src/live/`, `src/fakeapi/`, `src/personas/`, `src/judge/` |
+| **Макс** (+ Claude, Codex A/B) | Ядро агента: Продавец, защиты, поддельный API (Codex A: A4 готово — турецкий стиль, плейбук v1, EN-зеркало, CRM trail; 74/74 A-тестов); Codex B: B3 готово — приватный briefing и сценарный audit в facts, 67/67 B-тестов. Общий прогон готов (S1). Первый настоящий прогон 10×3: 0 заказов, 0 нарушений, все касания только звонки. Builder A5 готов: реальный sandbox client/runner, offline double, 51 live-тест; 133/133 live+A, 235/235 npm test. Builder A6 готов: 8 исправлений после live-прогона, 77/77 live и 261/261 npm test; координатор перепроверяет sandbox | `src/llm.js`, `src/store.js`, `src/rules.js`, `src/price-guard.js`, `src/seller/`, `src/gateway.js`, `src/api.js`, `src/live/`, `src/fakeapi/`, `src/personas/`, `src/judge/` |
 | **Селим** (GitHub ShadowBoxer228, + Claude) | Взял: вопросы организаторам, независимое исследование (`docs/research-independent.md`), дашборд CRM, питч. Готово: дашборд (`node src/ui/server.js`, порт 4790), жизненные события и ловушки для персон (`src/scenarios/`). Сейчас: естественный турецкий и практики продаж → `docs/`; ждём документацию API | `src/ui/`, `src/scenarios/`, `docs/` |
 
 ## Следующие шаги
@@ -78,6 +78,10 @@
 `.env` и любые ключи, `vendor/` (код нашей рабочей CRM, только локально у Макса), данные реальных людей. На хакатоне реальные данные означают дисквалификацию.
 
 ## Журнал (коротко, новые сверху)
+
+- 28.11 — Builder A6 завершил: booked без заказа, body-hash ключи и восстановление end, локальные остановки, бюджет/двуязычный follow-up, одно подтверждение и закрытие звонка, English CRM ≤600 знаков; 26 новых тестов, 77/77 live, 261/261 npm test. Без сети/git; live-перепроверка — координатору.
+
+- 28.11 — Builder A6 начал: booked без заказа, ключи записей/cleanup, локальные остановки, бюджет/два языка, подтверждение и читаемый CRM; без сети и git.
 
 - 28.11 — Builder A5 завершил: реальный API, live runner/guard/knowledge/CRM, offline double; 133/133 live+A, 235/235 npm test. Без сети/модели; команды и границы проверки — `src/live/README.md`.
 

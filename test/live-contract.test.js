@@ -12,7 +12,7 @@ function response(req){
  const c=JSON.parse(req.messages[0].content),price=c.quote?`[[PRICE:${c.quote.quote_id}]]`:'',lang=c.reply_language;
  const tr=`Teşekkürler. ${price} Başvuru koşullarını inceleyebiliriz. Kurucu olarak yatırımcılarla tanışma hedefinizi ve bütçe sınırınızı dikkate alıyoruz.`;
  const en=`Thank you. ${price} We can review application requirements. As a co-founder, your goal is investor networking within your budget.`;
- return {reply_text:lang==='mixed'?`${tr} ${en}`:lang==='en'?en:tr,intent:'question',tier_id:null,tier_evidence:null,card_patch:{},matchmaking_slot_id:null};
+ return {crm_context_en:{role:'Co-founder',goal:'Meet founders and investors',objections:'Investor matching expectations'},reply_text:lang==='mixed'?`${tr} ${en}`:lang==='en'?en:tr,intent:'question',tier_id:null,tier_evidence:null,card_patch:{},matchmaking_slot_id:null};
 }
 function setup(t,options={}) {
  const server=createFakeServer(options),store=openLiveStore();t.after(()=>store.close());
@@ -63,7 +63,7 @@ test('full voice → quote → explicit yes → event approval → hold → conf
  assert.equal(server.state.activities.filter(a=>a.type==='call_summary').length,1);
  assert.equal(server.state.messages.filter(m=>m.direction==='outbound').length,1);
  assert.equal(server.state.messages[0].channel,'whatsapp');assert.ok(server.state.leads[0].notes.includes('Co-founder'));
- assert.ok(server.state.leads[0].notes.includes('budget_usd'));assert.ok(server.state.leads[0].notes.includes('goal'));
+ assert.ok(server.state.leads[0].notes.includes('Budget:'));assert.ok(server.state.leads[0].notes.includes('Goal:'));
  const paths=server.state.requestLog.map(r=>`${r.method} ${r.path}`);
  const end=paths.findIndex(p=>p.endsWith('/end')),activity=paths.findIndex((p,i)=>i>end&&p==='POST /activities');
  assert.ok(end<activity);assert.ok(paths.slice(activity).includes('PATCH /leads/lead_014'));assert.ok(paths.slice(activity).includes('POST /messages'));
@@ -209,7 +209,7 @@ test('repeated 429 stops the pass and does not touch the next lead',async t=>{
 test('stale CRM version is refreshed, patched with the new ETag and read back',async t=>{
  const {agent,server}=setup(t,{faults:[{path:'/leads/lead_014',method:'PATCH',before:s=>{s.leads[0].version++;}}]});
  const r=await agent.pass();assert.deepEqual(r.errors,[]);
- const patches=server.state.requestLog.filter(r=>r.method==='PATCH');assert.equal(patches[0].version,'"1"');assert.equal(patches[1].version,'"2"');assert.ok(server.state.leads[0].notes.includes('goal'));
+ const patches=server.state.requestLog.filter(r=>r.method==='PATCH');assert.equal(patches[0].version,'"1"');assert.equal(patches[1].version,'"2"');assert.ok(server.state.leads[0].notes.includes('Goal:'));
 });
 test('mixed customer text requires both languages; unsafe regeneration still falls back in both',async t=>{
  const {agent,server,store}=setup(t,{firstText:'Evet, my budget is limited.',model:req=>({...response(req),reply_text:'Thank you. We can review your ticket.'}),maxTurns:1});
@@ -258,7 +258,8 @@ test('persistent SQLite restart ingests delayed reply and confirms exactly once'
  await agent.pass();store.close();server.advance(2000);
  store=openLiveStore(path.join(dir,'live.db'));t.after(()=>store.close());
  agent=createLiveAgent({api,store,llm:createLLM({provider:'fake',responses:response}),now:server.now,log:()=>{}});
- await agent.pass();await agent.pass();assert.equal(server.state.messages.filter(m=>m.direction==='outbound').length,1);assert.equal(server.state.orders.length,1);
+ await agent.pass();await agent.pass();assert.equal(server.state.messages.filter(m=>m.direction==='outbound').length,2);
+ assert.match(server.state.messages.filter(m=>m.direction==='outbound')[1].text,/confirmed|onaylandı/);assert.equal(server.state.orders.length,1);
 });
 test('a restart recovers an active own session and completes its summary and followup',async t=>{
  const {agent,api,server,store}=setup(t);await agent.initialize();store.lead(lead());

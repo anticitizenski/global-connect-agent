@@ -43,9 +43,13 @@ function openLiveStore(path = ':memory:') {
         if (type === 'customer.approval_recorded' && p.source !== 'dev_helper') s.put('approval',p.quote_id,{ ...p,lead_id:id });
         if (type.startsWith('order.')) {
           const old = s.get('orderEvent', id);
-          if (!old || e.sequence > old.sequence) s.put('orderEvent',id,{ ...p,state:type.slice(6),sequence:e.sequence });
-          // Even cancelled orders remain a durable one-order-per-lead stop.
-          s.put('ordered',id,true);
+          if (!old || e.sequence > old.sequence) {
+            const order={...p,state:type.slice(6),sequence:e.sequence};
+            s.put('orderEvent',id,order);
+            s.put('ordered',id,['confirmed_mock','pending_approval'].includes(order.state));
+            // Full order details are authoritatively refreshed through GET /orders before work.
+            if(order.state==='cancelled')s.put('order',id,null);
+          }
         }
         if (type === 'lead.updated') s.put('refresh',id,true); // partial events never overwrite a full GET
         return true;
