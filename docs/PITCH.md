@@ -44,7 +44,7 @@ task in the organizers' CRM."
 **5. Как оно улучшается (25 с) — экран Arena.**
 "All night a second model invented hard customers and our agent played them: ⟳ 120 rounds. We did not let it
 'learn' by rewriting its own prompt: a lesson is accepted only if it fixes the failed case on replay and breaks
-nothing else, and not one text lesson passed that gate. So we fixed the code instead: 12 real faults, each now a
+nothing else, and not one text lesson passed that gate. So we fixed the code instead: 13 real faults, each now a
 test. 1,109 tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**

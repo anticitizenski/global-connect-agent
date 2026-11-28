@@ -35,7 +35,7 @@ booking, never to a second "shall I book?".
 | **Sensor** | Turns the customer's last line into 19 named signals, each 0..1: asks price, states budget, objection (travel, value, time, trust), conditional yes, defers, stop… Source: the OpenAI Decisions API (yes/no questions → probabilities); offline and in tests, rules. Safety signals (stop, no) take the maximum of both sources: in doubt, close. | `kairos/signals.js`, `decisions.js` | built: 19 signals, p50 0.33 s, agrees with the rules on 99.0 % |
 | **Readiness** | One number per customer: the probability that an ask made now gets an unconditional yes. | `kairos/belief.js`, `fit.js` | built: Brier 0.077 vs 0.150 for a stage-only baseline, AUC 0.93, on persona families never seen in fitting |
 | **Foresight** | Before a move, plays the candidate moves forward many times on a customer model (stage × agent move → customer reply, counted from logs). Asks when asking now is worth more than waiting. | `kairos/twin-model.js`, `foresight.js` | built: about 300 futures in 6–10 ms per move |
-| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | built: ran all night; 12 agent faults it found were fixed in code, each with a test |
+| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | built: ran all night; 13 agent faults it found were fixed in code, each with a test |
 
 ## The decision rule
 
@@ -84,4 +84,4 @@ are labelled "simulated on local twin". Each decision is written to `.runs/fores
   "an 'ok, understood' line lowers readiness" are quirks of that engine, not facts about people. Simulations are
   labelled "simulated on local twin" wherever they are shown.
 - The arena accepted **no** text lesson: a lesson for the model never fixed a failed case on replay, so the gate
-  rejected all of them. What the arena produced is a list of reproducible failures; 12 were real faults in the code.
+  rejected all of them. What the arena produced is a list of reproducible failures; 13 were real faults in the code.
