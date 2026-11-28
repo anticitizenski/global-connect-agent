@@ -1,0 +1,101 @@
+# Питч: что говорим жюри
+
+Обновлено: вс 29.11.2026, 02:40. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
+из свежего живого замера (помечены «⟳»): `node scripts/night-report.js`.
+
+Язык сцены — английский, как в сценарии макета (`mockup/src/presenter/script.ts`). Если выступаем по-турецки или
+по-русски, смысл и числа те же. Длительность питча организаторы не назвали: ниже ядро на 2,5 минуты и три вставки
+по 20–30 секунд, если времени больше.
+
+## Одна мысль, которую жюри должно унести
+
+> Организаторы сказали: «спросите о покупке один раз, когда уверены больше всего». Мы построили не разговорчивого
+> бота, а **решение «когда»** — и измерили, сколько оно стоит. Слова пишет модель, решает код, и каждое решение
+> можно показать.
+
+## Ядро, 2,5 минуты (по-английски, как говорить)
+
+**1. Задача (15 с).**
+"Every team here has a model that can talk. The hard part is not talking. It is one decision: you get one ask per
+customer. Ask too early, the answer is no. Wait too long, the customer is gone. We built that decision, and we can
+show you every time it was made."
+
+**2. Что реально работает (25 с) — живой прогон на экране.**
+"This is a real run on the organizers' sandbox, not a recording. One agent, 25 synthetic customers, three channels:
+call, WhatsApp, e-mail. ⟳ 20 orders, each confirmed by the organizers' server. ⟳ 9 of the 10 open scenarios pass,
+⟳ zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
+
+**3. Один клиент, подробно (45 с) — экран Foresight.**
+"Now one customer, slowly. She says the price feels high. Before the agent answers, three things happen.
+First, a sensor reads her line into 19 signals: asks the price, objects, defers, says stop.
+Second, those signals become one number, readiness: how likely is a yes if we ask right now.
+Third, the agent plays about 300 short futures against a local copy of the sandbox customer, for every move it is
+allowed to make. That takes 8 milliseconds; here it is slowed down so you can see it.
+It asks only when asking now is worth more than the best way of waiting. Here it restates the offer, and she buys.
+In the other branch, closing with 'I will send you the details', the same customer walks away."
+
+**4. Почему этому можно доверять (30 с) — экраны Guard и Edge of authority.**
+"The model never decides. It proposes words; code checks every sentence before it is sent. No invented price: prices
+come only from the server's quote. No guarantee, no 'flights included', no request for card data. An order is placed
+only after the server has recorded the customer's yes, and exactly once. After 'stop' the channel is closed, also
+after a restart. What the agent may not decide, an eligibility question, an invoice, 'give me a person', becomes a
+task in the organizers' CRM."
+
+**5. Как оно улучшается (25 с) — экран Arena.**
+"All night a second model invented hard customers and our agent played them: ⟳ 120 rounds. We did not let it
+'learn' by rewriting its own prompt: a lesson is accepted only if it fixes the failed case on replay and breaks
+nothing else, and not one text lesson passed that gate. So we fixed the code instead: 12 real faults, each now a
+test. 1,109 tests, all offline, in under a minute."
+
+**6. Честная цифра (20 с) — последняя фраза.**
+"And one thing most teams will not tell you. We ran a randomised experiment, 200,000 conversations, half of the
+moves chosen by a coin. In this sandbox the customer decides the outcome, not the timing of the ask: who the
+customer is explains 54 percent, the move less than 1. Our new decision core sells half an order more per hundred,
+and it broke one case with an explicit yes. So tonight it runs in shadow: it shows its reasoning, the tested rules
+decide. We ship what we measured."
+
+## Вставки, если времени больше
+
+- **Смена API за ночь до сдачи (20 с).** "Yesterday evening the organizers changed the API: consents moved to another
+  endpoint. Our watcher compares the shape of every endpoint with a saved fingerprint; we saw it, went from 3 of 10
+  back to 9 of 10 in a few hours, and the rule became: no consent data, no contact."
+- **Модель упала, агент продал (20 с).** "At 2 a.m. one of our own changes made every model call fail for a whole
+  run, 164 of 164. The agent still closed 20 orders with its built-in lines, because the process is held by code,
+  not by the model. A test now checks every schema we send to a model."
+- **Масштаб (20 с).** "A customer line costs 0.03 cents to read. A run of 25 customers takes about 20 minutes at
+  10 seconds per model answer, three conversations at a time; the API allows 600 requests a minute and we use
+  about 20 per conversation. Restarts are safe: every action is checked against the server before it is repeated."
+
+## Что каким критерием жюри закрывается
+
+| Критерий (баллы) | Чем отвечаем | Где доказательство |
+|---|---|---|
+| AI-реализация (20) | Датчик из 19 сигналов (OpenAI Decisions API), модель готовности, предвидение на модели клиента, арена из двух моделей | `src/gc/kairos/`, [ARCHITECTURE.md](ARCHITECTURE.md), след `.runs/foresight/` |
+| Техническая глубина (15) | Рандомизированный эксперимент на 200 000 разговоров, сравнение режимов на 20 000 отложенных, 7 жёстких правил хода, щит на 2 000 случайных разговоров | [evidence/kairos-what-matters.md](evidence/kairos-what-matters.md), [evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md) |
+| Осуществимость (10) | Работает сейчас на песочнице организаторов; ноль зависимостей; переживает перезапуск и сбой модели | [evidence/night-report.md](evidence/night-report.md), [RUNBOOK.md](RUNBOOK.md) |
+| Реальная польза (10) | Граница полномочий: что агент решает сам, что уходит человеку задачей в CRM; каждый заказ с номером на сервере | экраны Edge of authority и Receipts, [COMPLIANCE.md](COMPLIANCE.md) |
+| Инновация (8) | Решение «когда спросить» как задача оптимальной остановки с явной формулой; новое ядро в тени рядом со старым, пока не доказало пользу | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Масштабируемость (7) | 1 000 персон: правила общие, без условий под сценарий; 130 догадок о скрытых сценариях стали тестами | [hidden-scenarios/CATALOGUE.md](hidden-scenarios/CATALOGUE.md) |
+| Презентация и живое демо (5) | Один живой прогон + один клиент подробно | [DEMO.md](DEMO.md) |
+
+## Чего не говорим (за это снимут доверие)
+
+- «Модель обучена», «trained», «fine-tuned». Веса модели не меняются. Правильно: «подобранные веса готовности»,
+  «уроки и тесты».
+- «Kairos повышает продажи». На двойнике +0,56 заказа на 100 разговоров; вживую он в тени и ничего не меняет.
+- «Готовность — точная вероятность». Она хорошо ранжирует (AUC 0,93), но в середине шкалы самоуверенна: там, где
+  она говорит 90–100 %, «да» отвечают 73 %.
+- «Арена научила агента». Арена нашла ошибки; исправили их мы, в коде, с тестами. Текстовых уроков принято ноль.
+- «300 сообщений на ход» как реальные сообщения клиенту. Это прогоны на локальной копии клиента, на экране подпись
+  «simulated on local twin».
+
+## Если спросят
+
+- **«Почему не включили новое ядро?»** Потому что измерили. Выигрыш 0,8 % на той же копии клиента, на которой
+  подбирали веса, и один сломанный случай с явным «да». Включим, когда этот случай станет жёстким правилом.
+- **«Чем вы лучше команды с большим числом продаж?»** Продажи в песочнице в основном решает персона клиента, это
+  наше измерение. Отличаемся тем, что не нарушаем: заказ только после «да», одно касание после «стоп» — ноль.
+- **«Что будет на настоящих людях?»** Копия клиента перестанет быть точной, и предвидение надо будет строить на
+  реальных разговорах. Щит, граница полномочий и арена переносятся без изменений.
+- **«Сколько стоит?»** Чтение реплики датчиком — 0,0003 USD. Ответ модели — по тарифу модели; ночью работали через
+  подписку ChatGPT, платный API за весь хакатон — меньше 14 USD.
