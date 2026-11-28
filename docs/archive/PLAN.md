@@ -1,3 +1,5 @@
+> Архив: перенесено 29.11, заменено [README.md](../../README.md), [STATUS.md](../STATUS.md) и [ARCHITECTURE.md](../ARCHITECTURE.md). Правила и факты ниже устарели и не действуют.
+
 # Global Connect: план агента
 
 Обновлено: сб 28.11.2026, около 16:40.

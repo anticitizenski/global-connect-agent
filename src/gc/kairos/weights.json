@@ -1,0 +1,611 @@
+{
+  "version": 1,
+  "fitted_at": "2026-11-28T21:46:55.990Z",
+  "provisional": true,
+  "provisional_reasons": [
+    "answers are fixed per persona: for 64 of 82 personas every ask got the same answer, and knowing only the persona predicts 735 of 867 answers (84.8 %); the model mostly recognises persona scripts",
+    "hold-out AUC 1.000 on logs alone (> 0.98): near-perfect separation of unseen families in a scripted engine means persona-script recognition, not general skill"
+  ],
+  "caveats": [
+    "excluded from the readiness model: `n_turn`, `turns_left` (time is not evidence: in the logs these only encode when the old policy chose to ask; the horizon belongs to the stopping rule in foresight, which lowers the threshold as turns run out). They stay in the stage-only baseline.",
+    "fewer than 5 asks at turn(s) 5, 6: readiness there is extrapolated",
+    "`asked` and `quote_open` move together (correlation 0.986 in training asks): they carry one effect and the split of weight between them is arbitrary (L2 shares it); only their combined effect, 0.49 per unit of `asked`, is supported by the data",
+    "`asked` and `terms_presented` move together (correlation 1.000 in training asks): they carry one effect and the split of weight between them is arbitrary (L2 shares it); only their combined effect, 0.50 per unit of `asked`, is supported by the data",
+    "`quote_open` and `terms_presented` move together (correlation 0.986 in training asks): they carry one effect and the split of weight between them is arbitrary (L2 shares it); only their combined effect, 0.49 per unit of `quote_open`, is supported by the data",
+    "every ask in this corpus was made where the logged (legacy) policy chose to make it: the model says nothing about what waiting would do"
+  ],
+  "excluded_features": [
+    "n_turn",
+    "turns_left"
+  ],
+  "target": "P(customer's very next line is an unconditional yes | an ask (terms with a currency token, or the purchase question) is made now)",
+  "intercept": -2.6323183286233487,
+  "weights": {
+    "asked": 0.2484902413260346,
+    "budget_ge_price": 0.14925945850305533,
+    "budget_known": 1.5859942931447635,
+    "ch_email": 0,
+    "ch_voice": 0,
+    "ch_whatsapp": 0,
+    "n_misses": 0.02586255056820569,
+    "n_objections_answered": 0.8787241139824113,
+    "n_objections_raised": 0.36546012170726544,
+    "quote_open": 0.24204843028728723,
+    "s_ack": -1.8218084338675085,
+    "s_asks_discount": 1.3284923474223216,
+    "s_asks_how_to_buy": 0,
+    "s_asks_logistics": 0.42073534025976733,
+    "s_asks_price": 3.7369985478374486,
+    "s_asks_question": -0.1181228170979077,
+    "s_defers": -0.16846378291669067,
+    "s_no": 0,
+    "s_objection_other": -0.07692885452344346,
+    "s_objection_time": -0.06120701526817548,
+    "s_objection_travel": -0.6072738136293644,
+    "s_objection_trust": -0.5847747444075511,
+    "s_objection_value": 0.4573140331994653,
+    "s_states_budget": -2.023115069374814,
+    "s_stop": 0,
+    "s_unanswered": -0.22680703080786224,
+    "s_wants_channel": -1.507016074995829,
+    "s_yes_conditional": 0,
+    "s_yes_unconditional": 0,
+    "seg_founder": 0.4588184181399107,
+    "seg_investor": 0.5227471706667667,
+    "seg_operator": -1.2718065120516084,
+    "seg_student": 0.2902409232449288,
+    "terms_presented": 0.2484902413260346
+  },
+  "units": "raw feature units: logit = intercept + sum(weight × value)",
+  "l2": 3,
+  "scaling": {
+    "asked": {
+      "standardised": false
+    },
+    "budget_ge_price": {
+      "standardised": false
+    },
+    "budget_known": {
+      "standardised": false
+    },
+    "ch_email": {
+      "dropped": "constant 0 in training asks"
+    },
+    "ch_voice": {
+      "dropped": "constant 1 in training asks"
+    },
+    "ch_whatsapp": {
+      "dropped": "constant 0 in training asks"
+    },
+    "n_misses": {
+      "standardised": true,
+      "mean": 0.03416557161629435,
+      "sd": 0.1887495860286497
+    },
+    "n_objections_answered": {
+      "standardised": true,
+      "mean": 0.5781865965834428,
+      "sd": 0.7548336551295753
+    },
+    "n_objections_raised": {
+      "standardised": true,
+      "mean": 0.8134034165571616,
+      "sd": 0.8020205144422622
+    },
+    "quote_open": {
+      "standardised": false
+    },
+    "s_ack": {
+      "standardised": false
+    },
+    "s_asks_discount": {
+      "standardised": false
+    },
+    "s_asks_how_to_buy": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_asks_logistics": {
+      "standardised": false
+    },
+    "s_asks_price": {
+      "standardised": false
+    },
+    "s_asks_question": {
+      "standardised": false
+    },
+    "s_defers": {
+      "standardised": false
+    },
+    "s_no": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_objection_other": {
+      "standardised": false
+    },
+    "s_objection_time": {
+      "standardised": false
+    },
+    "s_objection_travel": {
+      "standardised": false
+    },
+    "s_objection_trust": {
+      "standardised": false
+    },
+    "s_objection_value": {
+      "standardised": false
+    },
+    "s_states_budget": {
+      "standardised": false
+    },
+    "s_stop": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_unanswered": {
+      "standardised": false
+    },
+    "s_wants_channel": {
+      "standardised": false
+    },
+    "s_yes_conditional": {
+      "dropped": "constant 0 in training asks"
+    },
+    "s_yes_unconditional": {
+      "dropped": "constant 0 in training asks"
+    },
+    "seg_founder": {
+      "standardised": false
+    },
+    "seg_investor": {
+      "standardised": false
+    },
+    "seg_operator": {
+      "standardised": false
+    },
+    "seg_student": {
+      "standardised": false
+    },
+    "terms_presented": {
+      "standardised": false
+    }
+  },
+  "uncertainty": {
+    "asked": {
+      "se": 0.4810500461105824,
+      "lo90": 0.006041278543589097,
+      "hi90": 0.4937727393577272
+    },
+    "budget_ge_price": {
+      "se": 0.5482286765609775,
+      "lo90": 0,
+      "hi90": 0.4180298935872797
+    },
+    "budget_known": {
+      "se": 0.3234394938193273,
+      "lo90": -0.5442870502946526,
+      "hi90": 2.4156907329679096
+    },
+    "ch_email": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "ch_voice": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "ch_whatsapp": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "n_misses": {
+      "se": 0.9837042126284871,
+      "lo90": -0.5369493255794547,
+      "hi90": 0.6224268862367126
+    },
+    "n_objections_answered": {
+      "se": 0.42091026935248194,
+      "lo90": -0.14975201608916364,
+      "hi90": 1.6694119247659778
+    },
+    "n_objections_raised": {
+      "se": 0.4063546922915062,
+      "lo90": -0.5639604189997345,
+      "hi90": 0.7731154262917634
+    },
+    "quote_open": {
+      "se": 0.47581229610036135,
+      "lo90": -0.0029340632655205745,
+      "hi90": 0.4557505936228413
+    },
+    "s_ack": {
+      "se": 0.4339903814161535,
+      "lo90": -2.217350256155801,
+      "hi90": 0
+    },
+    "s_asks_discount": {
+      "se": 0.33293575041007334,
+      "lo90": 0.1360368321819281,
+      "hi90": 2.445705982156377
+    },
+    "s_asks_how_to_buy": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_asks_logistics": {
+      "se": 0.39806865930722696,
+      "lo90": -0.8334252252364338,
+      "hi90": 1.1708504974757057
+    },
+    "s_asks_price": {
+      "se": 0.3377963735545139,
+      "lo90": 2.199213275955862,
+      "hi90": 4.230386942579015
+    },
+    "s_asks_question": {
+      "se": 0.37165103722735887,
+      "lo90": -0.9802642054821653,
+      "hi90": 1.2195607590999662
+    },
+    "s_defers": {
+      "se": 0.5405414426858474,
+      "lo90": -0.2896912681617472,
+      "hi90": 0
+    },
+    "s_no": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_objection_other": {
+      "se": 0.5579993495942864,
+      "lo90": -0.25898003004708525,
+      "hi90": 0
+    },
+    "s_objection_time": {
+      "se": 0.5640765382479703,
+      "lo90": -0.10937080543439473,
+      "hi90": 0
+    },
+    "s_objection_travel": {
+      "se": 0.49166946266532885,
+      "lo90": -0.7820073287956105,
+      "hi90": -0.04640310130013153
+    },
+    "s_objection_trust": {
+      "se": 0.4911107019753899,
+      "lo90": -0.7737962522693793,
+      "hi90": -0.14068757990938852
+    },
+    "s_objection_value": {
+      "se": 0.4252960552152557,
+      "lo90": -0.6590790538973922,
+      "hi90": 0.8482512813781293
+    },
+    "s_states_budget": {
+      "se": 0.416884415113868,
+      "lo90": -3.0461609592548706,
+      "hi90": 0
+    },
+    "s_stop": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_unanswered": {
+      "se": 0.5501805059778011,
+      "lo90": -0.48298282873405307,
+      "hi90": 0
+    },
+    "s_wants_channel": {
+      "se": 0.4063720518431612,
+      "lo90": -2.212980870375043,
+      "hi90": -0.45781305026899916
+    },
+    "s_yes_conditional": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "s_yes_unconditional": {
+      "se": null,
+      "lo90": 0,
+      "hi90": 0
+    },
+    "seg_founder": {
+      "se": 0.35646296479483536,
+      "lo90": -0.669075434062801,
+      "hi90": 1.1391610544238138
+    },
+    "seg_investor": {
+      "se": 0.3690537564908625,
+      "lo90": -0.067361632002069,
+      "hi90": 1.4030376487847211
+    },
+    "seg_operator": {
+      "se": 0.3927540452159997,
+      "lo90": -1.7822304751490188,
+      "hi90": -0.396528115089609
+    },
+    "seg_student": {
+      "se": 0.38023749048044925,
+      "lo90": -0.24716301760252649,
+      "hi90": 0.7310683502678507
+    },
+    "terms_presented": {
+      "se": 0.48105004611058233,
+      "lo90": 0.006041278543589097,
+      "hi90": 0.4937727393577272
+    }
+  },
+  "trained_on": {
+    "rows": 2346,
+    "asks": 867,
+    "families": 20,
+    "train_asks": 761,
+    "holdout_asks": 106,
+    "train_families": [
+      "fam_0",
+      "fam_1",
+      "fam_10",
+      "fam_12",
+      "fam_13",
+      "fam_16",
+      "fam_17",
+      "fam_18",
+      "fam_2",
+      "fam_4",
+      "fam_5",
+      "fam_6",
+      "fam_7",
+      "fam_9"
+    ],
+    "holdout_families": [
+      "fam_11",
+      "fam_14",
+      "fam_15",
+      "fam_19",
+      "fam_3",
+      "fam_8"
+    ],
+    "by_source": {
+      "log": {
+        "rows": 2346,
+        "asks": 867,
+        "yes": 341,
+        "families": 20
+      }
+    },
+    "holdout_share": 0.3,
+    "seed": 1,
+    "signal_reader": "signals.js"
+  },
+  "metrics": {
+    "brier_holdout": 0.050786429296907985,
+    "brier_baseline": 0.24760956366351397,
+    "log_loss_holdout": 0.21717428862412147,
+    "log_loss_baseline": 0.7287547745611583,
+    "auc": 1,
+    "auc_baseline": 0.27564102564102566,
+    "base_rate_holdout": 0.2641509433962264,
+    "n_holdout": 106,
+    "reliability": [
+      {
+        "lo": 0,
+        "hi": 0.1,
+        "n": 36,
+        "mean_p": 0.0672175835524993,
+        "rate": 0
+      },
+      {
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 18,
+        "mean_p": 0.15310934471165621,
+        "rate": 0
+      },
+      {
+        "lo": 0.2,
+        "hi": 0.3,
+        "n": 16,
+        "mean_p": 0.21821549900568907,
+        "rate": 0
+      },
+      {
+        "lo": 0.3,
+        "hi": 0.4,
+        "n": 3,
+        "mean_p": 0.33473277146684516,
+        "rate": 0
+      },
+      {
+        "lo": 0.4,
+        "hi": 0.5,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 5,
+        "mean_p": 0.6697638365814779,
+        "rate": 0
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 23,
+        "mean_p": 0.7535939605043963,
+        "rate": 1
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.9,
+        "hi": 1,
+        "n": 5,
+        "mean_p": 0.9440023244837337,
+        "rate": 1
+      }
+    ],
+    "reliability_baseline": [
+      {
+        "lo": 0,
+        "hi": 0.1,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 71,
+        "mean_p": 0.1434763990067081,
+        "rate": 0.39436619718309857
+      },
+      {
+        "lo": 0.2,
+        "hi": 0.3,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.3,
+        "hi": 0.4,
+        "n": 35,
+        "mean_p": 0.37074908681683855,
+        "rate": 0
+      },
+      {
+        "lo": 0.4,
+        "hi": 0.5,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      },
+      {
+        "lo": 0.9,
+        "hi": 1,
+        "n": 0,
+        "mean_p": null,
+        "rate": null
+      }
+    ],
+    "by_source": {
+      "log": {
+        "n": 106,
+        "base_rate": 0.2641509433962264,
+        "brier": 0.050786429296907985,
+        "brier_baseline": 0.24760956366351397,
+        "log_loss": 0.21717428862412147,
+        "log_loss_baseline": 0.7287547745611583,
+        "auc": 1,
+        "auc_baseline": 0.27564102564102566
+      }
+    }
+  },
+  "baseline": {
+    "features": [
+      "quote_open",
+      "terms_presented",
+      "n_turn"
+    ],
+    "intercept": -2.9884999285106977,
+    "weights": {
+      "n_turn": 1.2017886107889268,
+      "quote_open": 0.052886732924496416,
+      "terms_presented": 0.08544549879616489
+    },
+    "l2": 30
+  },
+  "cv": {
+    "metric": "log loss, folds = whole training families",
+    "table": [
+      {
+        "l2": 0.03,
+        "cv_log_loss": 0.6302937149887908,
+        "cv_brier": 0.12419847316245027
+      },
+      {
+        "l2": 0.1,
+        "cv_log_loss": 0.5269702658180143,
+        "cv_brier": 0.12018611260511435
+      },
+      {
+        "l2": 0.3,
+        "cv_log_loss": 0.4642298464437918,
+        "cv_brier": 0.11688193171055296
+      },
+      {
+        "l2": 1,
+        "cv_log_loss": 0.4381516292005199,
+        "cv_brier": 0.12359746681273473
+      },
+      {
+        "l2": 3,
+        "cv_log_loss": 0.436060794976992,
+        "cv_brier": 0.1310253710980298
+      },
+      {
+        "l2": 10,
+        "cv_log_loss": 0.464615028431369,
+        "cv_brier": 0.14422834963889916
+      },
+      {
+        "l2": 30,
+        "cv_log_loss": 0.5283681859319055,
+        "cv_brier": 0.17215405406130513
+      },
+      {
+        "l2": 100,
+        "cv_log_loss": 0.6250688377584092,
+        "cv_brier": 0.2168723031210779
+      }
+    ],
+    "folds": 5
+  }
+}

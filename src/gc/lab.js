@@ -133,7 +133,8 @@ function scriptedEngine(spec, lab) {
   const keyFor = ch => (spec[ch] ? ch : ((ch === 'whatsapp' || ch === 'email') && spec.written) ? 'written' : 'lines');
   const persona = spec.persona ? personaEngine(spec.persona, lab) : null;
   const state = {};
-  return args => {
+  // Async: a function customer may return a Promise (a model-played customer, e.g. the arena's adversary).
+  return async args => {
     const { channel, history, lead } = args;
     const list = listFor(channel);
     if (list) {
@@ -147,7 +148,7 @@ function scriptedEngine(spec, lab) {
       const ctx = { lead, channel, history, state, turn: history.filter(h => h.speaker === 'customer').length,
         lastAgent: agentLines.length ? agentLines[agentLines.length - 1].text : null, openQuote: lab.openQuote(lead.lead_id),
         said: re => agentLines.some(h => re.test(h.text)), now: lab.twin.now() };
-      return { line: spec.fn(history, ctx) };
+      return { line: await spec.fn(history, ctx) };
     }
     if (persona) return { line: persona(args), persona: true };
     return { line: null };
@@ -216,6 +217,21 @@ function makeModel(spec = {}, lab) {
         rec.output = clone(out);
         return out;
       } catch (err) { rec.error = err.message; throw err; }
+    },
+  };
+}
+
+// A real model in place of the stand-in (spec.llm): same log record shape as makeModel.
+function realModel(llm, lab) {
+  let n = 0;
+  return {
+    async complete(req) {
+      const msgs = req.messages || [];
+      const lastUser = [...msgs].reverse().find(m => m.role === 'user' && !/^\[system\]/.test(m.content));
+      const rec = { n: n++, ord: lab.twin.mark(), purpose: (/Purpose: ([^.]+)\./.exec(req.system || '') || [])[1] || null, channel: (/Channel: (\w+)/.exec(req.system || '') || [])[1] || null,
+        lastCustomer: lastUser ? String(lastUser.content).replace(/^\[\w+\]\s*/, '') : '', feedback: null, source: 'llm', output: null, error: null };
+      lab.modelLog.push(rec);
+      try { const out = await llm.complete(req); rec.output = clone(out); return out; } catch (err) { rec.error = err.message; throw err; }
     },
   };
 }
@@ -334,7 +350,7 @@ async function runScenario(spec = {}) {
   // ------------------------------------------------ customer (installed in the twin)
   const engine = typeof spec.customer === 'function' ? scriptedEngine({ fn: spec.customer }, lab) : scriptedEngine(spec.customer || { persona: {} }, lab);
   customerImpl = async args => {
-    const { line } = engine(args);
+    const { line } = await engine(args);
     const leadIdC = args.lead.lead_id;
     const norm = line === null || line === undefined ? null : typeof line === 'string' ? { text: line } : line;
     // A raw line that approves AND closes one channel ("Evet, alıyorum. WhatsApp'tan yazmayın, e-posta yeterli.") is a yes
@@ -427,7 +443,8 @@ async function runScenario(spec = {}) {
     await observe();
     return new Response(text, { status: res.status, headers: res.headers });
   }
-  const client = createGcClient({ baseUrl: BASE, apiKey: 'sbx_team_lab', fetchImpl, timeoutMs: 5000, random: () => 0.5,
+  // clientTimeoutMs: real time per API call. A model-played customer answers inside the twin's request, so raise it then.
+  const client = createGcClient({ baseUrl: BASE, apiKey: 'sbx_team_lab', fetchImpl, timeoutMs: spec.clientTimeoutMs ?? 5000, random: () => 0.5,
     sleep: async ms => { lab.sleeps.push(ms); await twin.advance(Math.min(ms, 120000)); await observe(); } });
   lab.client = client;
   lab.raw = async (method, path, b) => {
@@ -463,7 +480,8 @@ async function runScenario(spec = {}) {
   // ------------------------------------------------ agent
   const agentSpec = spec.agent || {};
   const personaNum = spec.customer?.persona?.id || 1;
-  const mkAgent = gen => createAgent({ client, llm: makeModel(spec.model || {}, lab),
+  // spec.llm: a real model client ({ complete(req) }) instead of the stand-in; every call is logged in r.model (source 'llm').
+  const mkAgent = gen => createAgent({ client, llm: spec.llm ? realModel(spec.llm, lab) : makeModel(spec.model || {}, lab),
     options: { runNonce: `lab${gen}`, replyTimeoutMs: 500, maxTurns: 8, now: () => Date.parse(twin.now()), ...(agentSpec.options || {}) },
     onStep: rec => lab.steps.push({ ord: twin.mark(), gen, ...rec }) });
   lab.agent = mkAgent(1);

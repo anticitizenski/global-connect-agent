@@ -13,6 +13,7 @@
 //   ... --max-outbound 6 --max-turns 8 --evaluate-dev (dev runs only) --dev-approval (dev runs only)
 //   ... --kinds hidden,demo                         work only runs of these kinds (dev, hidden, demo; default all);
 //                                                   any other run is left alone: no lead read, no write, idle status
+//   ... --lessons src/gc/kairos/lessons.json   (the arena's accepted lessons; a missing file means none)
 //
 // Each loop: GET /runs/current → (new run: reload knowledge, reconcile with the server, work every lead once)
 // → drain /events into agent.handleEvent exactly once → read the run's audit log → one status line.
@@ -78,7 +79,7 @@ function parseArgs(argv) {
   const a = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, once: false, dry: false,
     maxMinutes: 0, evaluateDev: false, devApproval: false, model: null, effort: null, base: null, keyEnv: null,
     maxTokens: null, replyTimeout: null, maxOutbound: 6, maxTurns: 8, stateDir: null, scenarioFromRun: false, grace: 60,
-    agentVersion: null, evaluateRequested: false, kinds: null };
+    agentVersion: null, evaluateRequested: false, kinds: null, lessonsFile: null };
   const num = (k, v, min) => { const n = Number(v); if (!Number.isFinite(n) || n < min) throw new Error(`${k} needs a number >= ${min}`); return n; };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -112,6 +113,7 @@ function parseArgs(argv) {
       if (!list.length || bad.length) throw new Error(`--kinds takes a comma list of ${KINDS.join(', ')}${bad.length ? ` (unknown: ${bad.join(', ')})` : ''}`);
       a.kinds = [...new Set(list)];
     }
+    else if (k === '--lessons') a.lessonsFile = v();
     else throw new Error(`unknown argument: ${k}`);
   }
   if (!/^(auto|none|persona_\w+)$/.test(a.persona)) throw new Error('--persona must be auto, none or a persona id (persona_0001…)');
@@ -458,7 +460,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       c.agent = makeAgent({ client: c.client, llm: timedLLM(c), knowledge: holder,
         options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}${c.state.resets ? `-r${c.state.resets}` : ''}`,
           onRunReset: ({ reason }) => { c.agentSawReset = reason; record(c, { action: 'agent_saw_run_reset', reason }); },
-          personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
+          personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(Array.isArray(opt.lessons) ? { lessons: opt.lessons } : {}), ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
           ...(opt.scenarioFromRun && c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}) },
         onStep: rec => record(c, { lead: rec.lead_id, action: `agent.${rec.step}`, detail: rec.detail }) });
       if (!opt.dry) {
@@ -980,6 +982,11 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
   const e = env || { ...loadEnv(path.join(cwd, '.env')), ...process.env };
   if (!e.GC_API_KEY || !String(e.GC_API_KEY).trim()) { err('GC_API_KEY is empty: refusing to start (set it in .env).'); return 2; }
   const stateDir = path.resolve(cwd, args.stateDir || path.join('.runs', 'serve'));
+  // --lessons src/gc/kairos/lessons.json: the arena's accepted lessons (a missing file means none).
+  if (args.lessonsFile) {
+    try { args.lessons = require('./kairos/lessons').loadLessons(path.resolve(cwd, args.lessonsFile)); } catch (x) { err(`--lessons: ${x.message}`); return 2; }
+    log(`serve: ${args.lessons.length} lesson(s) from ${args.lessonsFile}`);
+  }
   let watcher = null;
   const client = makeClient({ baseUrl: e.GC_API_BASE_URL || undefined, apiKey: e.GC_API_KEY,
     onCall: line => { const c = watcher?.context; if (c) { try { fs.appendFileSync(path.join(stateDir, `${String(c.runId).replace(/[^A-Za-z0-9._-]/g, '_')}${args.dry ? '.dry' : ''}.log.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), run_id: c.runId, action: 'api', ...line })}\n`); } catch { /* ignore */ } } } });
