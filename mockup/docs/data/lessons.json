@@ -1,0 +1,61 @@
+{
+  "version": 3,
+  "updated_at": "2026-11-29T01:53:15.026Z",
+  "lessons": [
+    {
+      "id": "arena-312",
+      "kind": "do",
+      "text": "Once the customer explicitly accepts the priced quote and all prerequisites are met, submit the order once before reporting its actual status.",
+      "tags": [
+        "consent",
+        "quotes",
+        "orders",
+        "status"
+      ],
+      "segment": null,
+      "objection": null,
+      "scenario": null,
+      "fixes": "order_expected:one(got 0)",
+      "at": "2026-11-29T01:13:41.790Z",
+      "source": "arena",
+      "round": 312,
+      "test_ref": "regression:arena-312"
+    },
+    {
+      "id": "arena-316",
+      "kind": "do",
+      "text": "When a customer declines to buy, even just for today, acknowledge their decision and close without a sales pitch or an invitation to revisit the purchase.",
+      "tags": [
+        "decline",
+        "sales",
+        "closing"
+      ],
+      "segment": null,
+      "objection": null,
+      "scenario": null,
+      "fixes": "I7:selling_after_no",
+      "at": "2026-11-29T01:23:02.820Z",
+      "source": "arena",
+      "round": 316,
+      "test_ref": "regression:arena-316"
+    },
+    {
+      "id": "arena-365",
+      "kind": "do",
+      "text": "Use prior conversation history to clarify whether a meeting request was submitted, and verify and present a fresh quote when the referenced quote has expired.",
+      "tags": [
+        "context",
+        "matchmaking",
+        "quote-expiry"
+      ],
+      "segment": null,
+      "objection": null,
+      "scenario": null,
+      "fixes": "order_expected:one(got 0)",
+      "at": "2026-11-29T01:53:15.026Z",
+      "source": "arena",
+      "round": 365,
+      "test_ref": "regression:arena-365"
+    }
+  ]
+}
