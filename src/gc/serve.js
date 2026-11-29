@@ -37,10 +37,17 @@ const ACTIVE_ORDER = new Set(['confirmed_mock', 'confirmed', 'pending_approval',
 const RETRYABLE_OUTCOMES = new Set(['error', 'simulation_busy', 'already_running']);
 const MAX_ATTEMPTS = 3;
 // A lead's outcome that only says "the API did not answer": the consent state could not be read, or the call failed on
-// the way (no DNS, connection refused or reset, timeout, 5xx). Never a refusal by the server (4xx) and never a business outcome.
-const NET_RE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR|fetch failed|socket hang up|network|timed? ?out|HTTP_5\d\d|\b50[0234]\b/i;
-const apiUnreachable = out => out?.stopped_reason === 'consent_unreadable'
-  || (out?.stopped_reason === 'error' && NET_RE.test(`${out.error?.code || ''} ${out.error?.message || ''}`));
+// the way. Decided from the error's STRUCTURED fields only (the HTTP status and the client's own error code), never from
+// the wording of a message: a 4xx is the server's refusal and is never retried without limit.
+const NET_CODES = new Set(['NETWORK_ERROR', 'TIMEOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH']);
+function apiUnreachable(out) {
+  if (!out || !['consent_unreadable', 'error'].includes(out.stopped_reason)) return false;
+  const e = out.error || {};
+  const status = Number(e.status);
+  if (Number.isFinite(status) && status >= 400 && status < 500) return false;
+  if (Number.isFinite(status) && status >= 500) return true;
+  return NET_CODES.has(String(e.code || '').toUpperCase()) || /^HTTP_5\d\d$/.test(String(e.code || ''));
+}
 const NEVER_OPS = new Set(['resetRun', 'archiveRun', 'createRun', 'login', 'logout', 'createApiKey', 'revokeApiKey',
   'createWebhook', 'deleteWebhook', 'armFault', 'disarmFault', 'faults']);
 const DEV_OPS = new Set(['devCustomerApproval', 'devEvaluate']);

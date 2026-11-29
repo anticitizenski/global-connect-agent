@@ -2929,7 +2929,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     try { return await workLeadInner(leadId, args); } catch (err) {
       const mem = memoryFor(leadId);
       step(mem, 'error', { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) });
-      return outcome(mem, { stopped_reason: 'error', error: { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
+      return outcome(mem, { stopped_reason: 'error', error: { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
     } finally { running.delete(leadId); }
   }
   // force: work a lead that was already worked in this process (a second open scenario on the same lead, scripts/dev-cycle.js):
@@ -2949,7 +2949,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // Consent unreadable (lead read or run state failed, or the lead is missing from the state): nobody is contacted and
     // nothing is written; readLead logged why (step consent_unreadable).
     try { await readLead(mem); } catch (err) {
-      return outcome(mem, { stopped_reason: 'consent_unreadable', error: { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
+      return outcome(mem, { stopped_reason: 'consent_unreadable', error: { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 300) }, steps: mem.steps.slice() });
     }
     const consent = K.consentOf(mem.lead);
     step(mem, 'consent', { voice: consent.voice, whatsapp: consent.whatsapp, email: consent.email, opted_out_all: consent.optedOutAll });
@@ -3157,7 +3157,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     try { return await handleEventInner(ev); } catch (err) {
       const leadId = ev?.data?.lead_id || ev?.lead_id || null;
       if (leadId) step(memoryFor(leadId), 'error', { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) });
-      return { lead_id: leadId, action: 'error', stopped_reason: 'error', error: { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) } };
+      return { lead_id: leadId, action: 'error', stopped_reason: 'error', error: { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 300) } };
     }
   }
   async function handleEventInner(ev) {
