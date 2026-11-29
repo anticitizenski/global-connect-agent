@@ -22,7 +22,7 @@ show you every time it was made."
 
 **2. Что реально работает (25 с) — живой прогон на экране.**
 "This is a real run on the organizers' sandbox, not a recording. One agent, 25 synthetic customers, three channels:
-call, WhatsApp, e-mail. ⟳ 18 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
+call, WhatsApp, e-mail. ⟳ 17 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
 ⟳ zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
 
 **3. Один клиент, подробно (45 с) — экран Foresight.**
