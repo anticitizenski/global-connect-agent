@@ -159,3 +159,24 @@
 
 /* TEST view "Panel (test)": the right column is wider and holds either the facts or the Why panel */
 .ld.is-panel .ld-body { grid-template-columns: minmax(0, 1fr) 360px; }
+
+/* compact pass (29.11, Max): less text, smaller marks */
+.ld-chat-bar { padding: 6px 12px; gap: 12px; }
+.ld-bar-label { font-size: var(--type-metadata); color: var(--color-muted); white-space: nowrap; flex: none; }
+.ld-out { height: 26px; padding: 0 9px; }
+.ld-step-head { padding: 6px 20px; gap: 10px; grid-template-columns: 22px minmax(0, 1fr) auto; }
+.ld-step-n { width: 22px; height: 22px; font-size: 12px; }
+.ld-step-move { font-size: var(--type-body); line-height: var(--type-body-lh); }
+.ld-step-delta { font-size: 12px; line-height: 18px; padding: 0 6px; }
+.ld-step-line { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ld-step { gap: 10px; }
+.ld-list { gap: 20px; }
+.ld-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ld-line.agent .ld-foot { justify-content: flex-end; }
+.ld-foot .ld-pred { padding: 0; background: none; font-size: 12px; gap: 3px; height: 24px; }
+.ld-foot .why-btn { height: 24px; padding: 0 8px; gap: 4px; font-size: 12px; }
+.ld-foot .ld-stamp { width: 24px; height: 24px; padding: 0; gap: 0; justify-content: center; border-radius: 50%; cursor: help; }
+.ld-foot .ld-stamp svg { color: var(--color-muted); }
+.ld-foot .ld-stamp.by-server svg { color: var(--by-server); }
+.ld-foot .ld-stamp.by-code svg { color: var(--by-code); }
+.ld-foot .ld-stamp.by-customer svg { color: var(--by-customer); }

@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Phone, MessageCircle, Mail, Check, X, Server, Cpu, User } from 'lucide-react';
+import { Phone, MessageCircle, Mail, Check, X, Server, Cpu, User, GitBranch, Tag, ThumbsUp, Armchair, BadgeCheck, ClipboardList, Send, Ban } from 'lucide-react';
 import { go, type Route } from '../lib/store';
 import { gsap, D, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
@@ -13,6 +13,8 @@ import './lead.css';
 const CH_ICON = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
 const CH_NAME = { call: 'AI-to-AI call', whatsapp: 'WhatsApp', email: 'E-mail' } as const;
 const BY_ICON = { server: Server, code: Cpu, customer: User } as const;
+/** server events under a message: a small icon each; the name and the ID are in the tooltip */
+const STAMP_ICON: Record<Stamp['kind'], typeof Tag> = { quote: Tag, approval: ThumbsUp, hold: Armchair, order: BadgeCheck, crm: ClipboardList, message: Send, consent: Ban };
 
 /** `panel`: TEST view — "Why this reply?" opens a side panel (WhyPanel) instead of the Futures screens. */
 export function Lead({ route, panel = false }: { route: Route; panel?: boolean }) {
@@ -180,11 +182,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
           <div className="ld-chat panel">
             {/* readiness now, and the outline of the steps */}
             <div className="ld-chat-bar">
-              <div className="ld-now">
-                <span className="ld-now-label">Readiness</span>
-                <b className="ld-now-v mono" data-rv-now>{rv.series[last].toFixed(2)}</b>
-                <span className="ld-now-state" data-rv-state>{rv.statusAt[last]}</span>
-              </div>
+              <span className="ld-bar-label">Readiness by step</span>
               <ol className="ld-outline" aria-label="Steps">
                 {steps.map((st) => {
                   const after = rv.series[st.end - 1];
@@ -217,8 +215,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
                           {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
                           {i === 0 && <Divider ch={l.ch} id={l.id} first />}
                           {l.ghost && <Ghost line={l} />}
-                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? setWhy : undefined}
-                            addon={i === rv.offerIdx ? <span className="ld-offer-mark" data-rv-at={l.id}><span className="ld-coin-s" aria-hidden>$</span>The one offer · readiness {rv.series[i].toFixed(2)}, line {rv.thr[i].toFixed(2)}</span> : null} />
+                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? setWhy : undefined} />
                         </Fragment>
                       );
                     })}
@@ -287,10 +284,9 @@ function StepHead({ rv, st }: { rv: RV; st: Step }) {
             <span className={`ld-step-delta ${dir}`}>{fmtDelta(d)}</span>
           </>
         ) : <span className="ld-step-move">Opening <b className="mono">{to.toFixed(2)}</b></span>}
-        {st.first.ghost && <span className="ld-step-why">predicted “{st.first.ghost.intent}”{st.first.ghost.hit ? ' ✓' : ' ✗'}</span>}
       </span>
-      <span className={`ld-step-line${offer ? ' offer' : above ? ' above' : ''}`}>
-        {offer ? <><span className="ld-coin-s" aria-hidden>$</span>offer made</> : above ? `above the offer line ${rv.thr[endI].toFixed(2)}` : `below the offer line ${rv.thr[endI].toFixed(2)}`}
+      <span className={`ld-step-line${offer ? ' offer' : above ? ' above' : ''}`} title={offer ? 'The one offer was made in this step' : `${above ? 'Above' : 'Below'} the offer line ${rv.thr[endI].toFixed(2)}`}>
+        {offer ? <><span className="ld-coin-s" aria-hidden>$</span>offer</> : `${above ? '≥' : '<'} line ${rv.thr[endI].toFixed(2)}`}
       </span>
     </header>
   );
@@ -335,22 +331,24 @@ function Bubble({ line, lens, storyKey, addon, onWhy }: { line: Line; lens?: 'la
         {line.en && line.en !== line.text && <p className="ld-en">{line.en}</p>}
       </div>
       {addon}
-      {line.ghost && (
-        <span className={`ld-pred ${line.ghost.hit ? 'hit' : 'miss'}`}>
-          {line.ghost.hit ? <><Check size={12} strokeWidth={3} aria-hidden /> predicted: “{line.ghost.intent}”</> : <><X size={12} strokeWidth={3} aria-hidden /> prediction missed</>}
-        </span>
-      )}
-      {turn && <button className="why-btn" onClick={() => (onWhy ? onWhy(line.turn!) : go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer'))}>Why this reply? <span className="why-n">{turn.foresight.n_futures} futures</span></button>}
-      {stopped && <button className="why-btn" onClick={() => go('customer', storyKey, 'silent')}>Why silence?</button>}
-      {line.stamps && (
-        <div className="ld-stamps">
-          {line.stamps.map((s) => {
-            const Icon = BY_ICON[s.by];
+      {(line.ghost || turn || stopped || line.stamps) && (
+        <div className="ld-foot">
+          {line.ghost && (
+            <span className={`ld-pred ${line.ghost.hit ? 'hit' : 'miss'}`} title={line.ghost.hit ? `Predicted: “${line.ghost.intent}”` : 'The prediction missed'}>
+              {line.ghost.hit ? <Check size={12} strokeWidth={3} aria-hidden /> : <X size={12} strokeWidth={3} aria-hidden />}{line.ghost.hit ? 'predicted' : 'missed'}
+            </span>
+          )}
+          {turn && (
+            <button className="why-btn" title={`Why this reply · ${turn.foresight.n_futures} futures played`} onClick={() => (onWhy ? onWhy(line.turn!) : go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer'))}>
+              <GitBranch size={13} aria-hidden />Why
+            </button>
+          )}
+          {stopped && <button className="why-btn" title="Why silence" onClick={() => go('customer', storyKey, 'silent')}><GitBranch size={13} aria-hidden />Why</button>}
+          {line.stamps?.map((s) => {
+            const Icon = STAMP_ICON[s.kind];
             return (
-              <span key={s.id} className={`ld-stamp by-${s.by}`}>
-                <Icon size={12} aria-hidden />
-                <b>{s.label}</b>
-                <span className="mono">{s.id}</span>
+              <span key={s.id} className={`ld-stamp by-${s.by}`} title={`${s.label} · ${s.id}`} aria-label={`${s.label} ${s.id}`}>
+                <Icon size={13} aria-hidden />
               </span>
             );
           })}
