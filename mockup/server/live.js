@@ -287,7 +287,8 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
   const trace = new Trace();
   const handoffs = new Handoffs();
   const srv = { run: null, runAt: 0, state: null, orders: null, leads: null, leadsAt: 0, tickets: null, event: null, campaigns: null, audit: null, at: 0, error: null, busy: false, switches: 0 };
-  const convo = new Map(); // lead → { at, messages, calls, note }
+  const convo = new Map(); // lead → { at, messages, calls, note }; at most 300 customers kept
+  const RESERVE = 6;       // requests a minute always left for the run refresh (orders, audit, state)
 
   const runId = () => srv.run?.run_id ?? null;
   let lastNudge = 0;
@@ -408,14 +409,14 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
     if (c && Date.now() - c.at < 90000) return c;
     const next = { at: Date.now(), messages: c?.messages ?? null, calls: c?.calls ?? null, note: null };
     try {
-      if (!api.canSpend(2)) throw Object.assign(new Error('request budget reached'), { budget: true });
+      if (!api.canSpend(2 + RESERVE)) throw Object.assign(new Error('request budget reached'), { budget: true });
       next.messages = items(await api.get(`/messages?lead_id=${encodeURIComponent(lead)}&limit=200`)).map((m) => ({
         id: m.message_id, at: m.created_at, channel: m.channel, by: m.direction === 'outbound' ? 'agent' : 'customer', text: m.text ?? '', subject: m.subject ?? null, status: m.status ?? null,
       }));
       const sims = items(await api.get(`/simulations?lead_id=${encodeURIComponent(lead)}&limit=50`)).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       const calls = [];
       for (const s of sims.slice(0, 4)) {
-        if (!api.canSpend(1)) { next.note = 'some calls not loaded: request budget reached'; break; }
+        if (!api.canSpend(1 + RESERVE)) { next.note = 'some calls not loaded: request budget reached'; break; }
         const full = await api.get(`/simulations/${encodeURIComponent(s.simulation_id)}`);
         calls.push({ id: s.simulation_id, started_at: s.started_at, disposition: s.disposition ?? null,
           turns: (full.turns || []).map((t) => ({ id: t.turn_id, at: t.at, by: t.speaker === 'customer' ? 'customer' : 'agent', text: t.text ?? '' })) });
@@ -425,12 +426,19 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
       next.note = err.budget ? 'request budget reached: showing the decision trace only, retry in a minute' : String(err.message || err);
       next.at = Date.now() - 60000; // retry sooner
     }
-    convo.set(lead, next);
+    convo.delete(lead); convo.set(lead, next);
+    while (convo.size > 300) convo.delete(convo.keys().next().value);
     return next;
+  }
+
+  /** a customer of this run (server list, state or trace); anything else is not asked for */
+  function knownLead(id) {
+    return (srv.leads || []).some((l) => (l.id || l.lead_id) === id) || (srv.state?.leads || []).some((l) => l.lead_id === id) || trace.latest.has(id) || trace.byLead.has(id);
   }
 
   async function lead(id) {
     syncTrace();
+    if (!knownLead(id)) return null;
     const rows = trace.rows(id);
     const b = board().leads.find((x) => x.id === id) ?? null;
     const c = await conversation(id);
@@ -459,10 +467,13 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
 
   /** Connect/Express-style handler for /api/live/*; anything else goes to next(). GET only. */
   async function handle(req, res, next) {
-    const url = new URL(req.url ?? '/', 'http://x');
-    if (!url.pathname.startsWith('/api/live/')) return next ? next() : (res.statusCode = 404, res.end());
-    const send = (code, body) => { res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.setHeader('cache-control', 'no-store'); res.end(JSON.stringify(body)); };
+    const send = (code, body) => { if (res.headersSent) return res.end(); res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.setHeader('cache-control', 'no-store'); res.end(JSON.stringify(body)); };
+    let url;
+    try { url = new URL(req.url ?? '/', 'http://x'); } catch { return send(400, { error: 'bad url' }); }
+    if (!url.pathname.startsWith('/api/live/')) { try { return next ? next() : send(404, { error: 'not found' }); } catch { return send(500, { error: 'server error' }); } }
     if (req.method !== 'GET') return send(405, { error: 'read-only' });
+    // the console reads its own origin; a page on another site gets nothing (and spends no request budget)
+    if (req.headers?.['sec-fetch-site'] === 'cross-site') return send(403, { error: 'same-origin only' });
     try {
       const p = url.pathname.slice('/api/live/'.length);
       if (p === 'health') return send(200, { ok: true, root_ok: fs.existsSync(path.join(root, '.runs', 'serve')), trace: !!trace.file });
@@ -472,7 +483,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
       if (p === 'handoffs') return send(200, handoffList(Number(url.searchParams.get('limit')) || 50));
       if (p === 'campaign') return send(200, campaign());
       const m = /^lead\/(lead_[\w-]+)$/.exec(p);
-      if (m) return send(200, await lead(m[1]));
+      if (m) { const d = await lead(m[1]); return d ? send(200, d) : send(404, { error: 'no such customer on this run' }); }
       return send(404, { error: 'unknown endpoint' });
     } catch (err) { return send(500, { error: String(err?.message || err) }); }
   }
@@ -486,10 +497,11 @@ export function staticHandler(dir) {
   const base = path.resolve(dir);
   return (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; return res.end(); }
-    const rel = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    let rel;
+    try { rel = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname); } catch { res.statusCode = 400; return res.end(); }
     let file = path.resolve(base, '.' + rel);
     if (!file.startsWith(base + path.sep) && file !== base) { res.statusCode = 403; return res.end(); }
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(base, 'index.html');
+    try { if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(base, 'index.html'); } catch { file = path.join(base, 'index.html'); }
     res.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
     res.setHeader('cache-control', /\/assets\//.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache');
     fs.createReadStream(file).on('error', () => { res.statusCode = 404; res.end(); }).pipe(res);
@@ -501,8 +513,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
   const live = createLive({ log: (m) => console.log(`[live ${new Date().toISOString().slice(11, 19)}] ${m}`) });
   live.start();
+  // the public site must not die on one bad request: log and keep serving
+  process.on('uncaughtException', (e) => console.error(`[live] ${e?.stack ?? e}`));
+  process.on('unhandledRejection', (e) => console.error(`[live] ${e?.stack ?? e}`));
   const port = Number(arg('--port') || process.env.LIVE_PORT) || 4811;
   const site = arg('--static') ? staticHandler(path.resolve(arg('--static'))) : null;
-  http.createServer((req, res) => live.handle(req, res, site ? () => site(req, res) : undefined))
+  // answer only for this machine and the public name (no DNS rebinding); LIVE_HOSTS adds names, comma-separated
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...String(process.env.LIVE_HOSTS ?? 'muztahtasi.muzdolabi.com').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)]);
+  http.createServer((req, res) => {
+    if (!hosts.has(String(req.headers.host ?? '').toLowerCase())) { res.statusCode = 421; return res.end(); }
+    Promise.resolve(live.handle(req, res, site ? () => site(req, res) : undefined)).catch(() => { if (!res.headersSent) res.statusCode = 500; res.end(); });
+  })
     .listen(port, '127.0.0.1', () => console.log(`live data (read-only) on http://127.0.0.1:${port}/api/live/status${site ? ' · site from ' + arg('--static') : ''} · reading ${live.root}/.runs`));
 }

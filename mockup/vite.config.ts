@@ -37,13 +37,34 @@ function runsBridge(): Plugin {
   };
 }
 
-// The live run, read-only (server/live.js): /api/live/status · feed · board · lead/<id> · handoffs.
-// One adapter per Vite process; it polls the organizers' server with GET only, at most 18 requests a minute.
+// The live run, read-only (server/live.js): /api/live/status · feed · board · lead/<id> · handoffs · campaign.
+// One adapter for everything: if the public site server (npm run site, 127.0.0.1:4812) is running, its adapter
+// answers here too, so the organizers' API is polled once (≤ 18 GET a minute); otherwise this process runs its own.
 function liveBridge(): Plugin {
-  let live: { start: () => void; handle: (req: unknown, res: unknown, next: () => void) => void } | null = null;
-  const use = (s: { middlewares: { use: (h: never) => void } }) => {
-    if (!live) { live = createLive({ log: (m: string) => console.log(`[live] ${m}`) }); live!.start(); }
-    s.middlewares.use(((req: unknown, res: unknown, next: () => void) => live!.handle(req, res, next)) as never);
+  const upstream = process.env.LIVE_UPSTREAM ?? 'http://127.0.0.1:4812';
+  let own: { start: () => void; stop: () => void; handle: (req: unknown, res: unknown, next: () => void) => void } | null = null;
+  const mine = () => { if (!own) { own = createLive({ log: (m: string) => console.log(`[live] ${m}`) }); own!.start(); } return own!; };
+  type Res = { statusCode: number; setHeader: (k: string, v: string) => void; end: (b?: Buffer | string) => void };
+  const handler = async (req: { url?: string }, res: Res, next: () => void) => {
+    if (!(req.url ?? '').startsWith('/api/live/')) return next();
+    if (!own && upstream !== 'off') {
+      try {
+        const r = await fetch(upstream + req.url, { signal: AbortSignal.timeout(30000) });
+        res.statusCode = r.status;
+        res.setHeader('content-type', 'application/json; charset=utf-8');
+        res.setHeader('cache-control', 'no-store');
+        return res.end(Buffer.from(await r.arrayBuffer()));
+      } catch (e) {
+        const code = (e as { cause?: { code?: string } })?.cause?.code;
+        if (code !== 'ECONNREFUSED') { res.statusCode = 502; return res.end(JSON.stringify({ error: String(e) })); }
+      }
+    }
+    mine().handle(req, res, next);
+  };
+  // a config change restarts Vite in the same process: stop this adapter's polling with the old server
+  const use = (s: { middlewares: { use: (h: never) => void }; httpServer?: { on: (e: string, f: () => void) => void } | null }) => {
+    s.httpServer?.on('close', () => { own?.stop(); own = null; });
+    s.middlewares.use(handler as never);
   };
   return { name: 'live-bridge', configureServer: use, configurePreviewServer: use };
 }
