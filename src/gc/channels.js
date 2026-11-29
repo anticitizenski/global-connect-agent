@@ -181,4 +181,13 @@ function channelInstead(lang, requested, open) {
   return open === 'email' ? `${head}, so I will send the details by e-mail.` : open === 'whatsapp' ? `${head}, so I will write the details on WhatsApp.` : `${head}.`;
 }
 
-module.exports = { channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, detailsLead, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };
+// The same, said in the message that carries the details on the open channel (present tense: true as it is said).
+function channelInsteadHere(lang, requested, open) {
+  if (lang === 'tr') {
+    const name = { whatsapp: 'WhatsApp’tan', email: 'E-posta ile' }[requested] || requested;
+    return `${name.charAt(0).toLocaleUpperCase('tr')}${name.slice(1)} size ulaşma iznim yok; ayrıntıları ${open === 'email' ? 'bu e-postayla gönderiyorum' : 'burada, WhatsApp’tan yazıyorum'}.`;
+  }
+  return `I have no permission to contact you by ${requested === 'email' ? 'e-mail' : 'WhatsApp'}, so here are the details ${open === 'email' ? 'by e-mail' : 'on WhatsApp'}.`;
+}
+
+module.exports = { channelInsteadHere, channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, detailsLead, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };

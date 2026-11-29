@@ -1379,7 +1379,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function mentionsChannel(text, ch) { return ch === 'email' ? /e-?posta|e-?mail/i.test(text) : /whatsapp/i.test(text); }
   function noteChannelRequest(mem, ch) {
     mem.requestedChannel = ch; mem.followUpAgreed = true;
-    if (mem.inCall) mem.callRequested = ch;
+    if (mem.inCall) { mem.callRequested = ch; (mem.callAsked = mem.callAsked || new Set()).add(ch); }
     if (ch === 'email') mem.wantsEmail = true;
     // Re-engaged with an explicit request: an earlier "no" or a stop that only the model heard (no stop words) no longer holds.
     // The customer's latest word wins over an earlier "not interested" (a stop stays sticky).
@@ -1390,8 +1390,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   function unusedLine(mem, list) {
     const used = x => mem.sentTexts.has(x) || mem.sentBodies.has(x);
     for (const x of list) if (!used(x)) return x;
-    for (const a of list) for (const b of list) if (a !== b && !used(`${a} ${b}`)) return `${a} ${b}`;
-    return `${list[0]} ${list[1] || ''} ${list[2] || ''}`.trim();
+    // A pair of lines never says one sentence twice ("<status> <already> <status>"): repeated sentences are left out, and a
+    // pair that adds nothing new to one of its lines is skipped.
+    const once = x => { const seen = new Set(); return G.sentencesOf(x).filter(p => { const k = p.trim(); if (seen.has(k)) return false; seen.add(k); return true; }).join(' ').trim(); };
+    for (const a of list) for (const b of list) { const p = once(`${a} ${b}`); if (a !== b && p !== once(a) && p !== once(b) && !used(p)) return p; }
+    return once(`${list[0]} ${list[1] || ''} ${list[2] || ''}`);
   }
   // A question no event data answers: say so honestly ("I don't know / not announced"), never a line assembled from the
   // customer's own words ("ventures, biri, konuşacak konusunda …" read as broken and repeated the question back).
@@ -2078,8 +2081,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!buy && !topics.length) return { intent, result: null };
     // Already booked: the order's own state and terms, never a new quote or a purchase question.
     const status = L2.orderLine(order, B.orderTerms(order, renderTierName(mem, order.tier_id), mem.language));
-    const lines = [buy || topics.includes('change') ? L2.already : null, status, topics.includes('change') ? L2.noChange : null,
-      topics.includes('discount') ? L2.noDiscount : null].filter(Boolean);
+    // A price question after the order ("Is there a cheaper price for me?") is answered with the order's own total from the
+    // server, said only when it is this lead's quote figure (the price rule: nothing but the quote and the list prices).
+    const amt = typeof order.amount_usd === 'number' ? order.amount_usd : null;
+    const qv = mem.quote ? quoteView(mem.quote, mem.knowledge) : null;
+    const amountLine = amt !== null && (topics.includes('price') || topics.includes('discount')) && ((qv && Math.abs(qv.finalNum - amt) < 0.005) || [89, 169, 289, 549].includes(amt))
+      ? (mem.language === 'tr' ? `Siparişinizin tutarı: ${fmtMoney(amt)} USD.` : `Your order total: ${fmtMoney(amt)} USD.`) : null;
+    const lines = [buy || topics.includes('change') ? L2.already : null, status, amountLine, topics.includes('change') ? L2.noChange : null,
+      topics.includes('discount') || (topics.includes('price') && F.CHEAPER_RE.test(text)) ? L2.noDiscount : null].filter(Boolean);
     step(mem, 'order_service', { order_id: order.order_id, topics, buy });
     const reply = unusedLine(mem, [lines.join(' '), `${L2.already} ${status}`, status]);
     return { intent: buy ? 'yes' : intent, result: { text: reply, end: false, disposition: 'completed', intent: buy ? 'yes' : intent } };
@@ -2322,7 +2331,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const simId = sim.simulation_id;
     step(mem, 'simulation_started', { simulation_id: simId });
     // This call's own follow-up state: the channel asked for in it, a call-back agreed in it.
-    mem.callRequested = null; mem.inCall = true; mem.callbackBefore = mem.callback || null;
+    mem.callRequested = null; mem.callAsked = new Set(); mem.inCall = true; mem.callbackBefore = mem.callback || null;
     let customer = nextCustomerText(sim);
     mem.lastInboundAt = opt.now();
     let active = !sessionOver(sim);
@@ -2752,6 +2761,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       return unusedLine(mem, [...new Set(variants)]);
     }
     const bare = !text || text.trim() === L.channelAck(channel);
+    // Asked for a channel without consent and nothing in the reply says so (the drafts were blocked): the details come with
+    // the present-tense line that names both channels ("no permission for WhatsApp, so here they are by e-mail").
+    // "…; ayrıntıları e-posta ile göndereceğim" is a promise the outbound guard may drop (after an order nothing is
+    // scheduled): in the message that IS the details it becomes the present tense.
+    if (asked && asked !== channel && (channel === 'email' || channel === 'whatsapp')) {
+      const kept = bare ? '' : G.sentencesOf(String(text)).filter(x => !(G.isPromise(x) && DETAILS_WORD_RE.test(x))).join(' ').trim();
+      const head = mentionsChannel(kept, asked) ? null : CH.channelInsteadHere(mem.language, asked, channel);
+      return [head, kept, CH.detailsText(mem.language, terms)].filter(Boolean).join(' ');
+    }
     return bare ? CH.detailsText(mem.language, terms) : `${text} ${CH.detailsText(mem.language, terms)}`;
   }
 
@@ -2769,7 +2787,16 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code, before: 'recap' }); return sent; }
       const r = await sendRecap(mem, followUpChannels(mem), lines ? { lines } : { from: mem.callStart });
       if (simId) mem.recapSims.add(simId);
-      if (r) { sent.push(r); step(mem, 'recap_sent', { simulation_id: simId, channel: r.channel }); return sent; }
+      if (r) {
+        sent.push(r); step(mem, 'recap_sent', { simulation_id: simId, channel: r.channel });
+        // Asked in the same call for the details on WhatsApp AND by e-mail: each consented channel asked for gets them once.
+        for (const ch of mem.callAsked || []) {
+          if (ch === r.channel || (ch !== 'whatsapp' && ch !== 'email') || !channelAllowed(mem, ch) || mem.customerStopped || mem.allClosed) continue;
+          const r2 = await sendRecap(mem, [ch], lines ? { lines } : { from: mem.callStart });
+          if (r2) { sent.push(r2); step(mem, 'recap_sent', { simulation_id: simId, channel: r2.channel, also_asked: true }); }
+        }
+        return sent;
+      }
       step(mem, 'recap_impossible', { simulation_id: simId, reason: 'no written channel with consent' });
       try {
         const due = new Date(opt.now() + opt.followUpHours * 3600000).toISOString();

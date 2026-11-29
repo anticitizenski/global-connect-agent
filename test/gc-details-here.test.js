@@ -70,6 +70,21 @@ test('words that only mention a channel are no request (a refusal, a remark, a s
     assert.equal(requestedChannel(t), null, t);
 });
 
+// Seed 1249904260: asked on e-mail for the details on WhatsApp (no WhatsApp consent) after the order; the line "WhatsApp’tan
+// size ulaşma iznim yok; ayrıntıları e-posta ile göndereceğim." was dropped as an unscheduled promise and only "Ayrıntılar: …"
+// went out. In the message that carries the details the line is said in the present tense.
+test('details asked for on a channel without consent: the e-mail that carries them says so, in the present tense', async () => {
+  for (const pre of [[], [C.yes('Bu fiyat uygun. Evet, satın almak istiyorum, devam edelim.')]]) {
+    const r = await runScenario({ name: 'instead', lead: EM,
+      customer: { email: ['Merhaba, Founder Pass fiyatı nedir?', ...pre, 'Detayları WhatsApp ile gönderirseniz memnun olurum.', C.bye()] } });
+    const reply = replyTo(r, /^Detayları WhatsApp ile/);
+    assert.match(reply.text, /WhatsApp’tan size ulaşma iznim yok; ayrıntıları bu e-postayla gönderiyorum\./, reply.text);
+    assert.match(reply.text, /toplam \d+(?:[.,]\d+)? USD/, reply.text);
+    assert.equal(G.promiseSentences(reply.text).length, 0, reply.text);
+    check(r).noAudit();
+  }
+});
+
 // Seed 1249901720: asked twice on WhatsApp for the details; the second details message was identical to the first, so the
 // no-repeat rule turned it into "Teşekkür ederim … kesin ayrıntıları ayrıca ileteceğim." (no channel word, a promise).
 test('the details asked for twice on one channel: both replies carry them and name the channel, never the same text twice', async () => {
@@ -78,4 +93,17 @@ test('the details asked for twice on one channel: both replies carry them and na
   const a = replyTo(r, /^Detayları WhatsApp ile/), b = replyTo(r, /^Bu cevap işime/);
   for (const x of [a, b]) { assert.match(x.text, /WhatsApp/, x.text); assert.match(x.text, /toplam \d+(?:[.,]\d+)? USD/, x.text); assert.equal(G.promiseSentences(x.text).length, 0, x.text); }
   assert.notEqual(a.text, b.text);
+});
+
+// Seed 1249906560: in one call the customer asked for the details on WhatsApp and then by e-mail; only the e-mail recap
+// went out, the WhatsApp request was never honoured. Each consented channel asked for in the call gets them once.
+test('a call with requests for WhatsApp and e-mail: one recap on each; a single request gets a single recap', async () => {
+  const ALL = { id: 'lead_dh3', like: 'lead_014', segment: 'founder', language: 'tr-TR', country: 'DE', consent: { voice: true, whatsapp: true, email: true } };
+  const recapsOf = r => r.transcript.filter(t => t.who === 'agent' && t.channel !== 'voice' && /görüşmemizin kısa özeti|summary of our call/.test(t.text)).map(t => t.channel).sort();
+  const r = await runScenario({ name: 'two channels asked', lead: ALL,
+    customer: { voice: ['Evet, buyrun.', C.request('whatsapp'), C.request('email'), C.bye()], written: [C.bye(), C.bye()] } });
+  assert.deepEqual(recapsOf(r), ['email', 'whatsapp']);
+  check(r).noAudit();
+  const one = await runScenario({ name: 'one channel asked', lead: ALL, customer: { voice: ['Evet, buyrun.', C.request('email'), C.bye()], written: [C.bye()] } });
+  assert.deepEqual(recapsOf(one), ['email']);
 });
