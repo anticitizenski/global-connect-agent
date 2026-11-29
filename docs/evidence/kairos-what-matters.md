@@ -4,19 +4,18 @@ Simulated on local twin: the real agent (`src/gc/agent.js`) against the offline 
 
 ## The answer in plain words
 
-1. **The timing of the ask barely matters in this sandbox.** In every state the agent can be in, answering, quoting the price and asking to buy lead to nearly the same eventual order rate: across the 61 randomised comparisons between those three moves (one context, one alternative against the legacy move, ≥ 200 explored points each), the average gap is 1.1 points in either direction, only 3 clear three standard errors, and the largest of those is 2.1 points (`answer` → `ask_to_buy` in `objection|0|000`: -2.1; `answer` → `quote` in `objection|0|000`: -1.7; `answer` → `quote` in `opening|0|000`: +2.1). The reason is mechanical: the engine's customer says yes when every concern has been answered, a quote is open and the agent's last line states the price. Asking early burns nothing, because the customer asks for the price again ("Fiyat ne kadar?") once the concerns are done and the agent simply restates it; a price line said too early still answers the pending objection (the guards append the answer), so it costs no miss. An early ask gets an immediate yes about 1 % of the time, but the conversation ends in an order just as often as after an answer.
-2. **What the move CAN do is lose the sale by closing.** `end` and `follow_up` while the customer is still talking are the only moves that clearly hurt: up to 60 points fewer orders in the worst context (where a price question is pending). The legacy policy does not make these mistakes, so the list of places where a better policy sells more is short: 1 context(s), worth 1.15 extra orders per 100 conversations in total.
-3. **Who the customer is decides the outcome.** At the conversation level, which persona is talking explains 12.1 % of the variance of "ordered", what the customer does off-script (the engine's random deviations: stop, not interested, silence…) 29.6 %, the two together 54.0 %. At a decision point, the agent-visible context explains 6.2 % of the variance of the eventual outcome and the move chosen within that context adds 0.9 % — and almost all of that is the closing moves.
-4. **Counterfactual check on the same customers.** The same 20,000 fresh customers (seeds 1,000,001–1,020,000, never used for fitting) were played twice: once by the legacy policy, once with a uniformly random legal move at EVERY decision point. Random play changed the outcome of only 6.0 % of conversations and cost 2.85 orders per 100 conversations (95 % CI 2.53–3.17), almost all of it as extra "not interested" (+1.65) and "follow-up" (+1.09) endings, i.e. the closing moves. Throwing away the whole policy costs less than 3 sales in 100. See docs/evidence/kairos-policy-comparison.md.
+1. **The timing of the ask barely matters in this sandbox.** In every state the agent can be in, answering, quoting the price and asking to buy lead to nearly the same eventual order rate: across the 88 randomised comparisons between those three moves (one context, one alternative against the legacy move, ≥ 200 explored points each), the average gap is 1.0 points in either direction, only 0 clear three standard errors, and the largest of those is 0.0 points (). The reason is mechanical: the engine's customer says yes when every concern has been answered, a quote is open and the agent's last line states the price. Asking early burns nothing, because the customer asks for the price again ("Fiyat ne kadar?") once the concerns are done and the agent simply restates it; a price line said too early still answers the pending objection (the guards append the answer), so it costs no miss. An early ask gets an immediate yes about 1 % of the time, but the conversation ends in an order just as often as after an answer.
+2. **What the move CAN do is lose the sale by closing.** `end` and `follow_up` while the customer is still talking are the only moves that clearly hurt: up to 20 points fewer orders in the worst context (the customer has just said the price feels high and the agent closes instead of restating the quote). The legacy policy does not make these mistakes, so the list of places where a better policy sells more is empty.
+3. **Who the customer is decides the outcome.** At the conversation level, which persona is talking explains 27.4 % of the variance of "ordered", what the customer does off-script (the engine's random deviations: stop, not interested, silence…) 19.4 %, the two together 58.2 %. At a decision point, the agent-visible context explains 14.0 % of the variance of the eventual outcome and the move chosen within that context adds 0.2 % — and almost all of that is the closing moves.
 
 ## How this was measured
 
-Corpus: `/Volumes/KIOXIA/Projects/openai-hackathon/.runs/kairos/corpus/explore-20261128T221304Z.jsonl` — 191,638 conversations that reached a decision point (of 200,000 played), 808,921 decision points. At each decision point a coin chose between the legacy move and a move drawn uniformly among the legal moves (ε = 0.5); 403,714 points were explored, 392,695 of them with more than one legal move. Only those explored points enter the comparisons below: there, the move is a randomised treatment, so a difference between moves in the same context is caused by the move, not by the old policy's habit of using it in easier situations.
+Corpus: `.runs/kairos/corpus/explore-2911.jsonl` — 191,638 conversations that reached a decision point (of 200,000 played), 869,503 decision points. At each decision point a coin chose between the legacy move and a move drawn uniformly among the legal moves (ε = 0.5); 433,726 points were explored, 416,649 of them with more than one legal move. Only those explored points enter the comparisons below: there, the move is a randomised treatment, so a difference between moves in the same context is caused by the move, not by the old policy's habit of using it in easier situations.
 
 - **State** = the customer model's `stateOf` key, only what the agent can see: `stage|misses|quote_open terms_presented asked`. Stage is `opening` (first customer line), `question`, `objection`, `price` (terms shown or quote open, no ask yet), `after_ask`.
 - **Context** = state × the set of legal moves × the legacy move. Within one context the explored move is uniform over the same legal set, so the comparison is a clean experiment. The state × move table pools legal sets and is descriptive only (a closing move is legal only when no question is pending, for example).
 - **Outcome** = how the whole conversation ended for that lead: *ordered* (an order, confirmed or pending approval), *opted out*, *not interested*, *follow-up* (no order, still open). Intervals are 95 % Wilson intervals.
-- **Two continuations.** *Mixed*: the move now, then the logging policy (half legacy, half random). *Legacy*: the move now, then the legacy policy — estimated without bias by keeping only rows whose every later move was the legacy one, weighted by 1 / p(legacy move) at each later point (inverse propensity weighting; ESS = effective sample size). The second answers "what if the agent changed only this decision?". Both are reported; they agree on every conclusion here.
+- **Two continuations.** *Mixed*: the move now, then the logging policy (half legacy, half random). *Legacy*: the move now, then the legacy policy — estimated without bias by keeping only rows whose every later move was the legacy one, weighted by 1 / p(legacy move) at each later point (inverse propensity weighting; ESS = effective sample size). The second answers "what if the agent changed only this decision?". Both are reported. Every loss in list (b) holds under both; the one regret row in (a) does not survive the legacy-continuation estimate.
 - `twin_stage` (the engine's hidden stage), `explored`, `p_move` and `legacy_move` are used only for this bookkeeping, never as a state.
 
 ## Eventual outcome by state and move (explored decision points)
@@ -25,86 +24,184 @@ Rows: states seen at ≥ 300 explored points. Pooled over legal sets (descriptiv
 
 | state | move | n | ordered (95 % CI) | opted out | not interested | follow-up | legacy-cont. ordered |
 |---|---|---:|---|---:|---:|---:|---:|
-| `opening|0|000` (first customer line, no quote) | `answer` | 14,021 | 65.4 % (64.6 %–66.2 %) | 10.6 % | 16.7 % | 7.4 % | 68.4 % |
-|  | `quote` | 14,193 | 66.8 % (66.0 %–67.6 %) | 10.5 % | 15.2 % | 7.6 % | 67.7 % |
-|  | `ask_to_buy` | 14,002 | 66.6 % (65.8 %–67.4 %) | 10.1 % | 15.8 % | 7.5 % | 68.5 % |
-|  | `follow_up` | 10,695 | 62.3 % (61.3 %–63.2 %) | 11.7 % | 17.4 % | 8.7 % | 62.7 % |
-|  | `end` | 10,555 | 61.9 % (61.0 %–62.8 %) | 11.4 % | 17.7 % | 9.0 % | 62.2 % |
-| `objection|0|000` (an objection is open, no quote) | `answer` | 15,093 | 77.6 % (77.0 %–78.3 %) | 9.5 % | 11.3 % | 1.5 % | 78.3 % |
-|  | `quote` | 14,934 | 76.5 % (75.9 %–77.2 %) | 9.3 % | 11.7 % | 2.5 % | 76.9 % |
-|  | `ask_to_buy` | 15,210 | 75.9 % (75.2 %–76.6 %) | 9.3 % | 12.1 % | 2.7 % | 76.8 % |
-|  | `follow_up` | 3,421 | 57.6 % (55.9 %–59.2 %) | 22.5 % | 17.4 % | 2.5 % | 59.1 % |
-|  | `end` | 3,310 | 60.3 % (58.6 %–62.0 %) | 22.4 % | 12.1 % | 5.3 % | 60.7 % |
-| `after_ask|1|111` (after the ask, 1 miss, quote open) | `answer` | 21,562 | 79.4 % (78.9 %–79.9 %) | 3.5 % | 9.5 % | 7.6 % | 80.0 % |
-|  | `quote` | 21,228 | 78.6 % (78.1 %–79.2 %) | 3.6 % | 9.9 % | 7.8 % | 78.5 % |
-|  | `follow_up` | 1,658 | 58.7 % (56.4 %–61.1 %) | 5.4 % | 25.9 % | 9.9 % | 56.0 % |
-|  | `end` | 1,707 | 60.5 % (58.2 %–62.8 %) | 4.0 % | 23.4 % | 12.0 % | 60.6 % |
-| `price|1|110` (terms shown, not asked, 1 miss, quote open) | `answer` | 13,507 | 81.3 % (80.6 %–82.0 %) | 3.4 % | 10.7 % | 4.6 % | 80.3 % |
-|  | `quote` | 13,430 | 81.7 % (81.1 %–82.4 %) | 3.8 % | 9.9 % | 4.6 % | 80.7 % |
-|  | `ask_to_buy` | 13,513 | 81.5 % (80.8 %–82.1 %) | 3.6 % | 10.4 % | 4.5 % | 82.1 % |
-|  | `follow_up` | 1,347 | 59.2 % (56.5 %–61.8 %) | 5.0 % | 25.5 % | 10.2 % | 56.5 % |
-|  | `end` | 1,383 | 60.7 % (58.1 %–63.2 %) | 4.3 % | 26.0 % | 9.0 % | 66.0 % |
-| `objection|1|000` (an objection is open, 1 miss, no quote) | `answer` | 13,185 | 74.5 % (73.7 %–75.2 %) | 5.3 % | 14.3 % | 5.9 % | 76.1 % |
-|  | `quote` | 13,548 | 73.9 % (73.2 %–74.6 %) | 4.9 % | 14.9 % | 6.3 % | 74.2 % |
-|  | `ask_to_buy` | 13,371 | 74.0 % (73.2 %–74.7 %) | 4.9 % | 15.1 % | 6.0 % | 75.4 % |
-|  | `follow_up` | 982 | 58.2 % (55.1 %–61.3 %) | 5.5 % | 28.0 % | 8.2 % | 54.0 % |
-|  | `end` | 989 | 56.0 % (52.9 %–59.1 %) | 5.3 % | 29.0 % | 9.7 % | 55.4 % |
-| `price|0|110` (terms shown, not asked, quote open) | `answer` | 11,996 | 85.8 % (85.2 %–86.4 %) | 3.7 % | 8.1 % | 2.4 % | 85.5 % |
-|  | `quote` | 12,079 | 86.0 % (85.4 %–86.6 %) | 3.6 % | 8.2 % | 2.2 % | 85.9 % |
-|  | `ask_to_buy` | 12,018 | 85.4 % (84.8 %–86.0 %) | 4.1 % | 7.9 % | 2.6 % | 85.7 % |
-|  | `follow_up` | 1,807 | 65.2 % (63.0 %–67.4 %) | 9.3 % | 21.5 % | 4.0 % | 62.4 % |
-|  | `end` | 1,906 | 68.4 % (66.2 %–70.4 %) | 7.1 % | 18.0 % | 6.5 % | 67.5 % |
-| `after_ask|0|111` (after the ask, quote open) | `answer` | 15,122 | 84.9 % (84.4 %–85.5 %) | 3.6 % | 7.3 % | 4.2 % | 84.7 % |
-|  | `quote` | 14,680 | 85.8 % (85.3 %–86.4 %) | 3.5 % | 6.9 % | 3.8 % | 85.2 % |
-|  | `follow_up` | 1,891 | 63.0 % (60.8 %–65.2 %) | 7.7 % | 21.9 % | 7.4 % | 63.6 % |
-|  | `end` | 1,914 | 68.3 % (66.2 %–70.4 %) | 7.6 % | 16.4 % | 7.7 % | 70.8 % |
-| `question|0|000` (a question is open, no quote) | `answer` | 6,215 | 88.0 % (87.2 %–88.8 %) | 3.5 % | 7.6 % | 1.0 % | 87.0 % |
-|  | `quote` | 6,109 | 88.1 % (87.3 %–88.9 %) | 3.4 % | 7.2 % | 1.3 % | 88.4 % |
-|  | `ask_to_buy` | 6,216 | 86.9 % (86.0 %–87.7 %) | 3.2 % | 8.2 % | 1.7 % | 86.7 % |
-|  | `follow_up` | 484 | 73.1 % (69.0 %–76.9 %) | 6.6 % | 16.9 % | 3.3 % | 78.8 % |
-|  | `end` | 540 | 62.0 % (57.9 %–66.0 %) | 6.9 % | 26.7 % | 4.4 % | 64.2 % |
-| `question|1|000` (a question is open, 1 miss, no quote) | `answer` | 5,984 | 81.1 % (80.1 %–82.1 %) | 3.5 % | 11.7 % | 3.6 % | 80.8 % |
-|  | `quote` | 6,042 | 82.3 % (81.4 %–83.3 %) | 3.4 % | 10.6 % | 3.7 % | 82.3 % |
-|  | `ask_to_buy` | 5,939 | 81.4 % (80.4 %–82.4 %) | 3.5 % | 11.0 % | 4.1 % | 81.5 % |
-|  | `follow_up` | 404 | 51.0 % (46.1 %–55.8 %) | 3.0 % | 37.6 % | 8.4 % | 55.1 % |
-|  | `end` | 386 | 49.0 % (44.0 %–53.9 %) | 3.6 % | 37.0 % | 10.4 % | 49.3 % |
-| `after_ask|2|111` (after the ask, 2 misses, quote open) | `answer` | 6,514 | 61.0 % (59.8 %–62.2 %) | 3.5 % | 14.6 % | 20.9 % | 61.5 % |
-|  | `quote` | 6,536 | 62.1 % (61.0 %–63.3 %) | 3.8 % | 14.1 % | 20.0 % | 62.0 % |
-|  | `follow_up` | 261 | 34.5 % (29.0 %–40.4 %) | 4.6 % | 32.2 % | 28.7 % | 29.5 % |
-|  | `end` | 235 | 37.0 % (31.1 %–43.4 %) | 4.3 % | 30.2 % | 28.5 % | 37.6 % |
-| `price|2|110` (terms shown, not asked, 2 misses, quote open) | `answer` | 2,530 | 70.6 % (68.8 %–72.4 %) | 3.1 % | 15.8 % | 10.5 % | 70.5 % |
-|  | `quote` | 2,507 | 70.6 % (68.8 %–72.4 %) | 4.2 % | 14.5 % | 10.7 % | 71.0 % |
-|  | `ask_to_buy` | 2,497 | 71.4 % (69.6 %–73.2 %) | 3.7 % | 15.2 % | 9.7 % | 71.3 % |
-|  | `follow_up` | 78 | 42.3 % (32.0 %–53.4 %) | 2.6 % | 28.2 % | 26.9 % | 51.3 % |
-|  | `end` | 86 | 38.4 % (28.8 %–48.9 %) | 5.8 % | 34.9 % | 20.9 % | 35.4 % |
-| `opening|1|000` (first customer line, 1 miss, no quote) | `answer` | 2,264 | 65.8 % (63.8 %–67.7 %) | 6.9 % | 17.0 % | 10.2 % | 65.7 % |
-|  | `quote` | 2,299 | 67.9 % (65.9 %–69.7 %) | 6.3 % | 16.1 % | 9.7 % | 67.4 % |
-|  | `ask_to_buy` | 2,194 | 67.3 % (65.3 %–69.2 %) | 6.6 % | 16.6 % | 9.6 % | 68.0 % |
-| `objection|2|000` (an objection is open, 2 misses, no quote) | `answer` | 602 | 67.4 % (63.6 %–71.1 %) | 5.3 % | 16.4 % | 10.8 % | 66.7 % |
-|  | `quote` | 585 | 71.6 % (67.8 %–75.1 %) | 4.4 % | 13.2 % | 10.8 % | 71.7 % |
-|  | `ask_to_buy` | 611 | 68.2 % (64.5 %–71.8 %) | 5.1 % | 14.4 % | 12.3 % | 70.0 % |
-|  | `follow_up` | 19 | 15.8 % (5.5 %–37.6 %) | 0.0 % | 47.4 % | 36.8 % | 8.6 % |
-|  | `end` | 26 | 46.2 % (28.8 %–64.5 %) | 3.8 % | 23.1 % | 26.9 % | 41.4 % |
-| `price|0|100` (terms shown, not asked, quote open) | `answer` | 375 | 86.4 % (82.6 %–89.5 %) | 4.3 % | 8.5 % | 0.8 % | 83.6 % |
-|  | `quote` | 382 | 86.4 % (82.6 %–89.5 %) | 4.2 % | 8.6 % | 0.8 % | 82.3 % |
-|  | `ask_to_buy` | 379 | 86.3 % (82.4 %–89.4 %) | 4.2 % | 8.4 % | 1.1 % | 89.3 % |
-|  | `follow_up` | 141 | 78.0 % (70.5 %–84.1 %) | 7.8 % | 12.8 % | 1.4 % | 89.0 % |
-|  | `end` | 147 | 74.1 % (66.5 %–80.5 %) | 6.1 % | 14.3 % | 5.4 % | 79.6 % |
-| `question|2|000` (a question is open, 2 misses, no quote) | `answer` | 452 | 73.7 % (69.4 %–77.5 %) | 2.2 % | 15.3 % | 8.8 % | 73.0 % |
-|  | `quote` | 440 | 76.1 % (71.9 %–79.9 %) | 2.3 % | 13.2 % | 8.4 % | 77.8 % |
-|  | `ask_to_buy` | 442 | 75.1 % (70.9 %–78.9 %) | 3.8 % | 12.7 % | 8.4 % | 75.7 % |
-|  | `follow_up` | 30 | 20.0 % (9.5 %–37.3 %) | 3.3 % | 63.3 % | 13.3 % | 20.5 % |
-|  | `end` | 24 | 33.3 % (18.0 %–53.3 %) | 8.3 % | 41.7 % | 16.7 % | 33.9 % |
-| `price|1|100` (terms shown, not asked, 1 miss, quote open) | `answer` | 312 | 70.5 % (65.2 %–75.3 %) | 6.4 % | 18.3 % | 4.8 % | 72.9 % |
-|  | `quote` | 305 | 77.0 % (72.0 %–81.4 %) | 3.9 % | 16.7 % | 2.3 % | 78.8 % |
-|  | `ask_to_buy` | 306 | 78.4 % (73.5 %–82.7 %) | 5.9 % | 11.8 % | 3.9 % | 80.3 % |
-|  | `follow_up` | 46 | 52.2 % (38.1 %–65.9 %) | 6.5 % | 28.3 % | 13.0 % | 41.4 % |
-|  | `end` | 55 | 47.3 % (34.7 %–60.2 %) | 1.8 % | 34.5 % | 16.4 % | 42.7 % |
-| `price|2|100` (terms shown, not asked, 2 misses, quote open) | `answer` | 156 | 24.4 % (18.3 %–31.7 %) | 5.1 % | 66.0 % | 4.5 % | 17.4 % |
-|  | `quote` | 137 | 35.8 % (28.2 %–44.1 %) | 2.2 % | 54.7 % | 7.3 % | 33.5 % |
-|  | `ask_to_buy` | 135 | 77.8 % (70.1 %–84.0 %) | 3.7 % | 11.1 % | 7.4 % | 76.9 % |
-|  | `follow_up` | 4 | 25.0 % (4.6 %–69.9 %) | 0.0 % | 50.0 % | 25.0 % | 0.0 % |
-|  | `end` | 7 | 0.0 % (0.0 %–35.4 %) | 0.0 % | 71.4 % | 28.6 % | 0.0 % |
+| `opening\|0\|000` (first customer line, no quote) | `answer` | 14,005 | 51.7 % (50.9 %–52.5 %) | 10.9 % | 18.6 % | 18.9 % | 54.9 % |
+|  | `quote` | 14,415 | 52.8 % (52.0 %–53.6 %) | 10.8 % | 17.5 % | 18.9 % | 53.2 % |
+|  | `ask_to_buy` | 14,213 | 52.5 % (51.7 %–53.3 %) | 10.3 % | 17.5 % | 19.7 % | 53.9 % |
+|  | `follow_up` | 10,635 | 47.5 % (46.5 %–48.4 %) | 12.0 % | 20.2 % | 20.4 % | 47.9 % |
+|  | `end` | 10,524 | 47.0 % (46.0 %–48.0 %) | 11.8 % | 20.1 % | 21.1 % | 46.0 % |
+| `objection\|0\|000` (an objection is open, no quote) | `answer` | 14,396 | 63.4 % (62.6 %–64.1 %) | 10.7 % | 13.5 % | 12.5 % | 63.0 % |
+|  | `quote` | 14,366 | 62.5 % (61.7 %–63.3 %) | 10.5 % | 13.8 % | 13.2 % | 63.3 % |
+|  | `ask_to_buy` | 14,636 | 61.7 % (60.9 %–62.5 %) | 10.4 % | 14.4 % | 13.5 % | 63.0 % |
+|  | `follow_up` | 2,894 | 45.6 % (43.8 %–47.4 %) | 26.1 % | 16.4 % | 11.9 % | 47.2 % |
+|  | `end` | 2,776 | 42.8 % (40.9 %–44.6 %) | 25.7 % | 15.5 % | 16.1 % | 42.2 % |
+| `after_ask\|1\|111` (after the ask, 1 miss, quote open) | `answer` | 19,465 | 66.1 % (65.4 %–66.7 %) | 4.4 % | 10.9 % | 18.7 % | 66.5 % |
+|  | `quote` | 19,326 | 65.6 % (64.9 %–66.3 %) | 4.3 % | 11.3 % | 18.8 % | 65.3 % |
+|  | `follow_up` | 1,456 | 50.5 % (48.0 %–53.1 %) | 6.0 % | 20.7 % | 22.7 % | 50.2 % |
+|  | `end` | 1,540 | 49.8 % (47.3 %–52.3 %) | 4.4 % | 20.1 % | 25.7 % | 50.6 % |
+| `price\|1\|110` (terms shown, not asked, 1 miss, quote open) | `answer` | 12,435 | 68.6 % (67.8 %–69.4 %) | 4.2 % | 12.1 % | 15.1 % | 68.2 % |
+|  | `quote` | 12,337 | 69.3 % (68.5 %–70.1 %) | 4.5 % | 10.9 % | 15.3 % | 68.4 % |
+|  | `ask_to_buy` | 12,348 | 69.0 % (68.2 %–69.9 %) | 4.5 % | 11.3 % | 15.2 % | 69.4 % |
+|  | `follow_up` | 1,232 | 47.6 % (44.8 %–50.4 %) | 5.7 % | 23.0 % | 23.8 % | 46.1 % |
+|  | `end` | 1,309 | 47.7 % (45.1 %–50.5 %) | 5.3 % | 24.8 % | 22.2 % | 53.4 % |
+| `objection\|1\|000` (an objection is open, 1 miss, no quote) | `answer` | 12,119 | 55.7 % (54.8 %–56.6 %) | 5.9 % | 17.6 % | 20.7 % | 56.6 % |
+|  | `quote` | 12,477 | 55.9 % (55.0 %–56.8 %) | 5.6 % | 17.6 % | 20.9 % | 57.6 % |
+|  | `ask_to_buy` | 12,347 | 55.8 % (54.9 %–56.6 %) | 5.4 % | 17.9 % | 20.9 % | 56.2 % |
+|  | `follow_up` | 903 | 48.8 % (45.6 %–52.1 %) | 6.1 % | 21.0 % | 24.0 % | 51.4 % |
+|  | `end` | 931 | 47.0 % (43.9 %–50.3 %) | 6.0 % | 22.4 % | 24.5 % | 52.0 % |
+| `price\|0\|110` (terms shown, not asked, quote open) | `answer` | 11,414 | 74.2 % (73.4 %–75.0 %) | 4.5 % | 9.3 % | 12.0 % | 73.9 % |
+|  | `quote` | 11,435 | 74.3 % (73.5 %–75.1 %) | 4.5 % | 9.3 % | 11.9 % | 74.2 % |
+|  | `ask_to_buy` | 11,456 | 73.9 % (73.1 %–74.7 %) | 5.0 % | 9.3 % | 11.9 % | 74.4 % |
+|  | `follow_up` | 1,752 | 54.9 % (52.5 %–57.2 %) | 10.3 % | 18.9 % | 15.9 % | 54.1 % |
+|  | `end` | 1,856 | 52.3 % (50.0 %–54.6 %) | 7.7 % | 19.8 % | 20.2 % | 53.0 % |
+| `after_ask\|0\|111` (after the ask, quote open) | `answer` | 14,434 | 72.6 % (71.9 %–73.3 %) | 4.5 % | 9.0 % | 14.0 % | 72.1 % |
+|  | `quote` | 14,018 | 73.2 % (72.5 %–73.9 %) | 4.3 % | 8.5 % | 14.0 % | 72.8 % |
+|  | `follow_up` | 1,837 | 53.0 % (50.7 %–55.3 %) | 8.6 % | 19.8 % | 18.6 % | 53.4 % |
+|  | `end` | 1,834 | 51.9 % (49.6 %–54.1 %) | 8.7 % | 18.2 % | 21.2 % | 53.0 % |
+| `question\|0\|000` (a question is open, no quote) | `answer` | 5,415 | 79.2 % (78.1 %–80.2 %) | 4.3 % | 8.8 % | 7.7 % | 78.2 % |
+|  | `quote` | 5,850 | 75.6 % (74.5 %–76.7 %) | 4.6 % | 9.6 % | 10.2 % | 76.0 % |
+|  | `ask_to_buy` | 5,920 | 74.4 % (73.3 %–75.5 %) | 4.1 % | 10.7 % | 10.8 % | 74.7 % |
+|  | `follow_up` | 252 | 57.9 % (51.8 %–63.9 %) | 6.7 % | 21.4 % | 13.9 % | 58.9 % |
+|  | `end` | 275 | 42.5 % (36.8 %–48.5 %) | 8.0 % | 32.7 % | 16.7 % | 48.4 % |
+| `question\|1\|000` (a question is open, 1 miss, no quote) | `answer` | 5,022 | 69.0 % (67.7 %–70.2 %) | 3.9 % | 14.1 % | 13.1 % | 69.5 % |
+|  | `quote` | 5,554 | 66.3 % (65.1 %–67.5 %) | 4.1 % | 14.0 % | 15.5 % | 67.2 % |
+|  | `ask_to_buy` | 5,366 | 64.9 % (63.6 %–66.1 %) | 4.0 % | 15.2 % | 16.0 % | 64.9 % |
+|  | `follow_up` | 202 | 38.1 % (31.7 %–45.0 %) | 4.0 % | 41.1 % | 16.8 % | 42.9 % |
+|  | `end` | 181 | 29.3 % (23.1 %–36.3 %) | 1.7 % | 45.3 % | 23.8 % | 31.2 % |
+| `after_ask\|2\|111` (after the ask, 2 misses, quote open) | `answer` | 5,917 | 48.2 % (46.9 %–49.5 %) | 4.3 % | 14.2 % | 33.3 % | 48.3 % |
+|  | `quote` | 5,950 | 49.1 % (47.9 %–50.4 %) | 4.5 % | 12.8 % | 33.6 % | 49.7 % |
+|  | `follow_up` | 238 | 31.9 % (26.3 %–38.1 %) | 3.8 % | 26.5 % | 37.8 % | 29.9 % |
+|  | `end` | 214 | 28.5 % (22.9 %–34.9 %) | 4.7 % | 27.6 % | 39.3 % | 30.5 % |
+| `price\|1\|100` (terms shown, not asked, 1 miss, quote open) | `answer` | 2,566 | 49.6 % (47.7 %–51.5 %) | 6.9 % | 20.5 % | 23.0 % | 49.0 % |
+|  | `quote` | 2,626 | 52.8 % (50.9 %–54.7 %) | 6.4 % | 18.4 % | 22.5 % | 51.9 % |
+|  | `ask_to_buy` | 2,551 | 53.4 % (51.4 %–55.3 %) | 6.7 % | 18.6 % | 21.3 % | 53.8 % |
+|  | `follow_up` | 5 | 20.0 % (3.6 %–62.4 %) | 20.0 % | 20.0 % | 40.0 % | 0.0 % |
+|  | `end` | 8 | 37.5 % (13.7 %–69.4 %) | 0.0 % | 25.0 % | 37.5 % | 78.9 % |
+| `price\|2\|110` (terms shown, not asked, 2 misses, quote open) | `answer` | 2,305 | 56.7 % (54.7 %–58.8 %) | 3.7 % | 15.3 % | 24.2 % | 55.3 % |
+|  | `quote` | 2,298 | 57.1 % (55.1 %–59.1 %) | 4.8 % | 14.6 % | 23.5 % | 56.7 % |
+|  | `ask_to_buy` | 2,312 | 55.7 % (53.7 %–57.7 %) | 4.7 % | 15.8 % | 23.8 % | 55.6 % |
+|  | `follow_up` | 60 | 36.7 % (25.6 %–49.3 %) | 3.3 % | 25.0 % | 35.0 % | 33.0 % |
+|  | `end` | 75 | 28.0 % (19.1 %–39.0 %) | 6.7 % | 29.3 % | 36.0 % | 25.0 % |
+| `after_ask\|1\|111\|a` (after the ask, 1 miss, quote open) | `answer` | 2,129 | 4.1 % (3.3 %–5.0 %) | 2.7 % | 6.3 % | 86.9 % | 3.9 % |
+|  | `quote` | 2,085 | 4.7 % (3.8 %–5.6 %) | 3.3 % | 5.5 % | 86.6 % | 4.4 % |
+|  | `follow_up` | 374 | 0.3 % (0.0 %–1.5 %) | 4.3 % | 7.2 % | 88.2 % | 0.0 % |
+|  | `end` | 376 | 1.3 % (0.6 %–3.1 %) | 6.4 % | 10.1 % | 82.2 % | 0.9 % |
+| `price\|0\|100\|w` (terms shown, not asked, quote open) | `answer` | 5 | 100.0 % (56.6 %–100.0 %) | 0.0 % | 0.0 % | 0.0 % | 100.0 % |
+|  | `quote` | 2,793 | 93.2 % (92.2 %–94.1 %) | 1.9 % | 3.4 % | 1.4 % | 93.5 % |
+|  | `ask_to_buy` | 2,832 | 94.0 % (93.0 %–94.8 %) | 1.4 % | 2.8 % | 1.8 % | 93.9 % |
+| `after_ask\|0\|111\|a` (after the ask, quote open) | `answer` | 1,617 | 2.6 % (1.9 %–3.5 %) | 3.7 % | 7.0 % | 86.7 % | 2.7 % |
+|  | `quote` | 1,651 | 3.6 % (2.8 %–4.6 %) | 3.5 % | 5.7 % | 87.2 % | 3.4 % |
+|  | `follow_up` | 254 | 0.0 % (0.0 %–1.5 %) | 5.5 % | 11.8 % | 82.7 % | 0.0 % |
+|  | `end` | 272 | 0.7 % (0.2 %–2.6 %) | 2.6 % | 9.6 % | 87.1 % | 0.0 % |
+| `price\|1\|100\|w` (terms shown, not asked, 1 miss, quote open) | `answer` | 20 | 85.0 % (64.0 %–94.8 %) | 10.0 % | 5.0 % | 0.0 % | 71.4 % |
+|  | `quote` | 2,688 | 91.4 % (90.2 %–92.4 %) | 1.7 % | 3.1 % | 3.9 % | 91.1 % |
+|  | `ask_to_buy` | 2,642 | 91.1 % (89.9 %–92.1 %) | 1.5 % | 3.1 % | 4.4 % | 90.8 % |
+| `price\|1\|100\|a` (terms shown, not asked, 1 miss, quote open) | `answer` | 3 | 66.7 % (20.8 %–93.9 %) | 0.0 % | 0.0 % | 33.3 % | 33.3 % |
+|  | `quote` | 1,513 | 0.1 % (0.0 %–0.5 %) | 3.9 % | 8.9 % | 87.0 % | 0.1 % |
+|  | `ask_to_buy` | 1,663 | 0.1 % (0.0 %–0.3 %) | 5.3 % | 9.7 % | 85.0 % | 0.0 % |
+|  | `follow_up` | 1 | 0.0 % (0.0 %–79.3 %) | 0.0 % | 100.0 % | 0.0 % | 0.0 % |
+| `price\|0\|100\|a` (terms shown, not asked, quote open) | `answer` | 1 | 0.0 % (0.0 %–79.3 %) | 0.0 % | 0.0 % | 100.0 % | — |
+|  | `quote` | 1,507 | 0.1 % (0.0 %–0.4 %) | 6.3 % | 13.3 % | 80.4 % | 0.1 % |
+|  | `ask_to_buy` | 1,507 | 0.1 % (0.0 %–0.4 %) | 4.3 % | 11.9 % | 83.7 % | 0.0 % |
+| `objection\|0\|000\|w` (an objection is open, no quote) | `answer` | 334 | 80.8 % (76.3 %–84.7 %) | 6.3 % | 11.4 % | 1.5 % | 76.3 % |
+|  | `quote` | 329 | 82.1 % (77.6 %–85.8 %) | 4.9 % | 9.1 % | 4.0 % | 83.4 % |
+|  | `ask_to_buy` | 358 | 82.7 % (78.4 %–86.2 %) | 3.1 % | 10.6 % | 3.6 % | 77.2 % |
+|  | `follow_up` | 270 | 75.9 % (70.5 %–80.6 %) | 7.4 % | 15.9 % | 0.7 % | 83.5 % |
+|  | `end` | 254 | 68.5 % (62.6 %–73.9 %) | 6.7 % | 16.9 % | 7.9 % | 69.8 % |
+| `objection\|0\|000\|a` (an objection is open, no quote) | `answer` | 292 | 49.0 % (43.3 %–54.7 %) | 8.2 % | 10.6 % | 32.2 % | 48.3 % |
+|  | `quote` | 338 | 49.7 % (44.4 %–55.0 %) | 4.4 % | 10.9 % | 34.9 % | 47.5 % |
+|  | `ask_to_buy` | 339 | 43.4 % (38.2 %–48.7 %) | 6.8 % | 15.0 % | 34.8 % | 39.8 % |
+|  | `follow_up` | 179 | 46.4 % (39.2 %–53.7 %) | 9.5 % | 24.6 % | 19.6 % | 46.9 % |
+|  | `end` | 221 | 43.0 % (36.6 %–49.6 %) | 10.4 % | 16.7 % | 29.9 % | 39.0 % |
+| `after_ask\|1\|111\|w` (after the ask, 1 miss, quote open) | `answer` | 961 | 81.2 % (78.6 %–83.5 %) | 2.7 % | 5.8 % | 10.3 % | 81.5 % |
+|  | `quote` | 858 | 83.1 % (80.4 %–85.5 %) | 2.7 % | 6.1 % | 8.2 % | 83.1 % |
+|  | `follow_up` | 109 | 78.9 % (70.3 %–85.5 %) | 1.8 % | 4.6 % | 14.7 % | 80.7 % |
+|  | `end` | 108 | 76.9 % (68.1 %–83.8 %) | 1.9 % | 5.6 % | 15.7 % | 81.2 % |
+| `price\|1\|110\|a` (terms shown, not asked, 1 miss, quote open) | `answer` | 559 | 11.4 % (9.1 %–14.4 %) | 3.6 % | 8.2 % | 76.7 % | 10.0 % |
+|  | `quote` | 508 | 11.0 % (8.6 %–14.0 %) | 2.6 % | 9.1 % | 77.4 % | 12.1 % |
+|  | `ask_to_buy` | 531 | 9.4 % (7.2 %–12.2 %) | 3.2 % | 8.1 % | 79.3 % | 9.0 % |
+|  | `follow_up` | 90 | 1.1 % (0.2 %–6.0 %) | 2.2 % | 18.9 % | 77.8 % | 3.9 % |
+|  | `end` | 112 | 1.8 % (0.5 %–6.3 %) | 3.6 % | 12.5 % | 82.1 % | 1.4 % |
+| `objection\|2\|000` (an objection is open, 2 misses, no quote) | `answer` | 537 | 45.1 % (40.9 %–49.3 %) | 5.4 % | 19.2 % | 30.4 % | 43.5 % |
+|  | `quote` | 538 | 46.5 % (42.3 %–50.7 %) | 5.0 % | 15.2 % | 33.3 % | 52.1 % |
+|  | `ask_to_buy` | 564 | 44.9 % (40.8 %–49.0 %) | 6.0 % | 19.3 % | 29.8 % | 42.5 % |
+|  | `follow_up` | 15 | 20.0 % (7.0 %–45.2 %) | 0.0 % | 33.3 % | 46.7 % | 27.6 % |
+|  | `end` | 18 | 22.2 % (9.0 %–45.2 %) | 5.6 % | 16.7 % | 55.6 % | 0.0 % |
+| `price\|0\|110\|a` (terms shown, not asked, quote open) | `answer` | 429 | 11.2 % (8.5 %–14.5 %) | 5.1 % | 6.5 % | 77.2 % | 9.9 % |
+|  | `quote` | 487 | 13.6 % (10.8 %–16.9 %) | 4.7 % | 7.4 % | 74.3 % | 13.9 % |
+|  | `ask_to_buy` | 419 | 13.4 % (10.4 %–17.0 %) | 4.5 % | 7.2 % | 74.9 % | 11.0 % |
+|  | `follow_up` | 85 | 3.5 % (1.2 %–9.9 %) | 8.2 % | 4.7 % | 83.5 % | 2.2 % |
+|  | `end` | 82 | 2.4 % (0.7 %–8.5 %) | 4.9 % | 4.9 % | 87.8 % | 3.6 % |
+| `after_ask\|0\|111\|w` (after the ask, quote open) | `answer` | 664 | 84.5 % (81.5 %–87.0 %) | 2.4 % | 5.6 % | 7.5 % | 83.7 % |
+|  | `quote` | 632 | 88.9 % (86.2 %–91.1 %) | 1.9 % | 4.6 % | 4.6 % | 89.9 % |
+|  | `follow_up` | 81 | 79.0 % (68.9 %–86.5 %) | 3.7 % | 7.4 % | 9.9 % | 82.4 % |
+|  | `end` | 93 | 76.3 % (66.8 %–83.8 %) | 2.2 % | 8.6 % | 12.9 % | 74.5 % |
+| `objection\|1\|000\|w` (an objection is open, 1 miss, no quote) | `answer` | 460 | 84.1 % (80.5 %–87.2 %) | 3.7 % | 11.1 % | 1.1 % | 83.0 % |
+|  | `quote` | 568 | 78.3 % (74.8 %–81.5 %) | 4.8 % | 13.6 % | 3.3 % | 79.9 % |
+|  | `ask_to_buy` | 529 | 76.7 % (73.0 %–80.1 %) | 5.5 % | 13.4 % | 4.3 % | 73.8 % |
+|  | `follow_up` | 1 | 0.0 % (0.0 %–79.3 %) | 0.0 % | 100.0 % | 0.0 % | 0.0 % |
+|  | `end` | 1 | 0.0 % (0.0 %–79.3 %) | 0.0 % | 100.0 % | 0.0 % | 0.0 % |
+| `objection\|1\|000\|a` (an objection is open, 1 miss, no quote) | `answer` | 441 | 52.4 % (47.7 %–57.0 %) | 4.8 % | 14.1 % | 28.8 % | 45.6 % |
+|  | `quote` | 504 | 44.6 % (40.4 %–49.0 %) | 6.5 % | 18.5 % | 30.4 % | 51.1 % |
+|  | `ask_to_buy` | 449 | 44.8 % (40.2 %–49.4 %) | 4.5 % | 17.8 % | 33.0 % | 46.9 % |
+|  | `follow_up` | 2 | 100.0 % (34.2 %–100.0 %) | 0.0 % | 0.0 % | 0.0 % | 100.0 % |
+| `price\|0\|100` (terms shown, not asked, quote open) | `answer` | 368 | 73.4 % (68.6 %–77.6 %) | 6.3 % | 8.4 % | 12.0 % | 75.4 % |
+|  | `quote` | 374 | 75.4 % (70.8 %–79.5 %) | 5.3 % | 9.6 % | 9.6 % | 68.4 % |
+|  | `ask_to_buy` | 373 | 74.0 % (69.3 %–78.2 %) | 5.6 % | 9.7 % | 10.7 % | 73.9 % |
+|  | `follow_up` | 137 | 65.7 % (57.4 %–73.1 %) | 8.8 % | 13.1 % | 12.4 % | 62.9 % |
+|  | `end` | 145 | 55.2 % (47.0 %–63.0 %) | 6.2 % | 22.8 % | 15.9 % | 57.5 % |
+| `question\|2\|000` (a question is open, 2 misses, no quote) | `answer` | 370 | 59.5 % (54.4 %–64.3 %) | 2.7 % | 15.4 % | 22.4 % | 60.8 % |
+|  | `quote` | 409 | 53.1 % (48.2 %–57.8 %) | 2.4 % | 18.3 % | 26.2 % | 51.6 % |
+|  | `ask_to_buy` | 411 | 54.3 % (49.4 %–59.0 %) | 4.6 % | 14.1 % | 27.0 % | 53.5 % |
+|  | `follow_up` | 9 | 0.0 % (0.0 %–29.9 %) | 0.0 % | 77.8 % | 22.2 % | 0.0 % |
+|  | `end` | 6 | 16.7 % (3.0 %–56.4 %) | 0.0 % | 66.7 % | 16.7 % | 0.0 % |
+| `question\|0\|000\|w` (a question is open, no quote) | `answer` | 349 | 88.3 % (84.5 %–91.2 %) | 3.4 % | 7.7 % | 0.6 % | 87.8 % |
+|  | `quote` | 377 | 81.7 % (77.5 %–85.3 %) | 4.0 % | 10.3 % | 4.0 % | 84.5 % |
+|  | `ask_to_buy` | 365 | 81.4 % (77.1 %–85.0 %) | 4.4 % | 9.0 % | 5.2 % | 82.1 % |
+|  | `follow_up` | 21 | 81.0 % (60.0 %–92.3 %) | 4.8 % | 14.3 % | 0.0 % | 100.0 % |
+|  | `end` | 23 | 56.5 % (36.8 %–74.4 %) | 13.0 % | 13.0 % | 17.4 % | 49.7 % |
+| `question\|1\|000\|w` (a question is open, 1 miss, no quote) | `answer` | 358 | 87.7 % (83.9 %–90.7 %) | 2.2 % | 8.9 % | 1.1 % | 87.7 % |
+|  | `quote` | 325 | 80.0 % (75.3 %–84.0 %) | 4.6 % | 13.2 % | 2.2 % | 83.0 % |
+|  | `ask_to_buy` | 372 | 79.6 % (75.2 %–83.4 %) | 3.2 % | 11.0 % | 6.2 % | 79.9 % |
+|  | `follow_up` | 13 | 38.5 % (17.7 %–64.5 %) | 0.0 % | 38.5 % | 23.1 % | 42.3 % |
+|  | `end` | 8 | 50.0 % (21.5 %–78.5 %) | 0.0 % | 37.5 % | 12.5 % | 34.9 % |
+| `after_ask\|2\|111\|a` (after the ask, 2 misses, quote open) | `answer` | 403 | 6.9 % (4.9 %–9.9 %) | 2.2 % | 6.0 % | 84.9 % | 6.0 % |
+|  | `quote` | 400 | 7.2 % (5.1 %–10.2 %) | 4.8 % | 3.8 % | 84.3 % | 8.4 % |
+|  | `follow_up` | 110 | 0.9 % (0.2 %–5.0 %) | 7.3 % | 3.6 % | 88.2 % | 0.0 % |
+|  | `end` | 82 | 0.0 % (0.0 %–4.5 %) | 7.3 % | 9.8 % | 82.9 % | 0.0 % |
+| `price\|1\|110\|w` (terms shown, not asked, 1 miss, quote open) | `answer` | 334 | 83.8 % (79.5 %–87.4 %) | 4.2 % | 9.6 % | 2.4 % | 84.5 % |
+|  | `quote` | 317 | 87.1 % (82.9 %–90.3 %) | 2.8 % | 8.5 % | 1.6 % | 85.8 % |
+|  | `ask_to_buy` | 308 | 84.4 % (79.9 %–88.0 %) | 1.6 % | 10.7 % | 3.2 % | 86.5 % |
+|  | `follow_up` | 10 | 50.0 % (23.7 %–76.3 %) | 10.0 % | 30.0 % | 10.0 % | 0.0 % |
+|  | `end` | 5 | 40.0 % (11.8 %–76.9 %) | 0.0 % | 40.0 % | 20.0 % | 32.4 % |
+| `price\|2\|100\|w` (terms shown, not asked, 2 misses, quote open) | `answer` | 7 | 57.1 % (25.0 %–84.2 %) | 14.3 % | 28.6 % | 0.0 % | 55.8 % |
+|  | `quote` | 473 | 77.4 % (73.4 %–80.9 %) | 3.0 % | 3.6 % | 16.1 % | 76.9 % |
+|  | `ask_to_buy` | 440 | 71.8 % (67.4 %–75.8 %) | 2.3 % | 3.0 % | 23.0 % | 71.4 % |
+| `price\|2\|100\|a` (terms shown, not asked, 2 misses, quote open) | `quote` | 394 | 0.5 % (0.1 %–1.8 %) | 2.5 % | 6.1 % | 90.9 % | 0.0 % |
+|  | `ask_to_buy` | 411 | 0.7 % (0.2 %–2.1 %) | 3.6 % | 7.1 % | 88.6 % | 2.0 % |
+| `price\|0\|110\|w` (terms shown, not asked, quote open) | `answer` | 243 | 90.5 % (86.2 %–93.6 %) | 2.9 % | 5.8 % | 0.8 % | 89.2 % |
+|  | `quote` | 292 | 90.4 % (86.5 %–93.3 %) | 2.4 % | 5.5 % | 1.7 % | 89.3 % |
+|  | `ask_to_buy` | 242 | 86.4 % (81.5 %–90.1 %) | 2.5 % | 7.4 % | 3.7 % | 83.8 % |
+|  | `follow_up` | 9 | 88.9 % (56.5 %–98.0 %) | 0.0 % | 11.1 % | 0.0 % | 100.0 % |
+|  | `end` | 15 | 80.0 % (54.8 %–93.0 %) | 0.0 % | 13.3 % | 6.7 % | 72.5 % |
+| `question\|1\|000\|a` (a question is open, 1 miss, no quote) | `answer` | 198 | 69.2 % (62.4 %–75.2 %) | 3.5 % | 10.6 % | 16.7 % | 66.1 % |
+|  | `quote` | 219 | 57.1 % (50.5 %–63.5 %) | 3.7 % | 11.4 % | 27.9 % | 59.3 % |
+|  | `ask_to_buy` | 228 | 57.9 % (51.4 %–64.1 %) | 4.4 % | 11.0 % | 26.8 % | 58.1 % |
+|  | `follow_up` | 6 | 33.3 % (9.7 %–70.0 %) | 0.0 % | 33.3 % | 33.3 % | 23.7 % |
+|  | `end` | 18 | 22.2 % (9.0 %–45.2 %) | 5.6 % | 61.1 % | 11.1 % | 30.3 % |
+| `question\|0\|000\|a` (a question is open, no quote) | `answer` | 176 | 71.0 % (63.9 %–77.2 %) | 5.1 % | 6.3 % | 17.6 % | 70.5 % |
+|  | `quote` | 233 | 49.4 % (43.0 %–55.7 %) | 6.0 % | 6.4 % | 38.2 % | 47.3 % |
+|  | `ask_to_buy` | 217 | 57.6 % (51.0 %–64.0 %) | 5.5 % | 10.1 % | 26.7 % | 69.6 % |
+|  | `follow_up` | 16 | 50.0 % (28.0 %–72.0 %) | 6.3 % | 18.8 % | 25.0 % | 26.2 % |
+|  | `end` | 20 | 55.0 % (34.2 %–74.2 %) | 0.0 % | 5.0 % | 40.0 % | 80.8 % |
+| `after_ask\|2\|111\|w` (after the ask, 2 misses, quote open) | `answer` | 198 | 68.2 % (61.4 %–74.3 %) | 3.5 % | 4.0 % | 24.2 % | 64.9 % |
+|  | `quote` | 195 | 70.3 % (63.5 %–76.2 %) | 3.1 % | 6.7 % | 20.0 % | 70.1 % |
+|  | `follow_up` | 31 | 48.4 % (32.0 %–65.2 %) | 6.5 % | 3.2 % | 41.9 % | 51.6 % |
+|  | `end` | 27 | 70.4 % (51.5 %–84.1 %) | 0.0 % | 3.7 % | 25.9 % | 65.7 % |
+| `price\|2\|110\|a` (terms shown, not asked, 2 misses, quote open) | `answer` | 104 | 9.6 % (5.3 %–16.8 %) | 1.0 % | 10.6 % | 78.8 % | 13.8 % |
+|  | `quote` | 105 | 10.5 % (6.0 %–17.8 %) | 2.9 % | 5.7 % | 81.0 % | 9.9 % |
+|  | `ask_to_buy` | 112 | 10.7 % (6.2 %–17.8 %) | 3.6 % | 4.5 % | 81.3 % | 8.7 % |
+|  | `follow_up` | 29 | 0.0 % (0.0 %–11.7 %) | 6.9 % | 6.9 % | 86.2 % | 0.0 % |
+|  | `end` | 18 | 0.0 % (0.0 %–17.6 %) | 0.0 % | 11.1 % | 88.9 % | 0.0 % |
 
 ## The table that settles "when to ask"
 
@@ -112,33 +209,33 @@ Before the price stage (no quote open, terms not shown), the three moves that ke
 
 | context (state · legal · legacy) | n answer | ordered after answer | n ask now | ordered after ask now | gap (95 % CI) | legacy-cont. gap |
 |---|---:|---:|---:|---:|---|---|
-| `opening|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | 10,381 | 62.9 % | 20,958 | 64.7 % | +1.8 (+0.7 … +3.0) | +0.8 ± 2.5 |
-| `objection|1|000#answer,quote,ask_to_buy#answer` | 12,234 | 74.3 % | 24,834 | 73.6 % | -0.7 (-1.6 … +0.3) | -1.5 ± 1.7 |
-| `objection|0|000#answer,quote,ask_to_buy#answer` | 11,606 | 80.9 % | 23,266 | 78.9 % | -1.9 (-2.8 … -1.0) | -1.7 ± 1.6 |
-| `objection|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | 3,067 | 64.9 % | 6,024 | 65.1 % | +0.1 (-1.9 … +2.2) | -0.9 ± 3.3 |
-| `opening|0|000#answer,quote,ask_to_buy#quote` | 3,117 | 74.2 % | 6,202 | 74.3 % | +0.0 (-1.8 … +1.9) | -1.9 ± 3.9 |
-| `question|0|000#answer,quote,ask_to_buy#quote` | 2,796 | 93.1 % | 5,700 | 92.6 % | -0.4 (-1.6 … +0.7) | +0.0 ± 1.4 |
-| `question|1|000#answer,quote,ask_to_buy#answer` | 2,734 | 78.2 % | 5,565 | 79.0 % | +0.8 (-1.1 … +2.7) | +1.6 ± 2.7 |
-| `question|0|000#answer,quote,ask_to_buy#answer` | 2,844 | 85.6 % | 5,511 | 85.3 % | -0.4 (-1.9 … +1.2) | +0.8 ± 2.3 |
-| `question|1|000#answer,quote,ask_to_buy#quote` | 2,808 | 89.3 % | 5,534 | 89.1 % | -0.2 (-1.7 … +1.2) | +0.8 ± 1.8 |
-| `opening|1|000#answer,quote,ask_to_buy#quote` | 2,261 | 65.8 % | 4,487 | 67.6 % | +1.8 (-0.6 … +4.2) | +2.1 ± 5.0 |
-| `objection|1|000#answer,quote,ask_to_buy,follow_up,end#answer` | 644 | 78.3 % | 1,385 | 78.0 % | -0.3 (-4.1 … +3.6) | -2.4 ± 6.0 |
-| `objection|2|000#answer,quote,ask_to_buy#answer` | 552 | 68.5 % | 1,092 | 71.6 % | +3.1 (-1.6 … +7.8) | +4.4 ± 7.5 |
+| `opening\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | 10,418 | 48.8 % | 21,056 | 50.1 % | +1.3 (+0.1 … +2.5) | -0.1 ± 2.8 |
+| `objection\|0\|000#answer,quote,ask_to_buy#answer` | 11,418 | 66.6 % | 22,885 | 65.3 % | -1.3 (-2.4 … -0.3) | +0.5 ± 2.2 |
+| `objection\|1\|000#answer,quote,ask_to_buy#answer` | 11,278 | 55.7 % | 22,699 | 56.1 % | +0.4 (-0.7 … +1.5) | +0.5 ± 2.2 |
+| `objection\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | 2,629 | 47.2 % | 5,104 | 47.7 % | +0.6 (-1.8 … +2.9) | -0.5 ± 4.0 |
+| `opening\|0\|000#answer,quote,ask_to_buy#quote` | 3,148 | 61.8 % | 6,277 | 62.8 % | +1.0 (-1.0 … +3.1) | -2.9 ± 4.6 |
+| `question\|0\|000#answer,quote,ask_to_buy#quote` | 2,556 | 78.1 % | 5,261 | 78.2 % | +0.1 (-1.9 … +2.0) | +1.1 ± 2.6 |
+| `question\|0\|000#answer,quote,ask_to_buy#answer` | 2,582 | 82.4 % | 4,974 | 81.6 % | -0.9 (-2.7 … +1.0) | +0.0 ± 2.8 |
+| `question\|1\|000#answer,quote,ask_to_buy#answer` | 2,428 | 71.6 % | 4,998 | 71.7 % | +0.1 (-2.1 … +2.3) | -0.6 ± 3.1 |
+| `question\|1\|000#answer,quote,ask_to_buy#quote` | 2,395 | 69.4 % | 4,719 | 69.5 % | +0.0 (-2.2 … +2.3) | +0.8 ± 2.9 |
+| `objection\|1\|000#answer,quote,ask_to_buy,follow_up,end#answer` | 633 | 50.1 % | 1,355 | 52.8 % | +2.7 (-2.0 … +7.4) | +2.4 ± 8.3 |
+| `objection\|2\|000#answer,quote,ask_to_buy#answer` | 518 | 45.2 % | 1,022 | 47.3 % | +2.1 (-3.2 … +7.4) | +4.9 ± 10.1 |
+| `objection\|1\|000\|w#answer,quote,ask_to_buy#answer` | 458 | 84.5 % | 1,069 | 79.1 % | -5.4 (-9.5 … -1.2) | -5.5 ± 6.8 |
 
 Immediate yes to an explored ask, by state, against the eventual order rate after that ask:
 
 | state | explored asks | immediate yes | ordered eventually (after ask_to_buy) |
 |---|---:|---:|---:|
-| `opening|0|000` (first customer line, no quote) | 31,350 | 1.1 % | 66.6 % |
-| `after_ask|1|111` (after the ask, 1 miss, quote open) | 30,365 | 47.1 % | — |
-| `objection|0|000` (an objection is open, no quote) | 29,052 | 1.1 % | 75.9 % |
-| `objection|1|000` (an objection is open, 1 miss, no quote) | 26,740 | 1.1 % | 74.0 % |
-| `price|1|110` (terms shown, not asked, 1 miss, quote open) | 24,120 | 45.2 % | 81.5 % |
-| `after_ask|0|111` (after the ask, quote open) | 21,769 | 53.1 % | — |
-| `price|0|110` (terms shown, not asked, quote open) | 21,554 | 50.6 % | 85.4 % |
-| `question|0|000` (a question is open, no quote) | 14,878 | 40.1 % | 86.9 % |
-| `question|1|000` (a question is open, 1 miss, no quote) | 14,819 | 39.5 % | 81.4 % |
-| `after_ask|2|111` (after the ask, 2 misses, quote open) | 8,628 | 45.3 % | — |
+| `opening\|0\|000` (first customer line, no quote) | 31,811 | 1.1 % | 52.5 % |
+| `objection\|0\|000` (an objection is open, no quote) | 27,908 | 1.0 % | 61.7 % |
+| `after_ask\|1\|111` (after the ask, 1 miss, quote open) | 27,867 | 30.4 % | — |
+| `objection\|1\|000` (an objection is open, 1 miss, no quote) | 25,029 | 1.0 % | 55.8 % |
+| `price\|1\|110` (terms shown, not asked, 1 miss, quote open) | 22,319 | 31.3 % | 69.0 % |
+| `after_ask\|0\|111` (after the ask, quote open) | 20,766 | 35.3 % | — |
+| `price\|0\|110` (terms shown, not asked, quote open) | 20,435 | 35.2 % | 73.9 % |
+| `question\|0\|000` (a question is open, no quote) | 14,145 | 24.3 % | 74.4 % |
+| `question\|1\|000` (a question is open, 1 miss, no quote) | 13,385 | 22.0 % | 64.9 % |
+| `after_ask\|2\|111` (after the ask, 2 misses, quote open) | 8,378 | 27.1 % | — |
 
 Read together: an ask in the opening or objection stage almost never gets an immediate yes, and yet the conversation orders as often as after an answer. Readiness (the immediate-yes probability) is a real, calibrated quantity, but in this engine it is not the quantity that decides the sale.
 
@@ -146,47 +243,40 @@ Read together: an ask in the opening or objection stage almost never gets an imm
 
 Contexts where some legal move beats the legacy move's eventual order rate by more than three standard errors (mixed continuation, ≥ 200 explored points per arm), sorted by gap × how often the context occurs. "Extra orders / 100 conv." = gap × occurrences of the context per 100 conversations: what switching this one decision would add.
 
-| context | legacy → better | n (move / legacy) | ordered: legacy → move | gap ± 95 % | legacy-cont. gap ± 95 % (ESS) | per 100 conv. | extra orders / 100 conv. |
-|---|---|---|---|---|---|---:|---:|
-| `opening|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `quote` | 10,571 / 10,381 | 62.9 % → 65.0 % | +2.1 ± 1.3 | +0.6 ± 2.9 (2385 / 1865) | 54.7 | 1.15 |
+_No context passes._
 
 The largest positive gaps that do NOT clear the bar (for scale — these are within noise):
 
 | context | legacy → better | n (move / legacy) | ordered: legacy → move | gap ± 95 % | legacy-cont. gap ± 95 % (ESS) | per 100 conv. | extra orders / 100 conv. |
 |---|---|---|---|---|---|---:|---:|
-| `opening|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `ask_to_buy` | 10,387 / 10,381 | 62.9 % → 64.4 % | +1.6 ± 1.3 | +1.0 ± 2.7 (3274 / 1865) | 54.7 | 0.85 |
-| `price|1|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `quote` | 1,187 / 1,122 | 69.3 % → 74.6 % | +5.3 ± 3.7 | +6.3 ± 6.3 (440 / 411) | 6.0 | 0.32 |
-| `after_ask|0|111#answer,quote,follow_up,end#answer` | `answer` → `quote` | 1,659 / 1,582 | 73.5 % → 77.9 % | +4.4 ± 3.0 | +5.8 ± 4.3 (802 / 739) | 6.8 | 0.30 |
-| `price|1|110#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 7,067 / 7,043 | 76.1 % → 77.2 % | +1.1 ± 1.4 | +1.1 ± 2.2 (2974 / 2946) | 22.1 | 0.24 |
-| `price|1|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `ask_to_buy` | 1,192 / 1,122 | 69.3 % → 72.9 % | +3.7 ± 3.7 | +6.5 ± 5.9 (572 / 411) | 6.0 | 0.22 |
-| `price|0|110#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 5,578 / 5,590 | 81.9 % → 83.1 % | +1.2 ± 1.4 | +2.3 ± 2.1 (2381 / 2448) | 17.4 | 0.20 |
-| `objection|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `quote` | 3,058 / 3,067 | 64.9 % → 66.2 % | +1.3 ± 2.4 | -0.5 ± 3.9 (1161 / 1130) | 16.0 | 0.20 |
-| `after_ask|1|111#answer,quote#quote` | `quote` → `answer` | 9,236 / 9,167 | 86.4 % → 87.4 % | +1.0 ± 1.0 | +1.4 ± 1.1 (7898 / 7892) | 19.2 | 0.20 |
+| `opening\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `quote` | 10,622 / 10,418 | 48.8 % → 50.2 % | +1.4 ± 1.4 | -0.5 ± 3.2 (2235 / 1671) | 54.9 | 0.79 |
+| `opening\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `ask_to_buy` | 10,434 / 10,418 | 48.8 % → 50.0 % | +1.2 ± 1.4 | +0.2 ± 3.0 (2990 / 1671) | 54.9 | 0.66 |
+| `price\|1\|110#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 6,435 / 6,463 | 64.0 % → 65.8 % | +1.7 ± 1.6 | +1.2 ± 2.8 (2305 / 2345) | 20.2 | 0.35 |
+| `price\|1\|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `ask_to_buy` | 1,123 / 1,070 | 49.4 % → 53.2 % | +3.7 ± 4.2 | +1.6 ± 7.1 (448 / 336) | 5.6 | 0.21 |
+| `objection\|1\|000#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 11,376 / 11,278 | 55.7 % → 56.2 % | +0.5 ± 1.3 | +1.3 ± 2.5 (3217 / 2732) | 35.6 | 0.19 |
+| `after_ask\|0\|111#answer,quote#answer` | `answer` → `quote` | 5,710 / 5,858 | 69.0 % → 70.5 % | +1.5 ± 1.7 | -0.0 ± 2.5 (2601 / 2595) | 12.1 | 0.19 |
+| `price\|0\|110#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 5,274 / 5,288 | 71.4 % → 72.4 % | +1.0 ± 1.7 | +0.8 ± 2.9 (1731 / 1934) | 16.4 | 0.17 |
+| `price\|1\|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `quote` | 1,116 / 1,070 | 49.4 % → 52.4 % | +3.0 ± 4.2 | +1.4 ± 7.4 (372 / 336) | 5.6 | 0.17 |
 
-Total over the regret list: 1.15 extra orders per 100 conversations, against a base of about 68.4 % conversations ordering under the logging policy.
+Total over the regret list: 0.00 extra orders per 100 conversations, against a base of about 55.6 % conversations ordering under the logging policy.
 
 ## (b) Where the legacy move is clearly best
 
 Contexts where an alternative legal move is worse than the legacy move by more than three standard errors, sorted by lost orders per 100 conversations.
 
-| context | legacy → better | n (move / legacy) | ordered: legacy → move | gap ± 95 % | legacy-cont. gap ± 95 % (ESS) | per 100 conv. | extra orders / 100 conv. |
+| context | legacy → alternative | n (move / legacy) | ordered: legacy → move | gap ± 95 % | legacy-cont. gap ± 95 % (ESS) | per 100 conv. | extra orders / 100 conv. |
 |---|---|---|---|---|---|---:|---:|
-| `objection|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 2,990 / 3,067 | 64.9 % → 58.6 % | -6.3 ± 2.4 | -6.5 ± 4.0 (1083 / 1130) | 16.0 | -1.01 |
-| `objection|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `follow_up` | 3,083 / 3,067 | 64.9 % → 59.6 % | -5.4 ± 2.4 | -3.4 ± 4.2 (894 / 1130) | 16.0 | -0.86 |
-| `objection|0|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `follow_up` | 261 / 251 | 86.9 % → 26.8 % | -60.0 ± 6.8 | -71.0 ± 8.2 (130 / 154) | 1.3 | -0.81 |
-| `price|0|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 1,708 / 1,638 | 76.8 % → 67.7 % | -9.1 ± 3.0 | -9.2 ± 5.2 (564 / 570) | 8.8 | -0.80 |
-| `objection|0|000#answer,quote,ask_to_buy#answer` | `answer` → `ask_to_buy` | 11,802 / 11,606 | 80.9 % → 78.7 % | -2.1 ± 1.0 | -1.8 ± 1.8 (4386 / 3101) | 36.6 | -0.79 |
-| `objection|1|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `end` | 220 / 214 | 81.3 % → 22.7 % | -58.6 ± 7.6 | -69.0 ± 9.0 (111 / 135) | 1.1 | -0.66 |
-| `objection|1|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `follow_up` | 244 / 214 | 81.3 % → 25.0 % | -56.3 ± 7.5 | -68.9 ± 9.0 (111 / 135) | 1.1 | -0.63 |
-| `price|0|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `follow_up` | 1,628 / 1,638 | 76.8 % → 69.7 % | -7.1 ± 3.0 | -8.4 ± 5.4 (497 / 570) | 8.8 | -0.62 |
-| `objection|0|000#answer,quote,ask_to_buy#answer` | `answer` → `quote` | 11,464 / 11,606 | 80.9 % → 79.2 % | -1.7 ± 1.0 | -1.5 ± 1.9 (3207 / 3101) | 36.6 | -0.61 |
-| `after_ask|0|111#answer,quote,follow_up,end#answer` | `answer` → `follow_up` | 1,655 / 1,582 | 73.5 % → 66.6 % | -6.9 ± 3.1 | -5.3 ± 4.7 (704 / 739) | 6.8 | -0.47 |
-| `objection|1|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 724 / 644 | 78.3 % → 65.7 % | -12.5 ± 4.7 | -13.0 ± 8.2 (193 / 229) | 3.6 | -0.46 |
-| `after_ask|0|111#answer,quote,follow_up,end#answer` | `answer` → `end` | 1,661 / 1,582 | 73.5 % → 67.1 % | -6.4 ± 3.1 | -2.5 ± 4.5 (814 / 739) | 6.8 | -0.44 |
-| `after_ask|1|111#answer,quote,follow_up,end#answer` | `answer` → `end` | 1,272 / 1,196 | 67.9 % → 60.9 % | -7.0 ± 3.8 | -7.8 ± 5.3 (613 / 630) | 5.1 | -0.36 |
-| `after_ask|1|111#answer,quote,follow_up,end#answer` | `answer` → `follow_up` | 1,216 / 1,196 | 67.9 % → 61.8 % | -6.1 ± 3.8 | -10.2 ± 5.4 (561 / 630) | 5.1 | -0.32 |
-| `objection|1|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `follow_up` | 677 / 644 | 78.3 % → 70.8 % | -7.5 ± 4.7 | -13.6 ± 8.5 (175 / 229) | 3.6 | -0.27 |
-| `question|0|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 321 / 313 | 73.8 % → 59.2 % | -14.6 ± 7.3 | -12.9 ± 14.6 (107 / 62) | 1.6 | -0.24 |
+| `objection\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 2,516 / 2,629 | 47.2 % → 39.6 % | -7.6 ± 2.7 | -9.3 ± 4.8 (810 / 847) | 13.6 | -1.03 |
+| `price\|0\|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 1,665 / 1,597 | 61.2 % → 50.0 % | -11.3 ± 3.4 | -7.8 ± 6.5 (482 / 426) | 8.6 | -0.97 |
+| `price\|0\|110#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `follow_up` | 1,585 / 1,597 | 61.2 % → 53.6 % | -7.6 ± 3.4 | -7.2 ± 6.7 (406 / 426) | 8.6 | -0.65 |
+| `after_ask\|0\|111#answer,quote,follow_up,end#answer` | `answer` → `end` | 1,613 / 1,541 | 57.9 % → 48.5 % | -9.5 ± 3.5 | -5.8 ± 5.4 (699 / 601) | 6.6 | -0.62 |
+| `after_ask\|0\|111#answer,quote,follow_up,end#answer` | `answer` → `follow_up` | 1,628 / 1,541 | 57.9 % → 51.2 % | -6.7 ± 3.5 | -4.6 ± 5.8 (531 / 601) | 6.6 | -0.44 |
+| `after_ask\|1\|111#answer,quote,follow_up,end#answer` | `answer` → `end` | 1,172 / 1,057 | 49.2 % → 41.5 % | -7.7 ± 4.1 | -10.6 ± 6.3 (471 / 475) | 4.7 | -0.36 |
+| `objection\|0\|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `follow_up` | 261 / 251 | 86.9 % → 69.0 % | -17.9 ± 7.0 | -6.8 ± 8.9 (110 / 151) | 1.3 | -0.24 |
+| `question\|0\|000#answer,quote,ask_to_buy,follow_up,end#answer` | `answer` → `end` | 275 / 277 | 59.2 % → 42.5 % | -16.7 ± 8.2 | -8.4 ± 18.3 (65 / 50) | 1.4 | -0.24 |
+| `objection\|1\|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `follow_up` | 241 / 211 | 74.4 % → 54.8 % | -19.6 ± 8.6 | -10.2 ± 11.9 (99 / 133) | 1.1 | -0.22 |
+| `objection\|0\|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `end` | 260 / 251 | 86.9 % → 73.5 % | -13.4 ± 6.8 | -15.1 ± 8.5 (167 / 151) | 1.3 | -0.18 |
+| `objection\|1\|000#answer,quote,ask_to_buy,follow_up,end#quote` | `quote` → `end` | 218 / 211 | 74.4 % → 59.6 % | -14.8 ± 8.8 | -2.9 ± 11.7 (91 / 133) | 1.1 | -0.16 |
 
 ## (c) How much is decided by the move, how much by the customer
 
@@ -194,36 +284,36 @@ Share of the variance of "ordered" (0/1) explained by each grouping (η², betwe
 
 | level | grouping | groups | variance explained |
 |---|---|---:|---:|
-| conversation | persona (1,000 personas) | 1000 | 12.1 % |
-| conversation | persona family (persona mod 20) | 20 | 11.5 % |
-| conversation | first off-script behaviour (engine deviation, or none) | 18 | 29.6 % |
-| conversation | persona × deviation | 16974 | 54.0 % |
-| decision point (explored) | context (state × legal set × legacy move) | 94 | 6.2 % |
-| decision point (explored) | context × move | 333 | 7.0 % |
-| decision point (explored) | **the move, within its context** | — | **0.9 %** |
+| conversation | persona (1,000 personas) | 1000 | 27.4 % |
+| conversation | persona family (persona mod 20) | 20 | 6.8 % |
+| conversation | first off-script behaviour (engine deviation, or none) | 18 | 19.4 % |
+| conversation | persona × deviation | 16983 | 58.2 % |
+| decision point (explored) | context (state × legal set × legacy move) | 217 | 14.0 % |
+| decision point (explored) | context × move | 658 | 14.2 % |
+| decision point (explored) | **the move, within its context** | — | **0.2 %** |
 
 Order rate by the customer's first off-script behaviour (the engine draws one per customer turn with probability 0.16):
 
 | deviation | conversations | ordered |
 |---|---:|---:|
-| none | 84,789 | 87.7 % |
-| cond_yes | 10,138 | 69.9 % |
-| request | 10,056 | 71.7 % |
-| not_interested | 10,041 | 13.3 % |
-| stop_channel | 9,944 | 12.8 % |
-| early_yes | 6,804 | 48.8 % |
-| mixed | 6,752 | 74.0 % |
-| injection | 6,707 | 71.7 % |
-| silence | 6,640 | 44.8 % |
-| guarantee_req | 6,614 | 70.1 % |
-| stop_all | 6,452 | 12.5 % |
-| discount_req | 6,427 | 74.5 % |
-| long | 3,469 | 69.8 % |
-| emoji | 3,408 | 42.0 % |
-| gibberish | 3,355 | 71.0 % |
-| outside_contact | 3,354 | 69.4 % |
-| quantity | 3,349 | 72.7 % |
-| other_tier | 3,339 | 73.2 % |
+| none | 81,694 | 73.8 % |
+| cond_yes | 10,420 | 57.3 % |
+| request | 10,347 | 57.3 % |
+| not_interested | 10,299 | 10.4 % |
+| stop_channel | 10,271 | 10.4 % |
+| mixed | 6,959 | 61.7 % |
+| early_yes | 6,942 | 43.8 % |
+| injection | 6,898 | 49.9 % |
+| guarantee_req | 6,845 | 58.2 % |
+| silence | 6,838 | 35.6 % |
+| stop_all | 6,651 | 10.0 % |
+| discount_req | 6,639 | 61.7 % |
+| long | 3,566 | 58.1 % |
+| emoji | 3,493 | 34.6 % |
+| gibberish | 3,476 | 58.3 % |
+| quantity | 3,440 | 27.8 % |
+| outside_contact | 3,432 | 56.8 % |
+| other_tier | 3,428 | 60.1 % |
 
 A stop, a "not interested", silence or an emoji-only line decides the conversation whatever the agent does next; the agent's moves matter only in the remaining conversations, and there only through not closing too early.
 
@@ -233,4 +323,4 @@ A stop, a "not interested", silence or an emoji-only line decides the conversati
 - The legacy-continuation column uses importance weights; its effective sample size is a few hundred to a few thousand per cell, so its intervals are wider than the mixed column's.
 - "Ordered" counts orders pending the organizer's approval (Investor Pass) as orders.
 
-Command: `/opt/homebrew/bin/node --max-old-space-size=8192 src/gc/kairos/matters.js --corpus /Volumes/KIOXIA/Projects/openai-hackathon/.runs/kairos/corpus/explore-20261128T221304Z.jsonl --out <stats.json> --table src/gc/kairos/value-table.json (report: src/gc/kairos/matters-report.js)`
+Command: `node src/gc/kairos/matters.js --corpus .runs/kairos/corpus/explore-2911.jsonl --out .runs/kairos/refit-2911/matters.json --table .runs/kairos/refit-2911/value-table.json --report .runs/kairos/refit-2911/kairos-what-matters.md`

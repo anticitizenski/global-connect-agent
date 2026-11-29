@@ -381,3 +381,43 @@ random `quote` move creates a quote). The same count per seed range exists on th
 2,000-conversation test in the suite has none; Kairos itself produced none in the 40,000 conversations above. It is
 not fixed: closing it means one more hard rule (no volunteered offer after any stop), which was not added an hour
 before submission.
+
+
+## After the customer changed: refit and second admission (29.11 11:20–11:45)
+
+The organizers changed the sandbox customer during the night and morning (budget comparison, deferrals, e-mail
+wrapper, new wordings). The readiness weights and the customer model above were fitted on the customer of 28.11, so
+the core was taken off the wheel at 11:19 (`GC_DECIDER=shadow`) and fitted again on the offline engine of 29.11:
+200,000 conversations with half of the moves chosen by coin (`explore.js`, seed 1), then `fit.js`, `twin-model.js`,
+`matters.js`. Reports: [kairos-calibration.md](kairos-calibration.md), [kairos-what-matters.md](kairos-what-matters.md).
+
+| | customer of 28.11 | customer of 29.11 (refit) |
+|---|---:|---:|
+| Readiness on held-out persona families: AUC | 0.93 | 0.925 |
+| Brier score, model / stage-only baseline | — | 0.088 / 0.159 |
+| Variance of "ordered" explained by persona × off-script behaviour | 54 % | 58.2 % |
+| Variance explained by the move within its context | 0.9 % | 0.2 % |
+
+The same paired comparison on 10,000 fresh seeds (6,000,001–6,010,000), offline engine of 29.11, final code:
+
+| arm | orders / 100 conv. | confirmed / 100 | revenue / conv. (USD) | turns | safety violations |
+|---|---:|---:|---:|---:|---|
+| A hand-written rules | 53.73 | 42.09 | 112.75 | 4.34 | none |
+| B Kairos, weights of 28.11 | 54.38 | 42.63 | 114.04 | 4.27 | none |
+| B Kairos, refitted | 54.26 | 42.51 | 113.80 | 4.31 | none |
+| refitted − A (± 95 %) | **+0.53 ± 0.15** | +0.42 ± 0.13 | +1.06 ± 0.35 | −0.04 | |
+| weights of 28.11 − A (± 95 %) | +0.65 ± 0.18 | +0.54 ± 0.15 | +1.29 ± 0.43 | −0.08 | |
+
+What this says, plainly. Offline the core is worth about half an order per 100 conversations with either set of
+weights, and it breaks no rule; the refit did not make it better than the old weights, it made its readiness number
+honest for the new customer (the calibration report). The order rate itself fell from 67 to 54 per 100 between the two
+customers: that is the budget check, not the policy. Live, on the 1,000-customer run, the old weights disagreed with
+the rules far more often than offline (37 % of decisions against 20 %), mostly "answer" where the rules name the
+price; that gap between the live signal reader and the offline one is not explained yet, which is why the refitted
+core is watched in shadow on live decisions before it is given the wheel again.
+
+```
+node src/gc/kairos/explore.js --count 200000 --eps 0.5 --seed 1 --workers 6 --out .runs/kairos/corpus/explore-2911.jsonl
+node src/gc/kairos/fit.js --corpus .runs/kairos/corpus/explore-2911.jsonl --out src/gc/kairos/weights.json --report docs/evidence/kairos-calibration.md
+node src/gc/kairos/compare.js --from 6000001 --count 10000 --arms A,B --workers 6 --out .runs/kairos/refit-2911/compare-new.json
+```

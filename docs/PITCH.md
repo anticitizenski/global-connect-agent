@@ -46,7 +46,7 @@ task in the organizers' CRM."
 **5. Как оно улучшается (25 с) — экран Arena.**
 "All night a second model invented hard customers and our agent played them: about 770 rounds. Each failure was
 replayed; more than twenty were real faults in our code, and each is now a test. The pass rate went from 77 percent
-in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,221
+in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,228
 tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
@@ -80,7 +80,7 @@ on record. We ship what we measured."
 |---|---|---|---|
 | Product Functionality (25, считает песочница) | скрытые сценарии: оффер, билет, один заказ, opt-out, follow-up, CRM, остатки, два языка | постоянный сторож отрабатывает любой чистый прогон; открытые сценарии 10 из 10, ноль нарушений | панель → Agent Testing Lab; [evidence/night-report.md](evidence/night-report.md) |
 | AI Implementation (20) | решения на данных: цена с сервера, нет гарантий, возражение получает ответ, язык и контекст сохраняются; поведение при неясном ответе | датчик из 19 сигналов, готовность после каждой реплики, предвидение, щит из жёстких правил; при молчащей модели ответы из данных | `node scripts/explain.js`, [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Technical Depth (15) | глубина в треке: идемпотентность, восстановление, состояние между каналами, **свой набор оценок и «до / после»** | трек D: 1220 тестов, фаззер на 14 правил, арена, живые замеры «до / после»; перезапуск сторожа посреди прогона без повторных касаний | [evidence/night-report.md](evidence/night-report.md), [evidence/fuzz-report.md](evidence/fuzz-report.md) |
+| Technical Depth (15) | глубина в треке: идемпотентность, восстановление, состояние между каналами, **свой набор оценок и «до / после»** | трек D: 1228 тестов, фаззер на 14 правил, арена, живые замеры «до / после»; перезапуск сторожа посреди прогона без повторных касаний | [evidence/night-report.md](evidence/night-report.md), [evidence/fuzz-report.md](evidence/fuzz-report.md) |
 | Technical Feasibility (10) | работает от начала до конца, воспроизводимо, **честные ограничения**, стоимость и задержка | один процесс без зависимостей; ограничения записаны; 0,03 цента за реплику у датчика, ~10 с на ответ | [ONE-PAGER.md](ONE-PAGER.md), [RUNBOOK.md](RUNBOOK.md) |
 | Real-World Impact (10) | польза маленькой команде продаж; согласия; передача человеку в правильном месте | граница полномочий: что агент решает сам, что уходит задачей в CRM; каждый заказ с номером на сервере | [COMPLIANCE.md](COMPLIANCE.md), CRM в панели |
 | Innovation (8) | свой подход к решению о продаже, не переупакованный чат-бот | «когда спросить» как задача с явной формулой; ядро допущено к управлению через измеренные ворота | [ARCHITECTURE.md](ARCHITECTURE.md), [evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md) |

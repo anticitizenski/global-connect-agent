@@ -131,3 +131,17 @@ test('the first line of a call with the model silent says what the call is about
     assert.match(first, /Pass/, `${open} → ${first}`);
   }
 });
+
+// Fuzzing the final code (30,000 conversations, 29.11): "Bilgi için teşekkürler, ama şimdilik almayacağım." was read by a
+// misbehaving model as an ordinary line, and the agent went on to ask for the sale. A refusal said in words is read by code.
+test('a refusal said in words stands whatever the model made of it: no purchase question follows', async () => {
+  for (const no of ['Bilgi için teşekkürler, ama şimdilik almayacağım.', 'Thanks for the information, but I will not buy for now.']) {
+    const misread = { rules: [{ customer: /almayacağım|will not buy/, draft: { customer_intent: 'other', next_move: 'ask_to_buy', reply_text: 'Anladım, teşekkürler.' } }] };
+    const r = await runScenario({ name: no, lead: 'lead_014', model: misread, customer: { whatsapp: ['Founder Pass fiyatı ne kadar?', no, C.bye()] } });
+    const i = r.transcript.findIndex(t => t.who === 'customer' && t.text === no);
+    const after = r.transcript.slice(i + 1).filter(t => t.who === 'agent').map(t => t.text).join(' | ');
+    assert.doesNotMatch(after, /devam etmek ister misiniz|would you like to go ahead|do you want to go ahead|satın almak ister/i, `${no} → ${after}`);
+    assert.ok(r.steps.some(s => s.step === 'refusal_read_by_code'), 'the code reading took over');
+    assert.equal(r.orders.length, 0);
+  }
+});

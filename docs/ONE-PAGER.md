@@ -28,7 +28,7 @@ prints it turn by turn.
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,220 offline tests against a local twin of the
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,228 offline tests against a local twin of the
   sandbox, a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
   rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), and a measuring cycle on the live dev run
   (reset → 10 open scenarios → all leads → `/dev/evaluate`): 3/10 after the organizers' API change → 8/10 → 9/10 →
@@ -42,8 +42,8 @@ prints it turn by turn.
 audit entries by 11:17; 14 conversations at a time; one pass sold out. 25-customer runs before that: 10 of 10 open
 scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
 cheapest pass they are eligible for and are told so. A randomised experiment (200,000 conversations) shows what
-decides a sale here: the customer (54 % of the variance), not the move (0.9 %); the decision core is worth +0.8
-orders per 100 conversations offline and nothing measurable live. We say that in the pitch.
+decides a sale here: the customer (58 % of the variance), not the move (0.2 %); the decision core is worth +0.5
+orders per 100 conversations offline (refit of 29.11) and nothing measurable live. We say that in the pitch.
 
 ## Known limitations
 
@@ -61,9 +61,10 @@ orders per 100 conversations offline and nothing measurable live. We say that in
   its code-rendered lines for 80 minutes before we saw it; a turn now cancels the call it stops waiting for, and the
   status line counts late answers. The repo sits on an external disk that dropped out twice; the watcher now stops
   and restarts itself when that happens.
-- **The decision core's customer model has a shelf life.** After the customer change of 29.11 its readiness read
-  about 0 % right before purchases, so the hand-written rules pick the move (`GC_DECIDER=shadow`) until the refit on
-  the new customer passes the same comparison that admitted it.
+- **The decision core's customer model has a shelf life.** After the customer change of 29.11 the hand-written
+  rules pick the move (`GC_DECIDER=shadow`). The refit on the new customer passed the same offline comparison
+  (+0.53 ± 0.15 orders per 100, no violation); live, the core's choices differ from the rules more often than
+  offline, and that gap is not explained yet.
 - **Not for real people as is.** Real outreach needs consent records, jurisdiction and telemarketing rules that this
   sandbox does not model.
 

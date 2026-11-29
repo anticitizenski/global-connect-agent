@@ -1,9 +1,11 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 11:20: every layer is built and tested (1,221 tests, all offline). **Since 11:20 the hand-written rules pick
+Status, 29.11 11:20: every layer is built and tested (1,228 tests, all offline). **Since 11:20 the hand-written rules pick
 the move and Kairos runs in shadow** (`GC_DECIDER=shadow`): the organizers changed the customer, the core's readiness
-read about 0 % right before purchases, and in 22 % of its decisions it chose "answer" where the rules would name the
-price. It returns to control when the refit on the new customer passes the same comparison. What follows describes
+was fitted on the customer of 28.11, and in 22 % of its live decisions it chose "answer" where the rules would name the
+price. The refit on the customer of 29.11 is installed and passed the same offline comparison (+0.53 ± 0.15 orders per
+100 on 10,000 fresh conversations, no violation; see evidence/kairos-policy-comparison.md); it is watched in shadow on
+live decisions before it gets the wheel again. What follows describes
 the core as built and as it ran until then.
 
 Status, 29.11 morning: every layer is built and tested. On the judged run **Kairos decides
@@ -24,7 +26,7 @@ the move** (`--decider control`) inside the hard rules of the Shield; every deci
 What this does and does not mean: the gain measured offline is small (about 0.2 orders per run of 25 customers) and
 live it is below what one run can show. A randomised experiment (200,000 conversations, half of the moves chosen by
 coin) says why: in this sandbox **the customer decides the outcome, not the timing of the ask**. Persona and
-off-script behaviour explain 54 % of the variance of "ordered"; the move adds 0.9 %. The only move that really costs
+off-script behaviour explain 54 % of the variance of "ordered"; the move adds 0.9 % (58 % and 0.2 % on the customer of 29.11). The only move that really costs
 sales is closing too early ([evidence/kairos-what-matters.md](evidence/kairos-what-matters.md)). One flag
 (`--decider shadow`) puts the hand-written move selection back in charge.
 

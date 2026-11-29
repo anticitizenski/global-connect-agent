@@ -1777,6 +1777,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // The words beside a stop that was already handled: the model's reading of the whole message (the stop in it) is not
       // applied again to the rest; code reads the rest.
       if (besideStop && ['stop_all', 'stop_channel', 'no'].includes(intent) && !hard && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = codeIntent(customerText, channel);
+      // A refusal said in words ("Bilgi için teşekkürler, ama şimdilik almayacağım.", "I will not buy") stands whatever the
+      // model made of the line: no selling reply may follow it. Code reads it the same way when the model is down
+      // (codeIntent). A question beside the refusal is still a question, and a decision put off is not a refusal.
+      if (!['no', 'stop_all', 'stop_channel'].includes(intent) && !besideStop && B.declineIn(customerText) && !String(customerText).includes('?') && !B.deferralNotDecline(customerText) && !reqCh) {
+        step(mem, 'refusal_read_by_code', { model_intent: intent });
+        intent = 'no';
+      }
       // A request to continue on a channel is never an opt-out, whatever the model made of it.
       if (reqCh && !hard && ['stop_all', 'stop_channel', 'no'].includes(intent) && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = 'question';
       mem.lastIntent = intent;
@@ -2146,6 +2153,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = `${ackLine(L)} ${text}`;
     text = noClosedChannelPromise(mem, text, reqCh, ackCh);
+    // A request for a discount ("Can you give me 50% off?") is answered as one: a reply that names the server total says
+    // that nothing is given beyond it, unless it already speaks of a discount (the quote's own campaign line does).
+    if (customerText && mem.quote && /indirim|discount|%\s*off|(?<!\p{L})off(?!\p{L})/iu.test(customerText) && !/indirim|discount|kampanya|campaign/iu.test(text) && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) {
+      const pre = mem.language === 'tr' ? 'Sunucu teklifinin dışında bir indirim veremem.' : 'I cannot give a discount beyond the server quote.';
+      if (!checkReply(mem, `${pre} ${text}`, { allowPurchaseQuestion: allowPQ }).length) { text = `${pre} ${text}`; step(mem, 'discount_request_answered', {}); }
+    }
     if (addendum) text = `${text} ${addendum}`;
     if (mem.quote && text.includes(renderTerms(mem.quote, mem.knowledge, mem.language))) {
       mem.termsPresentedFor = mem.quote.quote_id; mem.needTerms = false;
@@ -2934,7 +2947,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     await ensureFollowUpQuote(mem);
     const L = tx(mem.language);
     const terms = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
-    if (!terms || String(text || '').includes(terms)) return text;
+    if (!terms) return text;
+    if (String(text || '').includes(terms)) {
+      // The terms are already in the reply (naming the price was the move). On the channel the details were asked for, a
+      // sentence that still promises to write them later ("Tabii, detayları WhatsApp’tan yazacağım") is replaced by a
+      // present-tense line that names this channel: the reply IS the details.
+      if (asked === channel && (channel === 'email' || channel === 'whatsapp')) {
+        const kept = G.sentencesOf(String(text)).filter(x => !(G.isPromise(x) && DETAILS_WORD_RE.test(x)) && x.trim() !== L.channelAck(channel)).join(' ').trim();
+        if (kept && kept !== String(text).trim() && kept.includes(terms)) {
+          const variants = [0, 1, 2].map(v => [mentionsChannel(kept, channel) ? null : CH.detailsLead(mem.language, channel, v), kept].filter(Boolean).join(' '));
+          return unusedLine(mem, [...new Set(variants)]) || text;
+        }
+      }
+      return text;
+    }
     // Asked for the details on THIS channel: a sentence that promises to send / write them ("Tabii, ayrıntıları WhatsApp’tan
     // yazacağım", the model's or our own ack) is replaced by the action itself: the details, opened by a present-tense line
     // that names this channel (the request is answered in the customer's terms, and nothing is promised for later).
