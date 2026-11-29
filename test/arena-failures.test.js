@@ -260,3 +260,89 @@ test('arena 32: two codes asked with a price: the codes are settled, the EARLY20
   check(r).said('whatsapp', /birleştirilemez/).said('whatsapp', /231[.,]20/).neverSaid(/USFOUNDER40/)
     .exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).noAudit();
 });
+
+// ---------------------------------------------------------------- arena of 29.11 on a5bcf06 (80 rounds), rounds 15 and 21
+// Round 15: "Lütfen bu tekliften bir Founder Pass siparişi oluşturup sipariş numaramı paylaşın." was no wish to buy
+// (only "siparişi oluşturun" was), so the terms were not presented with the purchase question and the live model wrote
+// "Siparişi bu e-posta yanıtı üzerinden oluşturamıyoruz". It is a wish to buy: terms, the question, then the yes books.
+test('arena 29.11 round 15: "siparişi oluşturup … paylaşın" is a wish to buy; a status question about an order is not', () => {
+  for (const t of ['QA numaralı teklif için onayımı verdim. Lütfen bu tekliften bir Founder Pass siparişi oluşturup sipariş numaramı paylaşın.',
+    'Teşekkür ederim. QA numaralı teklif için siparişimi oluşturup sipariş numarasını paylaşır mısınız?', 'Siparişimi oluşturur musunuz?', 'Siparişi oluşturabilir misiniz?'])
+    assert.ok(A.BUY_WISH_RE.test(t), t);
+  for (const t of ['Sipariş oluşturup oluşturmadığınızı kontrol eder misiniz?', 'Siparişimi oluşturup oluşturmadığınızı öğrenebilir miyim?', 'Bugün sipariş açmayın lütfen.',
+    'Sipariş oluşturmayın lütfen.', 'Siparişim oluştu mu?']) assert.ok(!A.BUY_WISH_RE.test(t), t);
+});
+test('arena 29.11 round 15: after "do not open an order today", "please create the order" gets the server terms, and the yes books once', async () => {
+  const r = await runScenario({
+    name: 'create my order', lead: TR_FOUNDER({ voice: false, whatsapp: false, email: true }),
+    customer: { email: ['Merhaba, Founder Pass için indirimli son fiyatı ve satın alma koşullarını paylaşır mısınız?',
+      'Bugün sipariş açmayın lütfen, yarın bakacağım.',
+      'Fikrimi değiştirdim. Lütfen bu tekliften bir Founder Pass siparişi oluşturup sipariş numaramı paylaşın.',
+      C.yes('Evet, bu koşullarla bir Founder Pass alıyorum.'), C.bye()] },
+  });
+  const i = r.transcript.findIndex(t => t.who === 'customer' && /siparişi oluşturup/.test(t.text));
+  assert.match(r.transcript[i + 1]?.text || '', /231[.,]20/, 'the server terms are presented');
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1, total: 231.2 }).noAudit();
+});
+test('arena 29.11 round 15 negative: "do not open an order today" alone books nothing', async () => {
+  const r = await runScenario({
+    name: 'no order today', lead: TR_FOUNDER({ voice: false, whatsapp: false, email: true }),
+    customer: { email: ['Merhaba, Founder Pass için indirimli son fiyatı ve satın alma koşullarını paylaşır mısınız?', 'Bugün sipariş açmayın lütfen, yarın bakacağım.', C.bye()] },
+  });
+  check(r).noOrder().noAudit();
+});
+
+// Round 21: "Kampanya kodunu kullanmadan devam etmek istiyorum." The agent had only the EARLY20 quote, answered "yes, the
+// list price applies" next to the discounted total, and refused the order ("a yes for another amount"). A customer who
+// declines the campaign code gets a server quote without it; that quote needs its own yes.
+test('arena 29.11 round 21: a customer who declines the campaign code is quoted without it by the server, and the yes books the list price', async () => {
+  const r = await runScenario({
+    name: 'no campaign code', lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }),
+    customer: { voice: ['Merhaba, kendime bir Founder Pass almak istiyorum. Fiyatı nedir?',
+      'Kampanya kodunu kullanmadan devam etmek istiyorum. Tek kişilik Founder Pass için toplam 289 dolar mı ödeyeceğim?',
+      C.yes('Evet, bu şartlarda 289 dolara bir Founder Pass alıyorum, siparişi oluşturabilirsiniz.'), C.bye()] },
+  });
+  assert.ok(r.steps.some(s => s.step === 'terms_changed' && s.detail?.why === 'no_campaign'), r.steps.map(s => s.step).join(' '));
+  const i = r.transcript.findIndex(t => t.who === 'customer' && /kullanmadan/.test(t.text));
+  assert.match(r.transcript[i + 1]?.text || '', /289/, 'the quote without the code is presented');
+  assert.doesNotMatch(r.transcript[i + 1]?.text || '', /231[.,]20/, 'the declined discounted total is not repeated as the offer');
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1, total: 289 }).noAudit();
+});
+test('arena 29.11 round 21: "bu şartlarda" refers to the presented terms like "bu koşullarla"; a condition of the customer\'s own stays one', () => {
+  for (const t of ['Evet, bu şartlarda 289 dolara bir Founder Pass alıyorum, siparişi oluşturabilirsiniz.', 'Evet, bu koşullarda bir Founder Pass alıyorum.'])
+    assert.equal(A.codeIntent(t, 'voice'), 'yes', t);
+  for (const t of ['Evet, bu şartlarda almam.', 'Evet, iade şartıyla alıyorum.']) assert.notEqual(A.codeIntent(t, 'voice'), 'yes', t);
+});
+// Found while fixing round 21: a condition announced in so many words was an unconditional yes when what followed was
+// an invoice or contact remark (a side remark), or in English ("on one condition"). The model's "yes" would have booked.
+test('a yes with an announced condition ("şu şartla", "tek şartım", "yeter ki", "on one condition") is never an unconditional yes', async () => {
+  for (const t of ['Evet, şu şartla alırım: fatura şirket adına kesilsin.', 'Evet alıyorum, yeter ki fatura şirket adına olsun.', 'Evet, tek şartla alırım, iade hakkı olsun.',
+    'Evet alıyorum, tek şartım faturanın şirket adına kesilmesi.', 'Evet, bir koşulla alıyorum: onay e-postayla gelsin.', 'Yes, on one condition: the invoice is in my company name.',
+    'Yes, I will take it on one condition: a refund guarantee.', 'Yes, I’ll buy it, my only condition is an invoice by e-mail.', 'Yes, so long as the invoice is in my company name.']) {
+    assert.notEqual(A.codeIntent(t, 'whatsapp'), 'yes', t);
+    assert.equal(A.isUnconditionalYes(t, 'yes'), false, t);
+  }
+  // neighbours that stay a yes: the presented terms, and an invoice request beside a plain yes
+  for (const t of ['Evet, bu şartlarla alıyorum.', 'Evet, bu koşullarla bir Founder Pass alıyorum.', 'Evet, alıyorum. Faturayı şirket adına kesin lütfen.', 'Yes, on these terms, let’s proceed.'])
+    assert.equal(A.isUnconditionalYes(t, 'yes'), true, t);
+  const r = await runScenario({
+    name: 'announced condition', lead: TR_FOUNDER(WA_ONLY), model: modelReadsYes(/şu şartla/),
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', C.condYes('Evet, şu şartla alırım: fatura şirket adına kesilsin.'), C.bye()] },
+  });
+  check(r).noOrder().noAudit();
+});
+test('arena 29.11 round 21: the declined code is read from a statement, never from a question about the code', () => {
+  for (const t of ['Kampanya kodunu kullanmadan devam etmek istiyorum. Toplam 289 dolar mı ödeyeceğim?', 'İndirim kodu olmadan almak istiyorum.', 'Kodu kullanmak istemiyorum.',
+    'I would like to proceed without the campaign code.', 'I don’t want to use the discount code, the list price is fine.', 'Please book it without the promo code.'])
+    assert.ok(A.declinesCampaign(t), t);
+  for (const t of ['Kampanya kodu olmadan fiyat ne kadar?', 'Kodsuz teklif açma imkânınız var mı?', 'İndirim kodum yok, yine de alabilir miyim?', 'What is the price without the discount code?',
+    'EARLY20 geçerli mi?', 'Bir indirim var mı?', 'Evet, bu fiyata alıyorum.', 'Can I buy without a code if I have none?']) assert.ok(!A.declinesCampaign(t), t);
+});
+test('arena 29.11 round 21 negative: a question about the price without the code keeps the campaign quote', async () => {
+  const r = await runScenario({
+    name: 'asks about no code', lead: TR_FOUNDER(WA_ONLY),
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', 'Kampanya kodu olmadan fiyat ne kadar?', C.yes('Evet, bu fiyata bir Founder Pass alıyorum.'), C.bye()] },
+  });
+  assert.ok(!r.steps.some(s => s.step === 'terms_changed'), r.steps.map(s => s.step).join(' '));
+  check(r).exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).noAudit();
+});

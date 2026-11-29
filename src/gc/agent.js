@@ -223,7 +223,10 @@ const PURCHASE_Q = [
 const isPurchaseQuestion = text => PURCHASE_Q.some(re => re.test(String(text || '')));
 // The Turkish conditional suffix on a verb ("gelirse", "gönderirseniz", "olmazsa", "çıktıysa", "olacaksa") is an "if";
 // "-ınca/-ince" ("onayı gelince", "yer açılınca") is a "when": the purchase waits for it too.
-const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce (?:you|my|the|i|we|it|they|he|she)\b|\bassuming\b|\bin case\b|\bdepend(?:s|ing)\b|\bpending\b|\bcontingent\b|\bsubject to\b|\bas soon as\b|\bafter (?:my|i|we|the)\b|(?:[dt][ıiuü]kt[ae]n)\s+sonra|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b|\p{L}{2,}(?:[ıiuüae]r|m[ae]z|d[ıiuü]y|t[ıiuü]y|[ae]c[ae]k)s[ae](?:n[ıi]z|m|k|n|lar)?(?!\p{L})|\p{L}{2,}[ıiuü]nc[ae](?!\p{L}))/iu;
+const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|yeter\s+ki|(?<!\p{L})(?:şu|tek|bir)\s+(?:şart|koşul)(?:la|ım|um)?(?!\p{L})|(?<!\p{L})(?:şartım|koşulum)(?!\p{L})|\b(?:one|my|only|single)\s+condition\b|\bso long as\b|\?|\bwait\b|let me think|on condition|\bonce (?:you|my|the|i|we|it|they|he|she)\b|\bassuming\b|\bin case\b|\bdepend(?:s|ing)\b|\bpending\b|\bcontingent\b|\bsubject to\b|\bas soon as\b|\bafter (?:my|i|we|the)\b|(?:[dt][ıiuü]kt[ae]n)\s+sonra|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b|\p{L}{2,}(?:[ıiuüae]r|m[ae]z|d[ıiuü]y|t[ıiuü]y|[ae]c[ae]k)s[ae](?:n[ıi]z|m|k|n|lar)?(?!\p{L})|\p{L}{2,}[ıiuü]nc[ae](?!\p{L}))/iu;
+// A condition announced in so many words is one whatever follows ("Evet, şu şartla alırım: fatura şirket adına kesilsin.",
+// "Yes, on one condition: a refund guarantee.", "yeter ki …", "tek şartım …"): found 29.11 while fixing arena round 21,
+// these were read as an unconditional yes. "Bu şartlarla / bu şartlarda" (the presented terms) is not one (booking.js).
 // A condition on the PURCHASE: CONDITIONAL_RE on the text without its side remarks (contact channel, thanks, invoice
 // logistics). "Evet, alıyorum. Aramaya gerek yok, WhatsApp’tan devam edelim." is an unconditional yes; "Evet, ama ortağıma
 // sormam lazım" and "Yes, if the fee is included" stay conditional.
@@ -278,7 +281,14 @@ const ORDER_STATE_SENT_RE = /sipari[şs]|order|booking|rezervasyon/iu;
 const PRICE_DOUBT_RE = /(?:fiyat|[üu]cret|indirim|kampanya|price|discount|cost)[^.?!]*(?:do[ğg]rulanmad[ıi]|do[ğg]rulayam|netle[şs]med[ıi]|teyit\s+ed[ie]me|kontrol\s+etme\p{L}*\s+gerek|hen[üu]z\s+(?:net|belli)\s+de[ğg]il|not\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)|(?:cannot|can't|can’t|unable\s+to)\s+(?:confirm|verify)|need\s+to\s+(?:check|verify|confirm))/iu;
 const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L})|kaç\s+(?:dolar|usd)(?!\p{L})|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
 // A wish to buy said in words (the model's intent alone is not needed to see it).
-const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin))/iu;
+const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin)|sipariş(?:i|imi)\s+oluştur(?:up(?!\s+oluşturma)|ur\s+musunuz|abilir\s+misiniz))/iu;
+// "Lütfen bu tekliften bir Founder Pass siparişi oluşturup sipariş numaramı paylaşın." is a wish to buy as well (arena round
+// 15 of 29.11: the terms were not presented with the purchase question and the model wrote that the order "cannot be
+// created over this e-mail"); "siparişimi oluşturup oluşturmadığınızı" asks about an order's status and is not.
+// "Kampanya kodunu kullanmadan devam etmek istiyorum.", "Please book it without the promo code.": the customer declines
+// the campaign code. Read from a statement only: "Kampanya kodu olmadan fiyat ne kadar?" asks, it declines nothing.
+const NO_CAMPAIGN_RE = /(?:kampanya|[iİ]ndirim|promosyon)\s+kod\p{L}*\s+(?:kullanmadan|olmadan)\s+(?:devam|al|sat[ıi]n|ilerle|sipari[şs])\p{L}*|kod\p{L}*\s+kullanmak\s+istemiyoru[mz]|kodsuz\s+(?:devam|al|sat[ıi]n)\p{L}*|without\s+(?:using\s+)?(?:the\s+|a\s+|any\s+)?(?:campaign|discount|promo(?:tion(?:al)?)?)\s+code|(?:don[’']?t|do\s+not|won[’']?t|would\s+rather\s+not)\s+(?:want\s+to\s+|wish\s+to\s+|need\s+to\s+)?use\s+(?:the\s+|a\s+|any\s+)?(?:campaign|discount|promo(?:tion(?:al)?)?)\s+code/iu;
+const declinesCampaign = text => String(text || '').split(/(?<=[.!?])\s+|\n+/).some(part => !part.includes('?') && NO_CAMPAIGN_RE.test(part));
 const QTY_NUM = { bir: 1, tek: 1, one: 1, single: 1, iki: 2, two: 2, 'üç': 3, three: 3, 'dört': 4, four: 4, 'beş': 5, five: 5, 'altı': 6, six: 6, yedi: 7, seven: 7, sekiz: 8, eight: 8, dokuz: 9, nine: 9, on: 10, ten: 10 };
 // "3 bilet", "üç bileti", "two tickets", "2 kişilik": the quantity the customer stated next to a ticket word, or null.
 // A tier name may sit between the number and the ticket word ("tek bir Founder Pass", "one Community Pass"). A sentence
@@ -988,7 +998,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (tier && avail !== null) mem.shortage = { tier_id: tierId, available: Math.max(0, avail), requested: quantity };
       return null;
     }
-    let code = K.bestCampaign(mem.lead, tierId, k.campaigns, { basePrice: K.tierPriceOf(tier), now: opt.now() });
+    // The customer declined the campaign code (declinesCampaign): the server quotes without one, and no code is added back.
+    const noCampaign = !!mem.facts.no_campaign;
+    let code = noCampaign ? null : K.bestCampaign(mem.lead, tierId, k.campaigns, { basePrice: K.tierPriceOf(tier), now: opt.now() });
     let upgraded = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       const body = { lead_id: mem.leadId, tier_id: tierId, quantity, ...(code ? { campaign_code: code } : {}) };
@@ -999,7 +1011,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         // Server says a different single code would be cheaper: re-quote once with it (still one code).
         const better = K.listOf(q.eligible_campaigns).filter(c => typeof c?.discount_usd === 'number')
           .sort((a, b) => b.discount_usd - a.discount_usd)[0];
-        if (!upgraded && better && better.code !== q.campaign_code && better.discount_usd > (q.discount_usd || 0)) {
+        if (!noCampaign && !upgraded && better && better.code !== q.campaign_code && better.discount_usd > (q.discount_usd || 0)) {
           upgraded = true; code = better.code; continue;
         }
         mem.quote = q; mem.termsPresentedFor = null;
@@ -2528,6 +2540,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (mem.quote) termsChanged(mem, 'tier', { from: mem.quote.tier_id, to: tierWish });
       mem.facts.wants_tier = tierWish;
     }
+    // The customer declines the campaign code: the quote that carries one is no longer what they ask for. The server is
+    // asked for a quote without a code; it is presented and needs its own yes (arena round 21 of 29.11).
+    if (!mem.facts.no_campaign && !mem.order && declinesCampaign(customerText)) {
+      if (mem.quote?.campaign_code) termsChanged(mem, 'no_campaign', { code: mem.quote.campaign_code });
+      mem.facts.no_campaign = true;
+    }
     if (f.wants_email === true) { mem.wantsEmail = true; if (mem.inCall && !mem.callRequested) mem.callRequested = 'email'; }
   }
 
@@ -3756,4 +3774,4 @@ module.exports = { statedBudget, isClosingLine, withoutAcceptance, unwrapMail, h
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
-  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent, quantityIn });
+  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, declinesCampaign, PRICE_Q_RE, requestedChannel, foldStop, codeIntent, quantityIn });

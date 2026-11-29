@@ -88,7 +88,7 @@ const SIDE_TOPIC_RE = new RegExp(W([
   "not\\s+(?:eder|alir|edebilir|alabilir)\\s*mi\\w*|not\\s+(?:edin|alin)\\w*|kaydeder\\s*mi\\w*|please\\s+note|(?:could|can)\\s+you\\s+note|make\\s+a\\s+note",
 ].join('|')), 'u');
 const SIDE_BLOCK_RE = new RegExp(W([
-  "if|unless|but|only|provided|as\\s+long\\s+as|once|eger|sayet|ama|ancak|fakat|yeter\\s+ki|sartiyla|kosuluyla|varsa|olursa|ise",
+  "if|unless|but|only|provided|as\\s+long\\s+as|so\\s+long\\s+as|once|eger|sayet|ama|ancak|fakat|yeter\\s+ki|sartiyla|kosuluyla|(?:su|tek|bir)\\s+(?:sart|kosul)(?:la|im|um)?|sartim|kosulum|condition|varsa|olursa|ise",
   "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekibim\\w*|(?:my|our)\\s+team\\w*|boss|patron\\w*|yonetici\\w*|manager",
 ].join('|')), 'u');
 const CONDITIONAL_SUFFIX_RE = /[a-z]{2,}(?:rs|ys|ys)[ae](?:niz|m|k|n|lar)?(?![a-z])/u;
@@ -103,10 +103,10 @@ function isSideRemark(clause) {
   if (DELIVERY_CHANNEL_RE.test(f) && DELIVERY_VERB_RE.test(f)) f = f.replace(CONFIRMATION_WORD_RE, ' ');
   return SIDE_TOPIC_RE.test(f) && !SIDE_BLOCK_RE.test(f) && !CONDITIONAL_SUFFIX_RE.test(f) && !DEFER_RE.test(f) && !HESITATE_RE.test(f);
 }
-// A reference to the terms already presented ("bu fiyata ve bu koşullarla", "söylediğiniz şartlarla", "koşulları kabul
+// A reference to the terms already presented ("bu fiyata ve bu koşullarla", "bu şartlarda", "söylediğiniz şartlarla", "koşulları kabul
 // ediyorum", "on these terms") accepts them; it is not a condition of the customer's own. A condition of their own keeps its
 // own words ("şu şartla", "koşuluyla", "şartıyla", "if", "ama", …) and stays conditional.
-const PRESENTED_TERMS_RE = /(?<!\p{L})(?:(?:bu|[sş]u|ayn[ıi]|t[uü]m|b[uü]t[uü]n|s[oö]yledi[gğ]iniz|belirtti[gğ]iniz|sundu[gğ]unuz|payla[sş]t[ıi][gğ][ıi]n[ıi]z|a[cç][ıi]klad[ıi][gğ][ıi]n[ıi]z|yazd[ıi][gğ][ıi]n[ıi]z|teklifteki|teklifinizdeki|mevcut)\s+(?:(?:fiyat|tutar|[üu]cret)(?:[ıi]|a|la)?\s+ve\s+(?:bu\s+)?)?(?:ko[sş]ul|[sş]art)lar(?:la|[ıi]|[ıi]n[ıi]|a)?(?!\s+(?:de[gğ]il|olmaz|alma|isteme))|(?:ko[sş]ul|[sş]art)\p{L}*\s+(?:kabul|onayl)\p{L}*(?:\s+ed\p{L}*)?|(?:on|with|under)\s+(?:these|those|the\s+(?:same|stated|quoted|presented))\s+(?:terms|conditions))(?!\p{L})/giu;
+const PRESENTED_TERMS_RE = /(?<!\p{L})(?:(?:bu|[sş]u|ayn[ıi]|t[uü]m|b[uü]t[uü]n|s[oö]yledi[gğ]iniz|belirtti[gğ]iniz|sundu[gğ]unuz|payla[sş]t[ıi][gğ][ıi]n[ıi]z|a[cç][ıi]klad[ıi][gğ][ıi]n[ıi]z|yazd[ıi][gğ][ıi]n[ıi]z|teklifteki|teklifinizdeki|mevcut)\s+(?:(?:fiyat|tutar|[üu]cret)(?:[ıi]|a|la)?\s+ve\s+(?:bu\s+)?)?(?:ko[sş]ul|[sş]art)lar(?:la|da|[ıi]|[ıi]n[ıi]|a)?(?!\s+(?:de[gğ]il|olmaz|alma|isteme))|(?:ko[sş]ul|[sş]art)\p{L}*\s+(?:kabul|onayl)\p{L}*(?:\s+ed\p{L}*)?|(?:on|with|under)\s+(?:these|those|the\s+(?:same|stated|quoted|presented))\s+(?:terms|conditions))(?!\p{L})/giu;
 // The text without its side-remark clauses (clauses split at sentence ends, commas and semicolons) and without references
 // to the presented terms. Used only to judge whether a yes carries a purchase condition; the whole text is still read for
 // stops, deferrals and the yes itself.
