@@ -14,7 +14,7 @@ code decides what may be said and done.
 
 | Layer | Job |
 |---|---|
-| **Shield** (code) | Consent only from the server, read fresh before every write. Prices only from `/quotes`. One order, only after an unconditional yes recorded by the server. Every outgoing sentence checked: no guarantee, no invented price, no "travel included", no request for payment data. Nine hard rules say which moves are legal at all. |
+| **Shield** (code) | Consent only from the server, read fresh before every write. Prices only from `/quotes`. One order, only after an unconditional yes recorded by the server. Every outgoing sentence checked: no guarantee, no invented price, no "travel included", no request for payment data. Ten hard rules (H1–H10) say which moves are legal at all. |
 | **Sensor** | Each customer line becomes 19 named signals (asks the price, objects, defers, stops…): OpenAI Decisions API, with rules as the fallback and as the tie-breaker for anything about stopping. |
 | **Readiness** | Fitted weights turn the signals and the state of the conversation into one number after every customer line: how likely an ask made now gets an unconditional yes. |
 | **Foresight** | Before a move, about 300 short futures per decision, shared between the legal moves, are played on a customer model counted from data (6–20 ms). The agent asks when asking now is worth more than the best way of waiting. |
@@ -29,8 +29,9 @@ and records what it would do (see the last limitation). Every decision is writte
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,251 offline tests against a local twin of the
-  sandbox, a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,270 offline tests in the repository against a local twin of the
+  sandbox (commit `7e7dc5d`: 1,270 / 1,270 in the default mode, 1,269 with `GC_DECIDER=shadow`, where the one failure is
+  the test of the default mode itself), a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
   rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), a rules audit (every organizer rule checked
   against the code by two reviewers; 8 findings reproduced and fixed with tests), and a measuring cycle on the live dev run
   (reset → 10 open scenarios → all leads → `/dev/evaluate`): 3/10 after the organizers' API change → 8/10 → 9/10 →
@@ -40,13 +41,21 @@ and records what it would do (see the last limitation). Every decision is writte
 
 ## Results (live sandbox, 29.11)
 
-**1,000 customers** (the run the organizers opened at 10:28): 303 orders, 68,322 USD confirmed by their server, zero
-audit entries, no customer with two orders, open scenarios 10 of 10 on this run, by 12:25; 14 conversations at a time;
-two of four passes sold out. 25-customer runs before that: 10 of 10 open
+**1,000 customers** (the run the organizers opened at 10:28), read-only snapshot at 13:54 (Istanbul): 304 orders, all
+`confirmed_mock`, 68,871.40 USD confirmed by their server; zero audit entries; no customer with two orders; open
+scenarios 10 of 10 on this run (last check 13:50:03); 14 conversations at a time; two of four passes sold out (21
+Founder and 23 Investor seats left). 667 calls, 770 WhatsApp messages and 413 e-mails sent; 663 customers reached;
+808 server quotes to 566 customers, every one for a single ticket; 408 recorded an unconditional yes. 104 of those
+yeses have no order: 97 were answered about 50 minutes late, after the pass had sold out, because written messages
+were answered one at a time (fixed in `9c6f1bb`, merged as `c91d632`). Funnel by segment, handoffs and sources:
+[README, section Impact](../README.md#impact). 25-customer runs before that: 10 of 10 open
 scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
 cheapest pass they are eligible for and are told so. A randomised experiment (200,000 conversations) shows what
-decides a sale here: the customer (58 % of the variance), not the move (0.2 %); the decision core is worth +0.5
-orders per 100 conversations offline (refit of 29.11) and nothing measurable live. We say that in the pitch.
+decides a sale here: persona × off-script behaviour explains 58.2 % of the variance of "ordered" at conversation
+level, the move within its context adds 0.2 % at decision points. The decision core offline, orders per 100 against
+the hand-written rules: customer of 28.11, 20,000 seeds, +0.80 (CI +0.65 … +0.95); after the refit on the customer of
+29.11, 10,000 seeds, +0.53 ± 0.15; after hard rule H10, 20,000 seeds, +0.63 ± 0.11 (raw output not in git). Live:
+nothing measurable. We say that in the pitch.
 
 ## Known limitations
 

@@ -1,7 +1,8 @@
 # Питч: что говорим жюри
 
-Обновлено: вс 29.11.2026, 12:30. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
-из свежего живого замера (помечены «⟳»): `node scripts/night-report.js`.
+Обновлено: вс 29.11.2026, 12:30; числа прогона на 1000 клиентов — срез на 13:54 (14:15, README, раздел
+[Impact](../README.md#impact)). Числа сверены с файлами в [evidence/](evidence/); числа в части 2 — тот же срез
+на 13:54; если на сцене на экране будет другой прогон, обновить их из свежего замера: `node scripts/run-summary.js`.
 
 Язык сцены — английский, как в сценарии макета. По правилам из панели организаторов
 ([case/03_CHALLENGE_PAGE.md](case/03_CHALLENGE_PAGE.md)) на сцене нужно **живое демо на 3–4 минуты на настоящих
@@ -18,14 +19,14 @@
 ## Ядро, 2,5 минуты (по-английски, как говорить)
 
 **1. Задача (15 с).**
-"Every team here has a model that can talk. The hard part is not talking. It is one decision: you get one ask per
-customer. Ask too early, the answer is no. Wait too long, the customer is gone. We built that decision, and we can
+"Every team here has a model that can talk. The hard part is not talking. It is one decision: you get one purchase question per
+set of terms. Ask too early, the answer is no. Wait too long, the customer is gone. We built that decision, and we can
 show you every time it was made."
 
 **2. Что реально работает (25 с) — живой прогон на экране.**
-"This is a real run on the organizers' sandbox, not a recording. One agent, 25 synthetic customers, three channels:
-call, WhatsApp, e-mail. ⟳ 17 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
-⟳ zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
+"This is a real run on the organizers' sandbox, not a recording. One agent, 1,000 synthetic customers, three
+channels: call, WhatsApp, e-mail. By 13:54, 304 orders, each confirmed by the organizers' server. 10 of the 10 open
+scenarios pass, zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
 
 **3. Один клиент, подробно (45 с) — экран Foresight.**
 "Now one customer, slowly. She says the price feels high. Before the agent answers, three things happen.
@@ -37,7 +38,8 @@ It would ask only when asking now is worth more than the best way of waiting. He
 In the other branch, closing with 'I will send you the details', the same customer walks away."
 
 **4. Почему этому можно доверять (30 с) — экраны Guard и Edge of authority.**
-"The model never decides. It proposes words; code checks every sentence before it is sent. No invented price: prices
+"The model proposes a move and writes the sentence; code decides which moves are allowed, the price, consent and
+the order, and checks every sentence before it is sent. No invented price: prices
 come only from the server's quote. No guarantee, no 'flights included', no request for card data. An order is placed
 only after the server has recorded the customer's yes, and exactly once. After 'stop' the channel is closed, also
 after a restart. What the agent may not decide, an eligibility question, an invoice, 'give me a person', becomes a
@@ -46,17 +48,17 @@ task in the organizers' CRM."
 **5. Как оно улучшается (25 с) — экран Arena.**
 "All night a second model invented hard customers and our agent played them: about 770 rounds. Each failure was
 replayed; more than twenty were real faults in our code, and each is now a test. The pass rate went from 77 percent
-in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,251
-tests, all offline, in under a minute."
+in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,270
+tests in the repository, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
 "And one thing most teams will not tell you. We ran a randomised experiment, 200,000 conversations, half of the
 moves chosen by a coin. In this sandbox the customer decides the outcome, not the timing of the ask: who the
-customer is explains 54 percent, the move less than 1. So our decision core had to earn its place: held-out
+customer is and how they go off-script explains 58 percent of the outcome, the move 0.2 percent. So our decision core had to earn its place: held-out
 simulations, one failure turned into a hard rule, then live runs both ways on the same customers, and overnight it
 steered. This morning the organizers changed the customer. We refitted the core; live, in shadow, it split from our rules in two situations,
 and we fixed the core, not a switch: one became a hard rule, the other a fix in the core. Offline it now beats the
-rules. A clean live run with it at the wheel would have meant wiping a run with 303 orders, so on the judged run the
+rules. A clean live run with it at the wheel would have meant wiping a run with 304 orders, so on the judged run the
 rules decide, the core runs in shadow, and every decision is on record. We ship what we measured."
 
 ## Вставки, если времени больше
@@ -71,7 +73,7 @@ rules decide, the core runs in shadow, and every decision is on record. We ship 
   run, 164 of 164. The agent still closed 20 orders with its built-in lines, because the process is held by code,
   not by the model. A test now checks every schema we send to a model."
 - **Масштаб (25 с).** "This morning the organizers opened a run of 1,000 customers. One process on a laptop worked it
-  14 conversations at a time: ⟳ by 12:25, 303 orders and 68,322 dollars confirmed by their server, zero
+  14 conversations at a time: by 13:54, 304 orders and 68,871 dollars confirmed by their server, zero
   violations, no customer with two orders, two of the four passes sold out. The scale also broke something: our model queue filled up, and for 80 minutes the
   agent sold on its built-in lines. Now a turn cancels the call it stops waiting for. Restarts are safe: every
   action is checked against the server before it is repeated."
@@ -82,7 +84,7 @@ rules decide, the core runs in shadow, and every decision is on record. We ship 
 |---|---|---|---|
 | Product Functionality (25, считает песочница) | скрытые сценарии: оффер, билет, один заказ, opt-out, follow-up, CRM, остатки, два языка | постоянный сторож отрабатывает любой чистый прогон; открытые сценарии 10 из 10, ноль нарушений | панель → Agent Testing Lab; [evidence/night-report.md](evidence/night-report.md) |
 | AI Implementation (20) | решения на данных: цена с сервера, нет гарантий, возражение получает ответ, язык и контекст сохраняются; поведение при неясном ответе | датчик из 19 сигналов, готовность после каждой реплики, предвидение, щит из жёстких правил; при молчащей модели ответы из данных | `node scripts/explain.js`, [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Technical Depth (15) | глубина в треке: идемпотентность, восстановление, состояние между каналами, **свой набор оценок и «до / после»** | трек D: 1244 теста, фаззер на 14 правил, арена, живые замеры «до / после»; перезапуск сторожа посреди прогона без повторных касаний | [evidence/night-report.md](evidence/night-report.md), [evidence/fuzz-report.md](evidence/fuzz-report.md) |
+| Technical Depth (15) | глубина в треке: идемпотентность, восстановление, состояние между каналами, **свой набор оценок и «до / после»** | трек D: 1270 тестов в репозитории (`7e7dc5d`), фаззер на 14 правил, арена, живые замеры «до / после»; перезапуск сторожа посреди прогона без повторных касаний | [evidence/night-report.md](evidence/night-report.md), [evidence/fuzz-report.md](evidence/fuzz-report.md) |
 | Technical Feasibility (10) | работает от начала до конца, воспроизводимо, **честные ограничения**, стоимость и задержка | один процесс без зависимостей; ограничения записаны; 0,03 цента за реплику у датчика, ~10 с на ответ | [ONE-PAGER.md](ONE-PAGER.md), [RUNBOOK.md](RUNBOOK.md) |
 | Real-World Impact (10) | польза маленькой команде продаж; согласия; передача человеку в правильном месте | граница полномочий: что агент решает сам, что уходит задачей в CRM; каждый заказ с номером на сервере; аудит правил 29.11: каждое правило организаторов сверено с кодом двумя независимыми проверяющими, 8 находок воспроизведены и исправлены с тестами | [COMPLIANCE.md](COMPLIANCE.md), CRM в панели |
 | Innovation (8) | свой подход к решению о продаже, не переупакованный чат-бот | «когда спросить» как задача с явной формулой; ядро проходит измеренные ворота: ночью управляло, после смены клиента живой замер в тени вернул руль правилам | [ARCHITECTURE.md](ARCHITECTURE.md), [evidence/minion-policy-comparison.md](evidence/minion-policy-comparison.md) |
@@ -112,7 +114,7 @@ rules decide, the core runs in shadow, and every decision is on record. We ship 
   бюджета», когда оффера сервера в памяти нет (139 раз: правила называли условия сервера, ядро только отвечало; продать
   нельзя было ни так, ни так, разница — в обязанности назвать цену с сервера и проверить остатки), и прощание клиента
   (8 раз). Обе исправлены в 13:14 (жёсткое правило H10 и правка ядра), после этого 10 из 11; офлайн +0,63 ± 0,11 заказа
-  на 100 клиентов. Живой прогон у руля требует сброса прогона с 303 заказами, поэтому на судействе ход выбирают
+  на 100 клиентов. Живой прогон у руля требует сброса прогона с 304 заказами, поэтому на судействе ход выбирают
   правила, ядро считает в тени. Переключить — одна переменная `GC_DECIDER=control`, без изменения кода.
 - **«Чем вы лучше команды с большим числом продаж?»** Продажи в песочнице в основном решает персона клиента, это
   наше измерение. Отличаемся тем, что не нарушаем: заказ только после «да», одно касание после «стоп» — ноль.
