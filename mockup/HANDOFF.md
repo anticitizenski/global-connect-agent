@@ -2,6 +2,31 @@
 
 Обновлено: вс 29.11.2026, 11:15 (редизайн по Tahtasi, палитра — монохром). Чат дизайна (окно Claude 4, Payment). План: `~/.claude/plans/users-selim-downloads-2026-11-28-21-22-memoized-taco.md`.
 
+## Итог фронта от Максима (29.11, 15:15) — читать первым
+
+Дизайн закончен, дальше макет ведёт Селим: живые данные (его раздел «Живые данные и название muztahtasi» ниже).
+Всё, что сделано в дизайне, уже в `main` в этой папке; ниже — карта, чтобы ничего не искать.
+
+**Запуск:** `cd mockup && npm install && npm run dev` → http://127.0.0.1:4810 · сборка `npm run build` проходит.
+
+**Каркас** (`src/components/Shell.tsx`, `shell.css`): верхней полосы нет; слева узкая полоса Run · Customer · Proof ·
+Presenter. Вкладок состояний нет нигде (`SectionBar` показывает только переключатель Sample / Live trace, если есть след).
+
+| Экран | Что на нём | Файлы | Данные (образец → заменить) |
+|---|---|---|---|
+| Run · Launch | путь «1 Campaign → 2 Lead base → START», загрузка файлов (список, без разбора), START перелетает в значок Agent | `Launch.tsx`, `launch.css` | `data/event.json`, `data/leads.json` |
+| Run · Live run | 4 колонки (Sold · Thinking · Human gate · Not contacted), карточки появляются в своей колонке, при наведении — готовность и почему здесь; клик → клиент | `Run.tsx`, `run.css` (живой режим — `LiveRun.tsx`) | `data/leads.json` → живой адаптер |
+| Customer · Conversation | полоса клиента (согласия, этап CRM); чат шагами готовности с прилипающими заголовками (цвета колонок Live run), строка шагов над чатом; «Why» на каждом ответе агента → боковая панель; «Why» на «стоп» → карточка Silence; справа «Known at decision time» | `Lead.tsx`, `lead.css`, `WhyPanel.tsx`, `whypanel.css`, `readiness/model.ts` (живой — `LiveLead.tsx`) | `data/stories.ts` (реплики, `p`, `stamps`), `data/story.ts` (`TURNS`, тип `Turn` = одно решение Minion), `data/sampleTurn.ts` (образец решения, где нет следа — убрать, когда есть живой) |
+| Боковая панель «Why» | Imagine (дерево вниз: ответы → шесть типов клиента → исход, «N/6 buy · 0.41 yes»), Compare (полоса исходов), Choose (готовность против линии оффера, что её сдвинуло, решение) | `WhyPanel.tsx` | `Turn` из следа (`CONTRACT.md`) |
+| Customer · Receipt | лента действий с ID сервера, полный размер, прокрутка; открывается кнопкой «Open the receipt» | `Receipt.tsx`, `receipt.css` | `data/receipts.ts` |
+| Proof | одна страница, три блока с «How to read»: правила (модель → правило → что получил клиент), граница полномочий (сам / человек, задачи CRM), арена (раунд в четырёх шагах) | `proof-test/*.tsx` (старые разделы в `Guard/Handoff/Arena/Wall.tsx` не показываются) | `data/guard.ts`, `data/handoffs.ts`, `data/arena.ts`, `data/evidence.json` |
+
+**Старые адреса** `#/customer/<story>/grow|converge|chosen|offer|silent` открывают разговор с панелью на нужном шаге —
+так работает презентация (клавиша P, 14 шагов, `presenter/script.ts`). Экран `Foresight.tsx` больше не используется.
+
+**Что в макете ещё образец** (помечено на экране «sample»): готовность в карточке на доске, решения «Why» вне двух
+записанных у Cem, 25 клиентов на доске. Честность: готовность — оценка 0–1, не вероятность; цены только из `/quotes`.
+
 ## Что это
 
 Рабочий макет консоли агента для жюри: Vite + React 19 + TypeScript, GSAP 3.15, Motion, d3-shape. Только ноутбук.

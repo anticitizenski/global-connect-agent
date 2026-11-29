@@ -126,5 +126,6 @@ import { useData } from './store';
 export function useMode(): 'live' | 'sample' {
   const d = useData();
   const l = useLive();
-  return d.mode === 'live' && l.up === true ? 'live' : 'sample';
+  // live only when the adapter can actually read a run (on a machine without a working key it answers with run_id null)
+  return d.mode === 'live' && l.up === true && !!l.status?.run?.run_id ? 'live' : 'sample';
 }
