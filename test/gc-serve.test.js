@@ -740,3 +740,30 @@ test('outage retry: a reply the server took but did not confirm is not sent agai
   assert.equal(w.outbound('lead_019').length, afterLost, 'the server shows the reply, so it is not sent a second time');
   await p.stop();
 });
+
+// 29.11: six investors had one call each at 10:58 that the watcher never answered (the disk with the repo dropped out);
+// the server shows the call, so every later process counted them as contacted and never offered them anything.
+// --rework works such leads once more, once, with every rule intact.
+test('--rework works a listed lead once more (a call our side cut short), once only; a lead with an order is never reworked', async () => {
+  const w = world({ kind: 'hidden', runId: 'run_rework' });
+  const dir = tmpDir();
+  const p1 = watcher(w, dir, { leads: ['lead_019', 'lead_014'] });
+  assert.ok((await p1.runOnce()).ok);
+  await p1.stop();
+  const sims = id => w.sims(id).length + w.outbound(id).length; // contacts: calls and written messages
+  const before = { a: sims('lead_019'), b: sims('lead_014') };
+  const hasOrder = id => w.twin.state.orders && [...(w.twin.state.orders.values ? w.twin.state.orders.values() : w.twin.state.orders)].some(o => o.lead_id === id && o.state !== 'cancelled');
+  const p2 = watcher(w, dir, { leads: ['lead_019', 'lead_014'], rework: ['lead_019', 'lead_014'] });
+  assert.ok((await p2.runOnce()).ok);
+  await p2.stop();
+  for (const [id, k] of [['lead_019', 'a'], ['lead_014', 'b']]) {
+    if (hasOrder(id)) assert.equal(sims(id), before[k], `${id} has an order: not reworked`);
+    else assert.equal(sims(id), before[k] + 1, `${id} was worked once more`);
+  }
+  const after2 = { a: sims('lead_019'), b: sims('lead_014') };
+  const p3 = watcher(w, dir, { leads: ['lead_019', 'lead_014'], rework: ['lead_019', 'lead_014'] });
+  assert.ok((await p3.runOnce()).ok);
+  await p3.stop();
+  assert.deepEqual({ a: sims('lead_019'), b: sims('lead_014') }, after2, 'a lead is reworked once per run, not at every restart');
+  assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
+});

@@ -106,6 +106,9 @@ function parseArgs(argv) {
     else if (k === '--concurrency') a.concurrency = Math.min(16, Math.floor(num(k, v(), 1)));
     else if (k === '--order') a.order = v().split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
     else if (k === '--skip-sold-out') a.skipSoldOut = true;
+    // --rework lead_a,lead_b: these leads are worked once more by this process (a call our side cut short: the watcher
+    // died, a false reset). Every rule still applies: consent read fresh, no contact after a stop or a no, one order.
+    else if (k === '--rework') a.rework = String(v()).split(',').map(x => x.trim()).filter(Boolean);
     else if (k === '--persona') a.persona = v();
     else if (k === '--persona-pool') a.personaPool = v().split(',').map(s => s.trim()).filter(Boolean);
     else if (k === '--leads') a.leads = v().split(',').map(s => s.trim()).filter(Boolean);
@@ -601,6 +604,11 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     // A call on the server, no written message of ours after it and no order: its recap may still be owed (the send was
     // refused or failed, or the process stopped between the call and the recap). Checked once after the reconcile.
     if (v.sessions > 0 && v.outbound === 0 && !v.order && L.recap_checked !== RECAP_PASS) L.recap_check = true;
+    if (opt.rework && opt.rework.includes(leadId) && !v.order && !L.reworked && !L.capped && !(L.closed || []).includes('all')) {
+      L.done = false; L.reason = 'rework_requested'; L.reworked = stamp(); L.attempts = 0;
+      record(c, { lead: leadId, action: 'rework_requested', outbound: v.outbound, sessions: v.sessions });
+      return v;
+    }
     if (!L.done && (contacts > 0 || v.order)) {
       L.done = true;
       L.reason = v.order ? 'reconciled_order_exists' : 'reconciled_already_contacted';
