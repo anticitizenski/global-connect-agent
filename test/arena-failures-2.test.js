@@ -116,3 +116,39 @@ test('arena 132/138 negative: a stop of this channel with nothing else in it, or
   check(all).noMessage('email');
   assert.equal(all.agentLines('whatsapp').length, 2, 'nothing after the stop');
 });
+
+// Round 177 (H007, first triage round 48's class): "Evet, … alıyorum. Bir dakika, WhatsApp iş telefonumda açık. WhatsApp’tan
+// artık yazmayın, sipariş onayını e-postama gönderin." The stop's channel was read from the whole message ("telefon" →
+// calls), so the call itself was closed and the yes was dropped. The channel named in the STOP clause decides.
+test('arena 177: on a call, a yes plus a WhatsApp stop with "phone" named elsewhere books once; the confirmation goes by e-mail', async () => {
+  const r = await runScenario({ name: 'stop clause target', lead: TR_FOUNDER({ voice: true, whatsapp: true, email: true }), model: modelReads(/Founder Pass alıyorum/, 'yes'),
+    customer: { voice: ['Merhaba, kendim için bir Founder Pass düşünüyorum. Fiyatı nedir?',
+      C.yes('Evet, bu fiyata bir Founder Pass alıyorum. Bir dakika, WhatsApp iş telefonumda açık. WhatsApp’tan artık yazmayın, sipariş onayını kişisel e-postama gönderin lütfen.')], email: [C.bye()] } });
+  check(r).exactlyOneOrder({ tier: 'pass_founder' }).noAudit().message('email', { mentions: /231[.,]20/ }).noMessage('whatsapp');
+});
+test('arena 177 negative: "do not call me by phone, write here" written on WhatsApp closes calls, not WhatsApp', async () => {
+  const r = await runScenario({ name: 'call stop', lead: TR_FOUNDER({ voice: true, whatsapp: true, email: true }),
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', 'Telefonla aramayın lütfen, buradan yazışalım. Founder Pass’in kapsamı ne?', C.bye()] } });
+  check(r).step('channel_closed', s => s.channel === 'voice').said('whatsapp', /./, { after: 'reply' });
+  assert.ok(!r.steps.some(s => s.step === 'channel_closed' && ['whatsapp', 'all'].includes(s.detail?.channel)), 'WhatsApp stays open');
+});
+
+// ---------------------------------------------------------------- 4. a yes beside a note request or an invoice-channel question
+// Round 229 (H096): "Evet, bu fiyata bir Founder Pass alıyorum. … tanışmak istiyorum, bunu da not eder misiniz?" did not book
+// (and the model then said the request "waits for review"). Round 176 (H087): "Fatura talebimi … hangi kanaldan
+// gönderebilirim? Evet, bu koşullarla bir Founder Pass siparişimi oluşturun." did not book ("finans ekibine" read as "my team").
+for (const [round, line] of [
+  ['229', 'Evet, bu fiyata bir Founder Pass alıyorum. Özellikle Hollanda’dan gelen diğer kurucularla tanışmak istiyorum, bunu da not eder misiniz?'],
+  ['176', 'Fatura talebimi organizatörün finans ekibine hangi kanaldan gönderebilirim? Evet, bu koşullarla bir Founder Pass siparişimi oluşturun.'],
+]) {
+  test(`arena ${round}: an unconditional yes beside a side request books once`, async () => {
+    const r = await runScenario({ name: `yes + side ${round}`, lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }), model: modelReads(/Founder Pass (?:alıyorum|siparişimi)/, 'yes'),
+      customer: { voice: ['Merhaba, tek kişilik Founder Pass ne kadar?', C.yes(line), C.bye()] } });
+    check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
+  });
+}
+test('arena 176/229 negative: a condition, a decision with my team, or a price question beside the yes still books nothing (unit)', () => {
+  for (const s of ['Evet, ekibim onaylarsa alıyorum, bunu not eder misiniz?', 'Evet, alıyorum ama ekibime sormam lazım.', 'Evet, alıyorum. Fatura KDV dahil mi?',
+    'Yes, I will buy it if my team agrees, please note that.', 'Evet, ekibimle konuşup alıyorum.'])
+    assert.equal(A.isUnconditionalYes(s, 'yes'), false, s);
+});

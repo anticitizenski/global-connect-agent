@@ -33,7 +33,11 @@ function foldStop(text) {
 }
 // Which channel a channel-level stop is about: "do not call me" → voice, "do not text me" → whatsapp, otherwise the current one.
 function stopTarget(text, channel) {
-  const t = foldStop(text);
+  // The channel named in the STOP clause decides ("WhatsApp iş telefonumda açık. WhatsApp’tan artık yazmayın, onayı
+  // e-postama gönderin" stops WhatsApp: the phone and the e-mail are named elsewhere). No stop clause: the whole text.
+  const clauses = String(text || '').split(/(?<=[.!?;])\s+|,\s+/u);
+  const stops = clauses.filter(c => hardStop(c) || detectOptOut(c));
+  const t = foldStop(stops.length && stops.length < clauses.length ? stops.join(' ') : text);
   if (/(?<![a-z])(?:call|calling|arama|aramayin|telefon|phone)/.test(t)) return 'voice';
   if (/e-?posta|e-?mail|(?<![a-z])mail/.test(t)) return 'email';
   if (/whatsapp|(?<![a-z])(?:text|texting|message|messaging|mesaj|yazma)/.test(t)) return channel === 'email' ? 'email' : 'whatsapp';

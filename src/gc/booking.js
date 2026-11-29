@@ -73,10 +73,12 @@ const SIDE_TOPIC_RE = new RegExp(W([
   "whatsapp\\w*|e-?posta\\w*|e-?mail\\w*|mail\\w*|arama\\w*|aramak|arayin\\w*|ara(?:mayin|masaniz)\\w*|telefon\\w*|mesaj\\w*|sms|call\\w*|phone\\w*|text(?:ing)?|message\\w*|buradan|bu\\s+kanaldan|here|this\\s+(?:chat|thread|channel)",
   "tesekkur\\w*|sag\\s*ol\\w*|thanks?|thank\\s+you|iyi\\s+gunler\\w*|gorusuruz|have\\s+a\\s+(?:nice|good)\\s+day|bye",
   "fatura\\w*|invoice\\w*|receipt\\w*|makbuz\\w*",
+  // A request to write something down ("bunu da not eder misiniz?", "please note that I want to meet other founders").
+  "not\\s+(?:eder|alir|edebilir|alabilir)\\s*mi\\w*|not\\s+(?:edin|alin)\\w*|kaydeder\\s*mi\\w*|please\\s+note|(?:could|can)\\s+you\\s+note|make\\s+a\\s+note",
 ].join('|')), 'u');
 const SIDE_BLOCK_RE = new RegExp(W([
   "if|unless|but|only|provided|as\\s+long\\s+as|once|eger|sayet|ama|ancak|fakat|yeter\\s+ki|sartiyla|kosuluyla|varsa|olursa|ise",
-  "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekib\\w*|team\\w*|boss|patron\\w*|yonetici\\w*|manager",
+  "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekibim\\w*|(?:my|our)\\s+team\\w*|boss|patron\\w*|yonetici\\w*|manager",
 ].join('|')), 'u');
 const CONDITIONAL_SUFFIX_RE = /[a-z]{2,}(?:rs|ys|ys)[ae](?:niz|m|k|n|lar)?(?![a-z])/u;
 // Where the order confirmation should go ("onayı e-postama gönderin", "Onayı e-postayla gönderir misiniz?", "send the
