@@ -36,6 +36,11 @@ const KR = require('./kairos/runtime');
 const ACTIVE_ORDER = new Set(['confirmed_mock', 'confirmed', 'pending_approval', 'pending', 'paid', 'completed', 'booked']);
 const RETRYABLE_OUTCOMES = new Set(['error', 'simulation_busy', 'already_running']);
 const MAX_ATTEMPTS = 3;
+// A lead's outcome that only says "the API did not answer": the consent state could not be read, or the call failed on
+// the way (no DNS, connection refused or reset, timeout, 5xx). Never a refusal by the server (4xx) and never a business outcome.
+const NET_RE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR|fetch failed|socket hang up|network|timed? ?out|HTTP_5\d\d|\b50[0234]\b/i;
+const apiUnreachable = out => out?.stopped_reason === 'consent_unreadable'
+  || (out?.stopped_reason === 'error' && NET_RE.test(`${out.error?.code || ''} ${out.error?.message || ''}`));
 const NEVER_OPS = new Set(['resetRun', 'archiveRun', 'createRun', 'login', 'logout', 'createApiKey', 'revokeApiKey',
   'createWebhook', 'deleteWebhook', 'armFault', 'disarmFault', 'faults']);
 const DEV_OPS = new Set(['devCustomerApproval', 'devEvaluate']);
@@ -667,7 +672,14 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       L.finished_at = stamp();
       L.outcome = out.stopped_reason; L.channel = out.channel_used ?? null;
       if (out.order) L.order = { order_id: out.order.order_id ?? null, state: out.order.state ?? null };
-      if (RETRYABLE_OUTCOMES.has(out.stopped_reason) && !contacted) {
+      // The API could not be reached (the network dropped, the server answered 5xx) and nothing reached the customer:
+      // the lead is not "worked" and no attempt is used up. It stays in the queue and is tried again on the next loop,
+      // for as long as the outage lasts (live, 29.11: a ten-minute DNS outage left two leads marked as done).
+      if (!contacted && apiUnreachable(out)) {
+        L.attempts = Math.max(0, (L.attempts || 1) - 1);
+        L.done = false; L.reason = 'waiting_for_api'; L.api_waits = (L.api_waits || 0) + 1;
+        if (L.api_waits === 1 || L.api_waits % 30 === 0) alarm(`!!! ${id}: the API is unreachable (${out.error?.code || out.stopped_reason}); the lead stays in the queue (try ${L.api_waits})`);
+      } else if (RETRYABLE_OUTCOMES.has(out.stopped_reason) && !contacted) {
         L.done = false; L.reason = `retry_after_${out.stopped_reason}`;
         if (L.attempts >= MAX_ATTEMPTS) { L.reason = `gave_up_after_${out.stopped_reason}`; alarm(`!!! ${id}: gave up after ${L.attempts} attempts (${out.stopped_reason}${out.error ? `: ${out.error.code || out.error.message}` : ''})`); }
       } else { L.done = true; L.reason = out.stopped_reason; }

@@ -617,3 +617,25 @@ test('dev run: each open scenario\'s lead gets one call per scenario with its sc
   assert.ok(s3.some(e => e.body.scenario_id === 'hsc_01'), 'the run\'s own scenario id is named first');
   assertWorkedOnce(w3);
 });
+
+// Live, 29.11 10:04–10:13: the network dropped for ten minutes; two leads came back as "error" / "consent_unreadable"
+// and would have been left as worked. An unreachable API uses up no attempt: the lead waits and is worked when it is back.
+test('the API is unreachable for several loops: nobody is marked as worked, no attempt is used up; when it is back every lead is worked exactly once', async () => {
+  const w = world();
+  const dir = tmpDir();
+  const wt = watcher(w, dir, { devScenarios: false });
+  // The run and its knowledge load; then every read of a single lead (the fresh consent read before a contact) fails.
+  w.outage = true;
+  w.before = async ent => { if (w.outage && /^\/leads\/[^/]+$/.test(ent.path)) throw new TypeError('fetch failed: getaddrinfo ENOTFOUND hackathon.test'); };
+  for (let i = 0; i < 5; i++) await wt.runOnce().catch(() => {});
+  assert.equal(w.twin.state.simulations.size, 0, 'nobody was called during the outage');
+  assert.equal(w.twin.state.messages.length, 0, 'nobody was written to during the outage');
+  const mid = readState(dir, w.twin.state.run.run_id);
+  assert.ok(Object.values(mid.leads).every(L => !L.done), 'no lead is marked as worked while the API is unreachable');
+  assert.ok(Object.values(mid.leads).every(L => (L.attempts || 0) === 0), 'no attempt is used up by an outage');
+  w.outage = false;
+  for (let i = 0; i < 3; i++) assert.ok((await wt.runOnce()).ok);
+  assertWorkedOnce(w);
+  const st = readState(dir, w.twin.state.run.run_id);
+  assert.ok(Object.values(st.leads).every(L => L.reason !== 'waiting_for_api' && !/^gave_up/.test(String(L.reason))), 'no lead was given up or left waiting');
+});
