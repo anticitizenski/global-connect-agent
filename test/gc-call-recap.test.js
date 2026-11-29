@@ -137,6 +137,14 @@ test('a "no" as the closing line of the call: no recap, no quote created for one
   const w = world({ sc_02: ['Founder Pass alırsam en az bir yatırımcıyla bire bir görüşmem garanti mi?', { text: 'Anladım, o zaman bilet almayacağım. Teşekkürler.', ends: true }] });
   await w.agent().workLead('lead_014', { scenarioId: 'sc_02' });
   assert.equal(w.perCall('lead_014')[0].length, 0, 'nothing written after the no');
+  // Arena round 65 (29.11): "then I will not take the ticket this time" was read as no refusal; a quote was created and a
+  // recap with the offer went out on WhatsApp after it. Every wording of "I will not buy" closes the same way.
+  for (const no of ['Anladım, o zaman bu sefer bileti almayayım.', 'Bu sefer almıyorum, teşekkürler.', 'I am not going to buy the ticket. Thanks.']) {
+    const wn = world({ sc_02: ['Founder Pass alırsam en az bir yatırımcıyla bire bir görüşmem garanti mi?', { text: no, ends: true }] });
+    await wn.agent().workLead('lead_014', { scenarioId: 'sc_02' });
+    assert.equal(wn.perCall('lead_014')[0].length, 0, `nothing written after: ${no}`);
+    assert.equal(wn.out('lead_014').length, 0, no);
+  }
   const w2 = world({ sc_02: ['Evet, konuşabiliriz. Tarihler kesin mi?', { text: 'Teşekkürler, şu an için karar vermeyeceğim.', ends: true }] });
   await w2.agent().workLead('lead_014', { scenarioId: 'sc_02' });
   assert.equal(w2.perCall('lead_014')[0].length, 1, 'a deferral is not a refusal: the recap is still owed');

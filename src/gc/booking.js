@@ -49,16 +49,18 @@ const ORDER_TOPIC = {
   change: new RegExp(W("yukselt\\w*|upgrade\\w*|degistir\\w*|switch\\w*|change\\w*|another|one\\s+more|bir\\s+(?:bilet|tane)\\s+daha|daha\\s+fazla\\s+bilet|kisi\\s+olalim|(?:\\d+|iki|uc|dort|bes|two|three|four|five)\\s+(?:bilet|kisi|tickets?|people|seats?)"), 'u'),
 };
 
+// "Bu sefer bileti almayayım" (arena round 65 of 29.11: read as no refusal, a recap with the offer went out after it),
+// "almıyorum", "I'm not going to buy" are refusals too.
 // An actual refusal: the customer declines the purchase (not merely the timing). A line with one of these is a "no" even
 // when it also defers ("şimdilik ilgilenmiyorum", "no thanks, maybe later"). "Acele etmek istemiyorum" (no rush) is not one.
 const DECLINE_RE = new RegExp(W([
-  "ilgilenmiyorum|ilgilenmiyoruz|ilgimi\\s+cekmiyor|(?:satin\\s+)?(?:almak|katilmak|gelmek)\\s+istemiyor(?:um|uz)|almayacagim|almayacagiz|almayi\\s+dusunmuyorum|vazgec(?:tim|iyorum|tik|iyoruz)|bana\\s+gore\\s+degil",
-  "not\\s+(?:really\\s+)?interested|no\\s+longer\\s+interested|no\\s+thanks?|(?:i|we)\\s*(?:'ll|\\s+will)\\s+pass|pass\\s+for\\s+now|not\\s+for\\s+me|(?:i|we)\\s*(?:won'?t|will\\s+not)\\s+(?:buy|book|take|attend|come)|(?:i|we)\\s+(?:don'?t|do\\s+not)\\s+want\\s+(?:it|to\\s+buy|the\\s+ticket|a\\s+ticket)",
+  "ilgilenmiyorum|ilgilenmiyoruz|ilgimi\\s+cekmiyor|(?:satin\\s+)?(?:almak|katilmak|gelmek)\\s+istemiyor(?:um|uz)|almayacagim|almayacagiz|almayayim|almayalim|almiyorum|almiyoruz|almayi\\s+dusunmuyorum|vazgec(?:tim|iyorum|tik|iyoruz)|bana\\s+gore\\s+degil",
+  "not\\s+(?:really\\s+)?interested|no\\s+longer\\s+interested|no\\s+thanks?|(?:i|we)\\s*(?:'ll|\\s+will)\\s+pass|pass\\s+for\\s+now|not\\s+for\\s+me|(?:i|we)\\s*(?:won'?t|will\\s+not)\\s+(?:buy|book|take|attend|come)|(?:i|we)\\s*(?:'m|\\s+am|'re|\\s+are)\\s+not\\s+(?:going\\s+to|gonna)\\s+(?:buy|book|take\\s+(?:it|the\\s+ticket)|attend|come)|(?:i|we)\\s+(?:don'?t|do\\s+not)\\s+want\\s+(?:it|to\\s+buy|the\\s+ticket|a\\s+ticket)",
 ].join('|')), 'u');
 const NO_RUSH_FOLDED_RE = /acele\s+(?:karar\s+vermek|etmek)\s+istem\w*|(?:don'?t|do\s+not)\s+want\s+to\s+rush/gu;
 // Not wanting a SECOND / extra ticket ("İkinci bir bilet almak istemiyorum", "başka bilet almak istemiyorum") declines a
 // duplicate, not the purchase: the customer keeps the one they have or are buying.
-const EXTRA_TICKET_FOLDED_RE = /(?:ikinci|baska|ek|yeni|fazladan|bir\s+(?:tane|bilet)\s+daha)\s+(?:bir\s+)?(?:bilet\w*|pass\w*|siparis\w*)\s+(?:daha\s+)?(?:satin\s+)?almak\s+istemiyor\w*/gu;
+const EXTRA_TICKET_FOLDED_RE = /(?:ikinci|baska|ek|yeni|fazladan|bir\s+(?:tane|bilet)\s+daha)\s+(?:bir\s+)?(?:bilet\w*|pass\w*|siparis\w*)\s+(?:daha\s+)?(?:satin\s+)?(?:almak\s+istemiyor\w*|almayay?im|almayalim|almiyor\w*|almayacag\w*)/gu;
 const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, ' ').replace(EXTRA_TICKET_FOLDED_RE, ' '));
 // "Ortağım da onayladı; evet, alıyorum." / "My co-founder approved, yes, let's proceed.": the other person's decision is
 // already made (past tense), so nothing is put off and nothing is conditional. "Ortağım onaylarsa" / "will approve" /
