@@ -26,9 +26,11 @@
   .rn-kpis { gap: 16px; }
   .rn-kpi-v { font-size: var(--type-entity-title) !important; }
 
-  /* Launch: cards stacked, START between them */
-  .la-body { grid-template-columns: minmax(0, 1fr) !important; }
-  .la-center { padding: 8px 0; }
+  /* Launch: pickers stacked full width, dropdowns as wide as their picker, START below */
+  .la-body { justify-content: flex-start; gap: 24px; padding: 8px 0 0; }
+  .la-pickers { grid-template-columns: minmax(0, 1fr) !important; }
+  .la-pop, .la-pop-end { width: 100%; left: 0; right: auto; }
+  .la-chips { grid-template-columns: minmax(0, 1fr) !important; }
 
   /* Conversation: lead summary, feed, readiness, facts */
   .ld-body { grid-template-columns: minmax(0, 1fr) !important; }
