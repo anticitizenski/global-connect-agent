@@ -1,12 +1,17 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Phone, MessageCircle, Mail, Check, X, Server, Cpu, User } from 'lucide-react';
-import { line as d3line, area as d3area, curveMonotoneX } from 'd3-shape';
 import { go, type Route } from '../lib/store';
 import { gsap, D, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import { STORIES, langOf, type Story } from '../data/stories';
 import { TURNS, type Line, type Stamp } from '../data/story';
 import { Monogram } from '../components/ui';
+import { Segmented } from '../components/Segmented';
+import { readinessModel } from './readiness/model';
+import type { Variant } from './readiness/types';
+import { variantA } from './readiness/variant-a';
+import { variantB } from './readiness/variant-b';
+import { variantC } from './readiness/variant-c';
 import './lead.css';
 
 const CH_ICON = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
@@ -28,47 +33,36 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
   return w;
 }
 
-const START_P = 0.05;
-const TH = 168;
-const PAD_L = 40, PAD_R = 24, PAD_T = 22, PAD_B = 22;
+const VARIANTS: Record<Variant['key'], Variant> = { a: variantA, b: variantB, c: variantC };
+const VARIANT_OPTS = (['a', 'b', 'c'] as const).map((k) => ({ value: k, label: `${k.toUpperCase()} · ${VARIANTS[k].label}` }));
+/** which readiness variant to show: ?rv=a|b|c in the address, else the last one picked here */
+function firstVariant(): Variant['key'] {
+  const q = new URLSearchParams(location.search).get('rv');
+  if (q === 'a' || q === 'b' || q === 'c') return q;
+  try { const v = localStorage.getItem('ld-rv'); if (v === 'a' || v === 'b' || v === 'c') return v; } catch { /* no storage */ }
+  return 'a';
+}
 
 function LeadView({ story }: { story: Story }) {
   const scope = useRef<HTMLDivElement>(null);
-  const tideRef = useRef<HTMLDivElement>(null);
-  const tw = useWidth(tideRef);
-  const series = useMemo(() => {
-    let p = START_P;
-    return story.lines.map((l) => { if (typeof l.p === 'number') p = l.p; return p; });
-  }, [story]);
-  const xs = useMemo(() => story.lines.map((_, i) => (tw ? PAD_L + (i / Math.max(1, story.lines.length - 1)) * (tw - PAD_L - PAD_R) : 0)), [tw, story]);
-  const y = (p: number) => PAD_T + (1 - p) * (TH - PAD_T - PAD_B);
-  const pts = series.map((p, i) => [xs[i], y(p)] as [number, number]);
-  const pathD = tw ? d3line().curve(curveMonotoneX)(pts) ?? '' : '';
-  const areaD = tw ? d3area().curve(curveMonotoneX).y0(y(0))(pts) ?? '' : '';
-  const offerIdx = story.offerAt ? story.lines.findIndex((l) => l.id === story.offerAt) : -1;
-  // the stopping rule: the offer line starts high and falls as the conversation goes on
-  const thr = story.lines.map((_, i) => story.threshold + 0.08 - 0.16 * (i / Math.max(1, story.lines.length - 1)));
-  const thrD = tw ? d3line().curve(curveMonotoneX)(thr.map((v, i) => [xs[i], y(v)] as [number, number])) ?? '' : '';
-  // what moved readiness: every customer line, with the value before and after it
-  const changes = useMemo(() => story.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.by === 'customer' && typeof l.p === 'number')
-    .map(({ l, i }) => ({ id: l.id, i, from: i > 0 ? series[i - 1] : START_P, to: series[i], quote: l.en ?? l.text })), [story, series]);
-  // the readout above the chart, as it stood after each line
-  const statusAt = series.map((p, i) => (offerIdx >= 0 && i >= offerIdx ? `Offer made at ${series[offerIdx].toFixed(2)}` : p >= thr[i] ? 'Above the offer line' : 'Below the offer line'));
-  const last = series.length - 1;
+  const feedRef = useRef<HTMLDivElement>(null);
+  const fw = useWidth(feedRef);
+  const [vk, setVk] = useState<Variant['key']>(firstVariant);
+  const V = VARIANTS[vk];
+  const rv = useMemo(() => readinessModel(story), [story]);
+  const pick = (k: Variant['key']) => { setVk(k); try { localStorage.setItem('ld-rv', k); } catch { /* no storage */ } };
 
   useScene(`lead/${story.key}`, scope, (tl) => {
-    if (!tw) return;
+    if (!fw) return;
     const q = gsap.utils.selector(scope);
-    const list = q('.ld-list')[0] as HTMLElement;
     const viewport = q('.ld-feed')[0] as HTMLElement;
     const vh = viewport.clientHeight;
+    viewport.scrollTop = 0;
     const factsEl = q('.ld-facts')[0] as HTMLElement;
     if (factsEl) factsEl.dataset.overflow = factsEl.scrollHeight > factsEl.clientHeight + 2 ? '1' : '0';
     rise(tl, q('.ld-head > *'), 0);
     rise(tl, q('.ld-strip > *'), 0.1, { stagger: 0.06 });
     rise(tl, q('.ld-right-head'), 0.25);
-    tl.fromTo(q('.ld-tide-thresh, .ld-tide-axis'), { autoAlpha: 0 }, { autoAlpha: 1, duration: D.medium }, 0.3);
-    const clip = q('.ld-clip rect')[0];
     let t = 0.7;
     story.lines.forEach((l, i) => {
       const el = q(`.ld-line[data-id="${l.id}"]`)[0] as HTMLElement;
@@ -81,32 +75,22 @@ function LeadView({ story }: { story: Story }) {
         tl.to(g, { autoAlpha: 0, scale: 0.98, duration: D.small }, t + 1.35);
         t += 1.35;
       }
-      // keep the newest line in view
+      // keep the newest line in view: the chat scrolls (and stays scrollable by hand afterwards)
       const bottom = el.offsetTop + el.offsetHeight + 24;
-      const shift = Math.min(0, vh - bottom);
-      tl.to(list, { y: shift, duration: 0.6, ease: 'move' }, t - 0.1);
+      tl.to(viewport, { scrollTop: Math.max(0, bottom - vh), duration: 0.6, ease: 'move' }, t - 0.1);
       tl.fromTo(el, { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: D.medium, ease: 'out' }, t);
       if (l.ghost) {
         tl.fromTo(q(`.ld-line[data-id="${l.id}"] .ld-pred`), { scale: 1.06, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.16, ease: 'out' }, t + 0.45);
       }
       const stamps = q(`.ld-line[data-id="${l.id}"] .ld-stamp`);
       if (stamps.length) tl.fromTo(stamps, { scale: 1.06, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.16, stagger: 0.22, ease: 'out' }, t + 0.35);
-      // tide follows the conversation
-      if (clip) tl.to(clip, { attr: { width: xs[i] + 10 }, duration: 0.6, ease: 'soft' }, t);
-      tl.to(q('.ld-tide-cursor'), { x: xs[i], duration: 0.6, ease: 'soft' }, t);
-      tl.to(q(`.ld-tide-dot[data-i="${i}"]`), { autoAlpha: 1, duration: D.small }, t + 0.35);
-      // the readout and the list of what moved it follow the conversation
-      tl.set(q('.ld-now-v'), { textContent: series[i].toFixed(2) }, t + 0.35);
-      tl.set(q('.ld-now-state'), { textContent: statusAt[i] }, t + 0.35);
-      const chg = q(`.ld-chg[data-at="${l.id}"]`);
-      if (chg.length) tl.fromTo(chg, { autoAlpha: 0, x: 8 }, { autoAlpha: 1, x: 0, duration: D.medium, ease: 'out' }, t + 0.35);
-      if (i === offerIdx) {
-        tl.fromTo(q('.ld-tide-coin'), { autoAlpha: 0 }, { autoAlpha: 1, duration: D.medium }, t + 0.4);
-        tl.fromTo(q('.ld-tide-coin circle'), { attr: { r: 0 } }, { attr: { r: 11 }, duration: D.medium, ease: 'out' }, t + 0.4);
-      }
+      // readiness, wherever the variant shows it (see readiness/types.ts)
+      const rvEls = q(`[data-rv-at="${l.id}"]`);
+      if (rvEls.length) tl.fromTo(rvEls, { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: D.medium, stagger: 0.05, ease: 'out' }, t + 0.3);
+      tl.set(q('[data-rv-now]'), { textContent: rv.series[i].toFixed(2) }, t + 0.35);
+      tl.set(q('[data-rv-state]'), { textContent: rv.statusAt[i] }, t + 0.35);
       const facts = q(`.ld-fact[data-at="${l.id}"]`);
       if (facts.length) tl.fromTo(facts, { autoAlpha: 0, x: 10 }, { autoAlpha: 1, x: 0, duration: D.medium, stagger: 0.12 }, t + 0.25);
-      tl.set(q('.ld-asof b'), { textContent: l.id }, t + 0.2);
       const flips = q(`.ld-chans [data-flip="${l.id}"]`);
       if (flips.length) tl.set(flips, { attr: { 'data-on': '0' } }, t + 0.5);
       const stage = q(`.ld-crm li[data-at="${l.id}"]`);
@@ -114,17 +98,22 @@ function LeadView({ story }: { story: Story }) {
       t += 0.85 + stamps.length * 0.22 + (l.text.length > 140 ? 0.35 : 0);
     });
     tl.fromTo(q('.ld-verdict'), { autoAlpha: 0, scale: 0.94 }, { autoAlpha: 1, scale: 1, duration: D.medium, ease: 'out' }, t);
-  }, [tw, story]);
+  }, [fw, story, vk]);
 
   const consentFlip = story.key === 'optout' ? 'o5' : undefined;
   const stages = stageList(story);
+  // with a gutter, every chat row is [gutter | content]
+  const row = (key: string, i: number, kind: 'line' | 'pass', node: React.ReactNode) => (V.Gutter
+    ? <div key={key} className="ld-row" style={{ gridTemplateColumns: `${V.gutterWidth ?? 56}px minmax(0, 1fr)` }}><div className="ld-gutter">{V.Gutter({ rv, i, kind })}</div><div className="ld-cell">{node}</div></div>
+    : <Fragment key={key}>{node}</Fragment>);
 
   return (
-    <div className="ld" ref={scope}>
+    <div className="ld" ref={scope} data-rv={vk}>
       <header className="ld-head">
         <div className="fs-title">
           <h1>{story.title}</h1>
         </div>
+        <Segmented label="Readiness layout" size="sm" options={VARIANT_OPTS} value={vk} onChange={pick} />
       </header>
 
       <div className="ld-body">
@@ -153,79 +142,22 @@ function LeadView({ story }: { story: Story }) {
             <ol className="ld-crm" aria-label="CRM stage">
               {stages.map((s) => <li key={s.name} data-at={s.at} data-done={s.at ? '0' : '1'}><span className="ld-crm-dot" />{s.name}</li>)}
             </ol>
+            {V.Head && <div className="ld-rv-head">{V.Head({ rv })}</div>}
           </div>
 
-          <div className="ld-feed panel" data-clip-ok>
+          <div className="ld-feed panel" data-clip-ok ref={feedRef}>
             <div className="ld-list">
               {story.lines.map((l, i) => {
                 const prev = story.lines[i - 1];
                 return (
                   <Fragment key={l.id}>
-                    {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
-                    {i === 0 && <Divider ch={l.ch} id={l.id} first />}
-                    {l.ghost && <Ghost line={l} />}
-                    <Bubble line={l} lens={story.lens} storyKey={story.key} />
+                    {prev && prev.ch !== l.ch && row(`d-${l.id}`, i, 'pass', <Divider ch={l.ch} id={l.id} />)}
+                    {i === 0 && row(`d0-${l.id}`, i, 'pass', <Divider ch={l.ch} id={l.id} first />)}
+                    {l.ghost && row(`g-${l.id}`, i, 'pass', <Ghost line={l} />)}
+                    {row(`l-${l.id}`, i, 'line', <Bubble line={l} lens={story.lens} storyKey={story.key} addon={V.Addon ? V.Addon({ rv, i }) : null} />)}
                   </Fragment>
                 );
               })}
-            </div>
-          </div>
-          <div className="ld-tide panel">
-            <div className="ld-tide-head">
-              <span className="label">Readiness to buy</span>
-              <span className="ld-now">
-                <b className="ld-now-v mono">{series[last].toFixed(2)}</b>
-                <span className="ld-now-state">{statusAt[last]}</span>
-              </span>
-            </div>
-            <div className="ld-tide-body">
-              <div className="ld-tide-plot" ref={tideRef}>
-                {tw > 0 && (
-                  <svg width={tw} height={TH} className="ld-tide-svg" aria-hidden>
-                    <defs>
-                      <clipPath id="tideClip" className="ld-clip"><rect x="0" y="0" width="0" height={TH} /></clipPath>
-                    </defs>
-                    {[0, 0.5, 1].map((v) => (
-                      <g key={v} className="ld-tide-grid">
-                        <line x1={PAD_L} x2={tw - PAD_R / 2} y1={y(v)} y2={y(v)} />
-                        <text x={PAD_L - 10} y={y(v) + 4} textAnchor="end">{v === 0.5 ? '0.5' : String(v)}</text>
-                      </g>
-                    ))}
-                    <path className="ld-tide-thresh" d={thrD} />
-                    <text className="ld-tide-tlabel" x={xs[last]} y={y(thr[last]) - 8} textAnchor="end">offer line {thr[last].toFixed(2)}</text>
-                    <g clipPath="url(#tideClip)">
-                      <path d={areaD} className="ld-tide-area" />
-                      <path d={pathD} className="ld-tide-line" />
-                    </g>
-                    {pts.map(([px, py], i) => (story.lines[i].by === 'customer' ? (
-                      <g key={i} className="ld-tide-dot" data-i={i} style={{ transformOrigin: `${px}px ${py}px` }}>
-                        <circle cx={px} cy={py} r={5} />
-                        <text x={px} y={py < PAD_T + 20 ? py + 20 : py - 11} textAnchor="middle">{series[i].toFixed(2)}</text>
-                      </g>
-                    ) : null))}
-                    {offerIdx >= 0 && (
-                      <g className="ld-tide-coin" style={{ transformOrigin: `${xs[offerIdx]}px ${y(series[offerIdx])}px` }}>
-                        <circle cx={xs[offerIdx]} cy={y(series[offerIdx])} r={11} />
-                        <text x={xs[offerIdx]} y={y(series[offerIdx]) + 4} textAnchor="middle">$</text>
-                      </g>
-                    )}
-                    <g className="ld-tide-cursor"><line x1={0} x2={0} y1={PAD_T - 8} y2={y(0)} /></g>
-                  </svg>
-                )}
-              </div>
-              <ol className="ld-chgs" aria-label="What moved readiness">
-                <li className="ld-chgs-head label">What moved it</li>
-                {changes.map((c) => {
-                  const d = c.to - c.from;
-                  return (
-                    <li key={c.id} className="ld-chg" data-at={c.id}>
-                      <span className={`ld-delta ${d > 0.005 ? 'up' : d < -0.005 ? 'down' : 'flat'}`}>{d > 0.005 ? '+' : d < -0.005 ? '−' : '±'}{Math.abs(d).toFixed(2)}</span>
-                      <span className="ld-chg-to mono">→ {c.to.toFixed(2)}</span>
-                      <span className="ld-chg-q">“{c.quote}”</span>
-                    </li>
-                  );
-                })}
-              </ol>
             </div>
           </div>
         </section>
@@ -287,7 +219,7 @@ function Ghost({ line }: { line: Line }) {
   );
 }
 
-function Bubble({ line, lens, storyKey }: { line: Line; lens?: 'language'; storyKey: string }) {
+function Bubble({ line, lens, storyKey, addon }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode }) {
   const lang = langOf(line.text);
   const turn = line.by === 'agent' && typeof line.turn === 'number' ? TURNS[line.turn] : null;
   const blocked = turn?.foresight.candidates.find((c) => c.blocked);
@@ -305,6 +237,7 @@ function Bubble({ line, lens, storyKey }: { line: Line; lens?: 'language'; story
         <p className="ld-text">{line.text}</p>
         {line.en && line.en !== line.text && <p className="ld-en">{line.en}</p>}
       </div>
+      {addon}
       {line.ghost && (
         <span className={`ld-pred ${line.ghost.hit ? 'hit' : 'miss'}`}>
           {line.ghost.hit ? <><Check size={12} strokeWidth={3} aria-hidden /> predicted: “{line.ghost.intent}”</> : <><X size={12} strokeWidth={3} aria-hidden /> prediction missed</>}

@@ -37,7 +37,7 @@
   /* Conversation: lead summary, feed, readiness, facts */
   .ld-body { grid-template-columns: minmax(0, 1fr) !important; }
   .ld-crm { margin-left: 0; }
-  .ld-center { grid-template-rows: auto 520px auto !important; }
+  .ld-center { grid-template-rows: auto 560px !important; }
   .ld-line { max-width: 92% !important; }
   .ld-tabs { flex-wrap: wrap; }
 
