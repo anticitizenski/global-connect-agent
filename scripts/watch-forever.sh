@@ -18,7 +18,10 @@ fi
 # Conversations at a time (GC_CONCURRENCY, default 3) and model calls at a time (LLM_CONCURRENCY, default the same).
 # The API allows 600 requests a minute; one conversation needs about 30. GC_EXTRA: more serve.js flags, e.g.
 # GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
+# GC_DECIDER: who picks the move. control = the Kairos decision core, shadow = the hand-written rules while Kairos only
+# records what it would do (the fallback whenever its customer model is out of date).
 CONC="${GC_CONCURRENCY:-3}"
+DECIDER="${GC_DECIDER:-control}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
 # The repo is on an external disk. When that disk drops out and comes back (29.11, twice in three minutes), a process
 # keeps a dead working directory: every relative path fails for good. So the loop does not stand on the disk, enters
@@ -31,8 +34,8 @@ while true; do
   fi
   mkdir -p .runs/serve
   echo $$ > .runs/serve/loop.pid
-  echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD) ---" >> .runs/serve/watch.out
-  /opt/homebrew/bin/node src/gc/serve.js --decider control --lessons src/gc/kairos/lessons.json \
+  echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD), decider $DECIDER ---" >> .runs/serve/watch.out
+  /opt/homebrew/bin/node src/gc/serve.js --decider "$DECIDER" --lessons src/gc/kairos/lessons.json \
     --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
     --max-outbound 10 --grace 60 --evaluate-dev ${=GC_EXTRA} >> .runs/serve/watch.out 2>&1 &
   pid=$!
