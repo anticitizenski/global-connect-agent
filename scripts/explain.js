@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+'use strict';
+
+// Shows how the agent decided, turn by turn, for one customer: after every customer line the readiness to buy, the
+// signals that moved it, the futures it played, the move it chose and why. Reads the decision trace the agent writes
+// while it works (.runs/foresight/<run_id>.jsonl); it calls nothing and changes nothing.
+//
+//   node scripts/explain.js                      the most recent conversation in the newest trace
+//   node scripts/explain.js --lead lead_021      the most recent conversation of that customer
+//   node scripts/explain.js --list               the customers in the trace, with their last move
+//   node scripts/explain.js --dir .runs/foresight --run <run_id>
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const arg = (k, d = null) => { const i = process.argv.indexOf(k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
+const has = k => process.argv.includes(k);
+const pct = x => (typeof x === 'number' ? `${Math.round(x * 100)} %` : '—');
+const bar = (p, n = 20) => { const k = Math.max(0, Math.min(n, Math.round((Number(p) || 0) * n))); return `${'█'.repeat(k)}${'░'.repeat(n - k)}`; };
+const SIGNAL = { s_asks_price: 'asks the price', s_asks_discount: 'asks for a discount', s_states_budget: 'states a budget', s_objection_value: 'objects: price / value',
+  s_objection_travel: 'objects: travel cost', s_objection_time: 'objects: time', s_objection_trust: 'objects: trust', s_conditional_yes: 'a yes with a condition',
+  s_defers: 'puts the decision off', s_stop: 'asks to stop', s_no: 'says no', s_yes: 'says yes', s_asks_question: 'asks a question', s_wants_to_buy: 'wants to buy',
+  s_positive: 'positive remark', s_requests_channel: 'asks for another channel', s_decision_with_other: 'decides with someone else' };
+const MOVE = { discover: 'ASK A QUESTION', answer: 'ANSWER', quote: 'NAME THE PRICE', ask_to_buy: 'ASK FOR THE SALE', follow_up: 'FOLLOW UP IN WRITING', end: 'CLOSE' };
+
+function load(dir, run) {
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl') && !f.startsWith('handoffs-') && !f.startsWith('offline-')); } catch { files = []; }
+  if (run) files = files.filter(f => f.startsWith(run));
+  files = files.map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+  if (!files.length) return { file: null, rows: [] };
+  const file = path.join(dir, files[0].f);
+  const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  return { file, rows };
+}
+
+// One conversation = the customer's decision lines from the last "turn 1" onward (a later call starts at turn 1 again).
+function lastConversation(rows, lead) {
+  const mine = rows.filter(r => r.lead_id === lead);
+  let start = 0;
+  mine.forEach((r, i) => { if (r.decision && Number(r.turn) <= 1) start = i; });
+  return mine.slice(start);
+}
+
+function show(conv, out = console.log) {
+  const first = conv.find(r => r.decision);
+  if (!first) { out('no decision recorded for this customer'); return; }
+  out(`Customer ${first.lead_id}${first.lead_name ? ` · ${first.lead_name}` : ''} · ${first.channel} · ${String(first.at).replace('T', ' ').slice(0, 16)} UTC · Kairos ${first.mode === 'control' ? 'decides' : 'in shadow (the hand-written rules decide)'}`);
+  out('');
+  for (let i = 0; i < conv.length; i++) {
+    const r = conv[i];
+    if (!r.decision) continue;
+    const R = r.readiness || {}, F = r.foresight || {}, D = r.decision;
+    out(`turn ${r.turn}  customer: "${String(r.customer_line || '').replace(/\s+/g, ' ').slice(0, 150)}"`);
+    if (r.customer_line_en && r.customer_line_en !== r.customer_line) out(`        (in English: "${String(r.customer_line_en).replace(/\s+/g, ' ').slice(0, 150)}")`);
+    const fresh = (R.contrib || []).filter(c => String(c.quote || '').slice(0, 40) === String(r.customer_line || '').slice(0, 40));
+    if (fresh.length) out(`        heard:     ${fresh.map(c => `${SIGNAL[c.signal] || c.signal} (${c.delta > 0 ? '+' : ''}${Math.round(c.delta * 100)} pts)`).join(', ')}`);
+    out(`        readiness: ${bar(R.p)} ${pct(R.prev)} → ${pct(R.p)}   (asks when at or above ${pct(R.threshold)})`);
+    const cands = (F.candidates || []).filter(c => !c.blocked).map(c => `${(MOVE[c.move] || c.move).toLowerCase()}: buys in ${pct(c.outcomes?.buy)} of futures`);
+    if (cands.length) out(`        looked ahead: ${F.n_futures} futures, ${F.n_messages} simulated messages, ${F.ms} ms on the local customer model → ${cands.join(' · ')}`);
+    out(`        move:      ${MOVE[D.move] || D.move}${r.legacy_move && r.legacy_move !== D.move ? `   (the hand-written rules would: ${(MOVE[r.legacy_move] || r.legacy_move).toLowerCase()})` : ''}`);
+    out(`        why:       ${D.reason}`);
+    const o = conv.slice(i + 1).find(x => x.kind === 'outcome' && x.turn === r.turn);
+    const pred = r.prediction?.next_customer_en || r.prediction?.next_customer;
+    if (pred) out(`        expected next: "${String(pred).replace(/\s+/g, ' ').slice(0, 110)}"${o ? `  → customer actually: ${o.actual_label}${o.hit ? ' ✓' : ' ✗'}` : ''}`);
+    else if (o) out(`        customer then: ${o.actual_label}`);
+    out('');
+  }
+}
+
+function main() {
+  const dir = path.resolve(arg('--dir', path.join(ROOT, '.runs', 'foresight')));
+  const { file, rows } = load(dir, arg('--run'));
+  if (!file) { console.log(`no decision trace in ${dir}: the agent writes one while it works (serve.js or dev-cycle.js with --decider shadow|control)`); return 1; }
+  const dec = rows.filter(r => r.decision);
+  if (has('--list')) {
+    const by = new Map();
+    for (const r of dec) by.set(r.lead_id, r);
+    console.log(`trace ${path.basename(file)} · ${dec.length} decisions · ${by.size} customers`);
+    for (const [id, r] of [...by].sort()) console.log(`  ${id}  ${String(r.lead_name || '').padEnd(18)} last move: ${(MOVE[r.decision.move] || r.decision.move).toLowerCase()} · readiness ${pct(r.readiness?.p)}`);
+    return 0;
+  }
+  const lead = arg('--lead') || (dec.length ? dec[dec.length - 1].lead_id : null);
+  if (!lead) { console.log('the trace has no decisions yet'); return 1; }
+  console.log(`trace: ${path.relative(ROOT, file)}\n`);
+  show(lastConversation(rows, lead));
+  console.log('Futures are played on a local model of the sandbox customer ("simulated on local twin"); prices and orders always come from the organizers\' server.');
+  return 0;
+}
+
+if (require.main === module) process.exitCode = main();
+module.exports = { lastConversation, show, load };
