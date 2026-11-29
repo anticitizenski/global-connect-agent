@@ -15,14 +15,9 @@ const SUB_DEFAULT: Record<string, string> = { authority: 'map', arena: 'accepted
 // 29.11: Run and Customer have no state tabs any more (Launch → START → Live run; a customer opens from the board,
 // the receipt from the conversation). Proof keeps its section tabs.
 export function SectionBar({ route, extra }: { route: Route; extra?: React.ReactNode }) {
-  if (!extra) return null; // no state tabs anywhere now: Proof is one page too
+  if (!extra) return null; // no section or state tabs anywhere now (Proof is one page too): only the data badge
   return (
     <div className="secbar" role="toolbar" aria-label="Views of this section">
-      {route.screen === 'proof' && (
-        <>
-          <Segmented label="Part" options={PROOF} value={route.state as never} onChange={(v) => go('proof', v)} />
-        </>
-      )}
       {extra && <span className="secbar-extra">{extra}</span>}
     </div>
   );
