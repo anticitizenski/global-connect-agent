@@ -468,8 +468,10 @@ const TOPICS = [
     en: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'en', c.now ?? Date.now())) || 'Refunds follow the event refund policy, which depends on how long before the event you cancel; I will send it to you in writing.',
     tr: c => (c?.knowledge && F().refundAnswer(c.knowledge, 'tr', c.now ?? Date.now())) || 'İade, etkinliğe ne kadar süre kala iptal ettiğinize bağlı olan iade politikasına göre yapılır; size yazılı olarak ileteceğim.' },
   { id: 'travel', re: /uçuş|uçak|otel|konaklama|vize|seyahat|ulaşım|yol\s|flight|hotel|accommodation|lodging|visa|travel|trip|airfare/iu,
-    en: () => `${TRAVEL_LINE.en} The pass covers the event programme: the main stage, the sessions and the networking areas.`,
-    tr: () => `${TRAVEL_LINE.tr} Bilet etkinlik programını kapsar: ana sahne, oturumlar ve networking alanları.` },
+    // The customer's own words (travel cost, trip / seyahat masrafı, yolculuk) are in the answer: a reply is taken as an
+    // answer by the words it shares with the question. No promise about what the trip is worth.
+    en: () => `${TRAVEL_LINE.en} Travel costs are yours to plan. For the trip, the pass covers the event programme: the main stage, the sessions and the networking areas.`,
+    tr: () => `${TRAVEL_LINE.tr} Seyahat masrafı size aittir. Bu yolculukta bilet etkinlik programını kapsar: ana sahne, oturumlar ve networking alanları.` },
   { id: 'speaker', re: /konuşmacı|speaker|keynote|konuş(?:acak|ma\s+yapacak)|will\s+(?:speak|talk|be\s+on\s+stage)|on\s+stage/iu,
     en: () => 'Speaker names are not confirmed yet, so I cannot promise a meeting with a specific speaker; the agenda lists the session titles.',
     tr: () => 'Konuşmacı isimleri henüz kesinleşmedi; belirli bir kişiyle görüşme sözü veremem. Programda oturum başlıkları yer alıyor.' },
@@ -501,7 +503,7 @@ const TOPICS = [
     tr: () => 'Başka etkinliklerle kıyasladığınızda fark, yani bu etkinliği seçmeniz için neden şu: İstanbul’da Türk girişimci ve yatırımcıların bir araya geldiği networking, sınır ötesi girişimcilik odağı ve Startup Showcase.' },
   // "Çok vaktim yok, kısa tutabilir miyiz?" / "I do not have much time, can we keep it short?": a standard objection of
   // the sandbox customer. Without this entry a silent model left only "I don't know that yet", and the customer left.
-  { id: 'limited_time', re: /vakt\p{L}*\s+(?:yok|az|kısıtlı|dar)|kısa\s+tut|kısaca|uzun\s+konuşama|(?:not?|do\s+not|don'?t|don’t)\s+(?:have\s+)?much\s+time|short\s+on\s+time|keep\s+(?:it|this)\s+(?:short|brief)|be\s+brief|in\s+a\s+hurry/iu,
+  { id: 'limited_time', re: /vakt\p{L}*\s+(?:\p{L}+\s+)?(?:yok|az|kısıtlı|dar)|kısa\s+(?:ve\s+öz|tut)|daha\s+kısa|kısaca|uzun\s+konuşama|(?:can(?:'|’)?t|cannot|can\s+not)\s+talk\s+(?:for\s+)?long|(?:not?|do\s+not|don'?t|don’t)\s+(?:have\s+)?much\s+time|short\s+on\s+time|keep\s+(?:it|this)\s+(?:short|brief)|be\s+brief|in\s+a\s+hurry/iu,
     en: c => `Of course, I will keep it short and not take much of your time.${c?.dates ? ` The event is on ${c.dates} in Istanbul` : ' The event is in Istanbul'}${c?.tierName ? `, and the pass that fits you is the ${c.tierName}.` : '.'}`,
     tr: c => `Tabii, kısa tutuyorum; vaktinizi fazla almayacağım.${c?.dates ? ` Etkinlik ${c.dates} tarihlerinde İstanbul’da` : ' Etkinlik İstanbul’da'}${c?.tierName ? `; size uygun bilet ${c.tierName}.` : '.'}` },
   // The English line must carry the customer's own words (agenda / schedule / planned): the relevance check of a reply

@@ -65,7 +65,11 @@ const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, 
 // "ortağıma soracağım" are not this: there the decision is still open.
 const APPROVED_BY_OTHER_FOLDED_RE = /(?:ortag(?:im|imiz)|ekibim(?:iz)?|esim|patronum|yoneticim|mudurum|yonetim\s+kurulu(?:muz)?|(?:my|our)\s+(?:business\s+)?(?:partner|co-?founder|team|boss|manager|cfo|ceo|wife|husband|board))\s+(?:de\s+|da\s+|also\s+|has\s+|have\s+|already\s+|too\s+|just\s+)*(?:onayladi|kabul\s+etti|tamam\s+dedi|olur\s+dedi|onay\s+verdi|evet\s+dedi|uygun\s+buldu|approved|agreed|said\s+yes|signed\s+off|is\s+(?:fine|ok|okay|on\s+board)(?:\s+with\s+(?:it|this|that))?|gave\s+(?:the\s+|(?:his|her|their)\s+)?(?:ok|okay|go-?ahead|approval))(?![a-z])(?:\s+(?:too|as\s+well))?/gu;
 const withoutGivenApproval = text => fold(text).replace(APPROVED_BY_OTHER_FOLDED_RE, ' ');
-const deferralIn = text => DEFER_RE.test(withoutGivenApproval(text));
+// "…uçak ve otel masrafına değer mi emin değilim", "I am not sure it is worth the cost": a doubt about the value. It is
+// the sandbox customer's standard travel objection and wants an answer; nothing is put off. (Live 29.11: with the model
+// silent this line was read as "later" and the call was closed with a goodbye, eleven distinct wordings.)
+const WORTH_DOUBT_FOLDED_RE = /(?:deger\s+mi|degip\s+degmeyecegin\w*|degecegin\w*|degmez\s+mi|karsiligini\s+ver\w*(?:\s+mi)?)[^.!?]{0,40}?(?:emin\s+degilim|emin\s+olamiyorum|bilmiyorum|bilemiyorum)|(?:not\s+sure|unsure|do(?:n't|\s+not)\s+know)\s+(?:(?:if|whether|that)\s+)?[^.!?]{0,60}?(?:worth|pays?\s+off|value\s+for)/gu;
+const deferralIn = text => DEFER_RE.test(withoutGivenApproval(text).replace(WORTH_DOUBT_FOLDED_RE, ' '));
 // The decision is put off (not declined): the lead stays open with a follow-up. Shared by the agent's intent reader and the
 // Kairos signal reader (s_defers vs s_no), so both read the same lines the same way.
 const deferralNotDecline = text => deferralIn(text) && !declineIn(text);

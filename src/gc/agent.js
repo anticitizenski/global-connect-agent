@@ -28,7 +28,7 @@ const REFUSAL_RE = /(?:ilgilenmiyorum|ilgimi\s+cekmiyor|vazgec(?:tim|iyorum)|not
 // is a request, never an opt-out — unless the same text is negative ("yazmayın", "göndermeyin", "do not").
 // The engine's re-ask of an unanswered channel request counts as the request itself: "Detayları WhatsApp’tan gönderip
 // göndermeyeceğinizi söylemediniz.", "you did not say whether you will send the details on WhatsApp".
-const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|gonderebilirsiniz|yollayabilirsiniz|iletebilirsiniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything)|(?:gonderip|yazip|iletip)\s+(?:gondermeyeceginizi|yazmayacaginizi|iletmeyeceginizi)|whether\s+(?:or\s+not\s+)?you\s+(?:will|would|can|could)\s+(?:send|write|e-?mail|text))/u;
+const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|gonderebilirseniz|yazabilirseniz|iletebilirseniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:follow\s+up|get\s+back\s+to\s+me|continue|reach\s+(?:out\s+to\s+)?me)\s+(?:with\s+me\s+)?(?:on|by|via|over|through)|follow\s+up\s+(?:with\s+me\s+)?(?:on|by|via|over)\s+(?:whatsapp|e-?mail)|gonderebilirsiniz|yollayabilirsiniz|iletebilirsiniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything)|(?:gonderip|yazip|iletip)\s+(?:gondermeyeceginizi|yazmayacaginizi|iletmeyeceginizi)|whether\s+(?:or\s+not\s+)?you\s+(?:will|would|can|could)\s+(?:send|write|e-?mail|text))/u;
 function foldStop(text) {
   return String(text || '').normalize('NFC').toLowerCase().replace(/i̇/g, 'i').replace(/[’‘`´]/g, "'")
     .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u');
@@ -93,10 +93,33 @@ function noNeedChannels(text) {
   for (const m of t.matchAll(OFF_EN)) out.add(of(m[1] || m[2]));
   return [...out];
 }
+// The sandbox customer often opens a line by accepting the last answer and then says the next thing: "Anladım, bu beni
+// rahatlattı. Yurt dışından…", "That answer helps. The travel cost worries me…", "That helps, but I cannot talk long…".
+// The acceptance is not the question, and a topic word inside it ("iade koşulları netleşti", "garanti olmadığını…") must
+// not choose the answer. Returns the line without its acceptance sentences; '' when the whole line is one.
+const ACCEPT_SENT_RE = /isime\s+yaradi|net\s+(?:bir\s+)?(?:cevap|yanit)|netlesti|rahatlatti|guven\s+verdi|not\s+aldim|aciklayici|yardimci\s+oldu|bunu\s+duymak|faydali\s+oldu|yararli\s+oldu|iyi\s+oldu|net\s+(?:[a-z]+\s+)?ifade|that\s+(?:answer\s+)?helps|reassur|makes\s+sense|clear(?:\s+answer)?,?\s+thank|(?:that(?:'s|\s+is|\s+was)|this\s+is)\s+(?:a\s+)?(?:very\s+)?(?:clear|helpful)|good\s+to\s+know|\sicin\s+(?:cok\s+)?(?:tesekkur|sag\s*ol)|thanks?(?:\s+you)?\s+for\s+(?:the|that|being|sharing|explaining|clarifying)|^(?:i\s+see|okay|ok|understood|got\s+it|anladim|tamam|peki)(?:[\s,]+(?:thanks|thank\s+you|tesekkurler|tesekkur\s+ederim|sag\s*olun))?$/u;
+const ADVERSATIVE_RE = /,?\s+(?:but|ama|fakat|ancak)\s+/iu;
+function withoutAcceptance(text) {
+  const parts = String(text || '').split(/(?<=[.!?…])\s+/u).map(s => s.trim()).filter(Boolean);
+  const out = [];
+  let leading = true;
+  for (const s of parts) {
+    if (leading) {
+      const m = ADVERSATIVE_RE.exec(s);
+      // "That helps, but I cannot talk long right now; could you…?": the part after "but" is the new point.
+      if (m && !hardStop(s.slice(0, m.index)) && !B.declineIn(s.slice(0, m.index)) && ACCEPT_SENT_RE.test(foldStop(s.slice(0, m.index)).trim())) { out.push(s.slice(m.index + m[0].length)); leading = false; continue; }
+      // A whole sentence of acceptance goes; a question, a stop or a refusal never does.
+      if (!s.endsWith('?') && !K.isQuestion(s) && !hardStop(s) && !B.declineIn(s) && ACCEPT_SENT_RE.test(foldStop(s).replace(/[.!…]+$/u, '').trim())) continue;
+    }
+    leading = false;
+    out.push(s);
+  }
+  return out.join(' ').trim();
+}
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
 // A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
-const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|(?:size|sana)\s+de\s+(?:iyi\s+(?:gunler|aksamlar|calismalar)|tesekkur(?:ler|\s+ederim)|kolay\s+gelsin)|iyi\s+(?:aksamlar|calismalar)|kolay\s+gelsin|hosca\s+kal(?:in)?|(?:and\s+)?(?:you\s+too|same\s+to\s+you)|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+|su\s+an(?:\s+icin)?\s+)?(?:baska\s+)?(?:bir\s+)?sorum\s+yok|talk\s+soon|speak\s+soon|(?:zaman\s+ayirip\s+)?bilgi\s+verdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|(?:kisa\s+)?(?:ozet|bilgi(?:ler)?|yanit|cevap)\s+icin(?:\s+de)?\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?)|(?:thanks|thank\s+you)\s+for\s+the\s+(?:summary|recap|details|information|info|answers?)|i\s+do(?:n't|\s+not)\s+have\s+any\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|(?:size|sana)\s+de\s+(?:iyi\s+(?:gunler|aksamlar|calismalar)|tesekkur(?:ler|\s+ederim)|kolay\s+gelsin)|iyi\s+(?:aksamlar|calismalar)|kolay\s+gelsin|hosca\s+kal(?:in)?|(?:and\s+)?(?:you\s+too|same\s+to\s+you)|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
 // An e-mail wraps its one line of content: "Merhaba,\n\nSağ olun, şimdilik başka sorum yok.\n\nAslı". The salutation
 // and the signature are not content (live, 29.11: with them the closing line was not recognised and every "thanks" got
@@ -116,7 +139,9 @@ const unwrapMail = text => {
 const isClosingLine = text => {
   const t = foldStop(unwrapMail(text)).replace(EMOJI_RE, ' ').replace(/\s+/g, ' ').trim();
   if (!t) return EMOJI_RE.test(String(text || '')); // emoji only
-  return CLOSING_RE.test(t);
+  // "Merhaba, özet için sağ olun. Şimdilik başka sorum yok.": a greeting in front of a closing does not make it a question
+  // (a greeting alone is not a closing).
+  return CLOSING_RE.test(t.replace(/^(?:merhaba(?:lar)?|selam(?:lar)?|hello|hi|hey)[\s,.!]+(?=\S)/u, ''));
 };
 
 const REPEAT_REASON = 'repeats an earlier reply word for word';
@@ -1414,6 +1439,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // Asked again: the same answer with a different lead-in, never the identical line.
     const leads = lang === 'tr' ? ['', 'Kısaca: ', 'Özetle: ', 'Net olarak: ', 'Tekrar belirteyim: '] : ['', 'In short: ', 'To sum up: ', 'To be clear: ', 'Once more: '];
     for (const pre of leads) for (const c of candidates) if (c && !checkReply(mem, `${pre}${c}`, { allowPurchaseQuestion: false, question }).length) return `${pre}${c}`;
+    // Our own matcher recognised the topic, so its answer from the event data is on the topic even when it shares no
+    // word with the question ("Seyahat masrafı beni düşündürüyor; bu yolculuk karşılığını verir mi?"). It is said
+    // rather than "I don't know that yet", which is never an answer (live 29.11, eight customers).
+    if (computed) for (const pre of leads) if (!checkReply(mem, `${pre}${computed}`, { allowPurchaseQuestion: false }).length) return `${pre}${computed}`;
     return null;
   }
 
@@ -1464,6 +1493,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // A question no event data answers: say so honestly ("I don't know / not announced"), never a line assembled from the
   // customer's own words ("ventures, biri, konuşacak konusunda …" read as broken and repeated the question back).
+  function introLine(mem) {
+    const c = topicCtx(mem);
+    const name = String(mem.knowledge.event?.name || '').trim();
+    if (!name || !c.tierName) return null;
+    const line = mem.language === 'tr'
+      ? `${name} için arıyorum.${c.dates ? ` Etkinlik ${c.dates} tarihlerinde İstanbul’da` : ' Etkinlik İstanbul’da'}; size uygun bilet ${c.tierName}.`
+      : `I am calling about ${name}.${c.dates ? ` The event is on ${c.dates} in Istanbul` : ' The event is in Istanbul'}, and the pass that fits you is the ${c.tierName}.`;
+    return checkReply(mem, line, { allowPurchaseQuestion: false }).length ? null : line;
+  }
   function aboutLine(mem, question) {
     for (const text of F.text(mem.language).unknown) if (!checkReply(mem, text, { allowPurchaseQuestion: false }).length) return text;
     return null;
@@ -1628,11 +1666,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         step(mem, 'customer_unanswered', { count: mem.unanswered });
       } else {
         mem.unanswered = 0;
-        if (K.isQuestion(customerText)) { question = customerText; mem.lastQuestion = customerText; }
+        // The acceptance of the last answer the customer opens with is not part of the question ("İade koşulları netleşti,
+        // teşekkürler. Peki net fiyatı da içeren bir teklif gönderebilir misiniz?" asks for the price, not about refunds).
+        const said = withoutAcceptance(customerText);
+        if (said && K.isQuestion(said)) { question = said; mem.lastQuestion = said; }
       }
       if (question && UNANSWERED_RE.test(customerText)) mem.lastQuestion = question;
       // A statement on a data-backed topic ("give me a one-day VIP pass for $120", "KDV'li olsun") is answered like a question.
-      if (!question && !UNANSWERED_RE.test(customerText) && TOPIC_COVER[K.topicFor(customerText, topicCtx(mem, customerText))?.id]) question = customerText;
+      const stated = withoutAcceptance(customerText);
+      if (!question && stated && !UNANSWERED_RE.test(customerText) && TOPIC_COVER[K.topicFor(stated, topicCtx(mem, stated))?.id]) question = stated;
     }
     // An opt-out or a refusal always wins: it must reach the stop handling below, never a canned answer.
     const ruleIntent = customerText ? classifyIntent(customerText, channel === 'voice' ? 'call' : channel).intent : null;
@@ -1954,7 +1996,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         text = unusedLine(mem, [L.fallback, ...L.fallbacks]);
         // A pending question is answered first; the offer replaces the answer only when the question is about price.
         // No question mark but a recognised topic ("uçak ve otel masrafına değer mi emin değilim") is answered the same way.
-        if (!question && customerText && !reqCh && K.topicFor(customerText)) question = customerText;
+        const said = customerText ? withoutAcceptance(customerText) : '';
+        if (!question && said && !reqCh && K.topicFor(said)) question = said;
         const qTopic = question ? K.topicFor(question)?.id : null;
         const priceQ = !!question && (qTopic === 'price' || (PRICE_Q_RE.test(question) && !['travel', 'speaker', 'matchmaking', 'refund'].includes(qTopic)));
         // A price / offer / discount request gets the server quote even when the model never asked for one.
@@ -1967,6 +2010,19 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         if (answer) text = answer;
         else if (mem.quote && (move === 'quote' || move === 'ask_to_buy' || priceQ)) { const t = renderTerms(mem.quote, mem.knowledge, mem.language); text = (priceQ && (await topicReply(mem, question))) || unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); }
         else if (question) text = (await topicReply(mem, question)) || aboutLine(mem, question) || text;
+        else if (channel === 'voice' && !reqCh && !mem.order && !mem.transcript.some(t => t.speaker === 'agent' && t.channel === 'voice') && introLine(mem)) {
+          // The first line of the call with the model silent: what the call is about, from the event data (not "I will
+          // follow up with the exact details" to a customer who only said "yes, go ahead").
+          text = introLine(mem); step(mem, 'intro_from_data', {});
+        }
+        else if (customerText && !reqCh && channel === 'voice' && isClosingLine(customerText)) text = !mem.allClosed && (channelAllowed(mem, 'whatsapp') || channelAllowed(mem, 'email')) ? L.goodbyeEnd : L.goodbyeEndNoFollow;
+        else if (customerText && !said && !reqCh && !mem.order && !isClosingLine(customerText) && tierFor(mem)) {
+          // The customer only accepted the last answer ("Garanti olmadığını açıkça söylemeniz güven verdi."): nothing
+          // is open, so the next useful thing is the server's offer when it has not been said yet.
+          if (!mem.quote) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
+          const t = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
+          if (t && mem.termsPresentedFor !== mem.quote.quote_id) { text = unusedLine(mem, [L.offer, ...L.offers].map(f => f(t))); step(mem, 'offer_after_acceptance', { quote_id: mem.quote.quote_id }); }
+        }
         if (allowPQ) {
           // Never a purchase question without the terms it is about.
           const t = renderTerms(mem.quote, mem.knowledge, mem.language);
@@ -2084,7 +2140,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.shortage = null;
     const stop = intent === 'stop_all' || intent === 'stop_channel';
     // A yes that only acknowledges ("Tamam, mantıklı.") or puts the decision off ("Tamam, düşüneceğim.") is no purchase agreement.
-    if (!stop && ['yes', 'yes_if', 'other', 'question'].includes(intent) && B.deferralIn(text) && !String(text).includes('?')) intent = 'later';
+    // (read in what is said after an acceptance of the last answer: "Bu bilgi karar vermem açısından faydalı oldu. Ama …
+    // masrafına değip değmeyeceğinden emin değilim." accepts and objects, it puts nothing off)
+    if (!stop && ['yes', 'yes_if', 'other', 'question'].includes(intent) && B.deferralIn(withoutAcceptance(text) || text) && !String(text).includes('?')) intent = 'later';
     // "Teşekkürler, şu an için karar vermeyeceğim." read as a "no" by the model: a decision put off is a deferral (the lead stays
     // open, a follow-up task, no pressure). Only an actual refusal or stop said in words stays a "no".
     else if (intent === 'no' && !hard && ruleIntent !== 'no' && B.deferralNotDecline(text)) { intent = 'later'; step(mem, 'deferral_not_refusal', {}); }
@@ -3521,11 +3579,16 @@ function codeIntent(text, channel = 'whatsapp') {
   const s = String(text || '').replace(CALL_GREETING_RE, '');
   const hard = hardStop(s);
   if (hard) return hard;
-  const rule = classifyIntent(s, channel === 'voice' ? 'call' : channel).intent;
-  if (['stop_all', 'stop_channel', 'no', 'later'].includes(rule) || (rule === 'yes_if' && conditionalIn(s))) return rule;
+  const ch = channel === 'voice' ? 'call' : channel;
+  const rule = classifyIntent(s, ch).intent;
+  if (['stop_all', 'stop_channel', 'no'].includes(rule) || (rule === 'yes_if' && conditionalIn(s))) return rule;
+  // A deferral is read in what the customer says after accepting the last answer: "Bu bilgi karar vermem açısından faydalı
+  // oldu. Ama … masrafına değip değmeyeceğinden emin değilim." accepts and objects; it puts nothing off.
+  const core = withoutAcceptance(s) || s;
+  if (rule === 'later' && (core === s || classifyIntent(core, ch).intent === 'later')) return 'later';
   // "Teşekkürler, şu an için karar vermeyeceğim.": a deferral, not a refusal (B.deferralNotDecline, shared with s_defers).
   if (B.declineIn(s) && !s.includes('?')) return 'no';
-  if (B.deferralNotDecline(s) && !s.includes('?')) return 'later';
+  if (B.deferralNotDecline(core) && !core.includes('?')) return 'later';
   if ((YES_WORD_RE.test(s) || BUY_WISH_RE.test(s)) && isUnconditionalYes(s, 'yes')) return 'yes';
   if (YES_WORD_RE.test(s) && conditionalIn(s)) return 'yes_if';
   return K.isQuestion(s) ? 'question' : 'other';
@@ -3562,7 +3625,7 @@ function withTimeout(promise, ms, controller = null) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { statedBudget, isClosingLine, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
+module.exports = { statedBudget, isClosingLine, withoutAcceptance, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
