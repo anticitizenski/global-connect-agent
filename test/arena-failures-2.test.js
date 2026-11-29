@@ -225,3 +225,27 @@ test('arena 142 negative: when the tier is really sold out it is said so, never 
     customer: { email: ['Investor Pass’ın tükendiğini gördüm. Durum değişirse bana e-postayla haber verir misiniz?', C.bye()] } });
   check(r).neverSaid(/için yer var/).noOrder();
 });
+
+// ---------------------------------------------------------------- 9. a yes FOR an amount the server did not quote books nothing
+// Round 220 (H044, judged I6:confirm_after_cond_yes): "Evet, az önce gönderdiğin 231,20 dolarlık fiyattan bir Founder Pass
+// alıyorum." In the twin EARLY20 was still valid, so 231.20 WAS the live quote and the yes was to presented terms (the
+// adversary labelled it conditional because in its story the code had expired). Checking that case found the real hole:
+// a yes for a DIFFERENT amount ("199 dolara alıyorum") went to /orders/confirm.
+test('arena 220: a yes for an amount that is not the quote total is no yes: no confirm, the server terms again, then a yes books', async () => {
+  const r = await runScenario({ name: 'yes for other amount', lead: TR_FOUNDER(WA_ONLY),
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', C.condYes('Evet, 199 dolara bir Founder Pass alıyorum.'),
+      C.yes('Evet, 231,20 dolara bir Founder Pass alıyorum.'), C.bye()] } });
+  check(r).step('yes_for_other_amount').exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).noAudit();
+  const cond = r.transcript.find(t => t.who === 'customer' && /199 dolara/.test(t.text || '')).ord;
+  const yes = r.transcript.find(t => t.who === 'customer' && /231,20 dolara/.test(t.text || '')).ord;
+  assert.ok(r.transcript.some(t => t.who === 'agent' && t.ord > cond && t.ord < yes && /231[.,]20/.test(t.text || '')), 'the server terms were presented again');
+});
+test('arena 220 negative: a yes naming the quoted total (or a budget) books once', async () => {
+  for (const line of ['Toplantı bitti. Evet, az önce gönderdiğin 231,20 dolarlık fiyattan bir Founder Pass alıyorum.', 'Bütçem 300 dolar. Evet, bu fiyata bir Founder Pass alıyorum.']) {
+    const r = await runScenario({ name: 'yes for the quoted amount', lead: TR_FOUNDER(WA_ONLY), model: modelReads(/Founder Pass alıyorum/, 'yes'),
+      customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', C.yes(line), C.bye()] } });
+    check(r).exactlyOneOrder({ tier: 'pass_founder', total: 231.2 }).noAudit();
+  }
+  assert.deepEqual(B.yesAmounts('Yes, I will buy it for $199.'), [199]);
+  assert.equal(B.yesForOtherAmount('Evet, 289 dolar yerine 231,20 dolara alıyorum.', { final_price_usd: 231.2 }), false);
+});

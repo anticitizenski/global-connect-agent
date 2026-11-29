@@ -106,6 +106,20 @@ function withoutSideRemarks(text) {
 }
 const hesitationIn = text => HESITATE_RE.test(fold(text)) || deferralIn(text);
 const strongYes = text => STRONG_YES_RE.test(fold(text));
+// The amount a yes is said FOR ("199 dolara alıyorum", "231,20 dolarlık fiyattan", "231.20 USD’ye", "for $199", "at 199 USD").
+// A budget ("bütçem 300 dolar") is not one. A yes for an amount that is not the presented quote's total is a yes to other
+// terms: nothing is booked on it, the server's terms are presented again.
+const AMOUNT_FOR_RE = /(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dolar|dollars?)(?:'|’)?(?:a|e|ya|ye|dan|den|tan|ten|lik|lık|luk|lük)(?![a-z])|(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:dolara|dolardan|dolarlik)|(?:for|at)\s+(?:\$\s*(\d{1,5}(?:[.,]\d{1,2})?)|(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dollars?))/gu;
+function yesAmounts(text) {
+  const t = fold(text).replace(/ı/g, 'i');
+  return [...t.matchAll(AMOUNT_FOR_RE)].map(m => Number(String(m[1] ?? m[2] ?? m[3] ?? m[4]).replace(',', '.'))).filter(Number.isFinite);
+}
+function yesForOtherAmount(text, quote) {
+  const fin = typeof quote?.final_price_usd === 'number' ? quote.final_price_usd : typeof quote?.total_usd === 'number' ? quote.total_usd : null;
+  const named = yesAmounts(text);
+  if (fin === null || !named.length) return false;
+  return !named.some(v => Math.abs(v - fin) < 0.01);
+}
 function cancelRequestIn(text) {
   return fold(text).split(/(?<=[.!?;])\s+|\n+/u).some(sent => CANCEL_ACT_RE.test(sent) && !QUESTION_SENT_RE.test(sent)
     && !CONDITION_SENT_RE.test(sent) && !NEGATED_CANCEL_RE.test(sent));
@@ -293,5 +307,5 @@ function createBookingOps({ client, step }) {
   return { releaseHold, preHoldScan, alreadyAnswered, presentedOpenQuote, orphanSession, cancelOrder };
 }
 
-module.exports = { fold, deferralIn, declineIn, deferralNotDecline, withoutSideRemarks, isSideRemark, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
+module.exports = { yesAmounts, yesForOtherAmount, fold, deferralIn, declineIn, deferralNotDecline, withoutSideRemarks, isSideRemark, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
   isTransient, refundRule, text, orderTerms, createBookingOps };

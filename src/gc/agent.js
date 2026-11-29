@@ -934,7 +934,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.purchaseAsked = true; // the re-agreement question is the purchase question for the new terms
       if (!ctx.ask) { say.push(text); return null; }
       const reply = await ctx.ask(text);
-      if (reply && isUnconditionalYes(reply.text, reply.intent)) { mem.termsPresentedFor = newQuote.quote_id; return newQuote; }
+      if (reply && isUnconditionalYes(reply.text, reply.intent) && !B.yesForOtherAmount(reply.text, newQuote)) { mem.termsPresentedFor = newQuote.quote_id; return newQuote; }
       if (reply?.text) lastReply = reply.text; else noReply = true;
       return null;
     };
@@ -1872,6 +1872,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (intent === 'yes' && F.REVIEW_REQ_RE.test(text) && !BUY_WISH_RE.test(text) && !mem.order && needsApproval(mem, mem.quote?.tier_id ?? tierFor(mem))) {
       intent = 'other'; step(mem, 'yes_to_application_only', {});
     }
+    // "Evet, 199 dolara alıyorum" with 231.20 on the table: a yes for an amount the server did not quote is a yes to other
+    // terms. Nothing is booked; the server's terms are presented again and need their own yes.
+    if (intent === 'yes' && mem.quote && !mem.order && B.yesForOtherAmount(text, mem.quote)) {
+      step(mem, 'yes_for_other_amount', { named: B.yesAmounts(text), quote_id: mem.quote.quote_id });
+      intent = 'other'; mem.termsPresentedFor = null; mem.needTerms = true;
+    }
     const yes = intent === 'yes';
     // A hold waits only for this customer's yes: any other answer releases it, so no hold is left dangling.
     if (mem.openHold && !mem.order && !yes) { await ops.releaseHold(mem, mem.openHold, 'no_yes_after_hold'); mem.openHold = null; }
@@ -1994,7 +2000,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   async function bookYesBesideStop(mem, text, channel) {
     if (!mem.quote || mem.termsPresentedFor !== mem.quote.quote_id || mem.order) return null;
     const rest = String(text || '').split(/(?<=[.!;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
-    if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes')) return null;
+    if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes') || B.yesForOtherAmount(rest, mem.quote)) return null;
     step(mem, 'yes_beside_stop', {});
     const r = await book(mem.leadId, mem.quote, { language: mem.language });
     if (r.status === 'opted_out') return { text: null, end: true, disposition: 'not_interested', intent: 'stop_channel', booking: r };
