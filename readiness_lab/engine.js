@@ -243,6 +243,15 @@ function pickBetter(a, b, cfg) {
   if (cfg.offer.objective === 'price') return (a.P >= theta(1, cfg) ? a.q.unit : 0) > (b.P >= theta(1, cfg) ? b.q.unit : 0) || a.ev > b.ev;
   return a.ev > b.ev;
 }
+function behaviorGroup(l) {
+  const rr = l.touches ? l.replies / l.touches : 0.5, oc = Object.keys(l.obj);
+  if (oc.length >= 2 || oc.some(c => c === 'wants_refund_policy' || c === 'speakers_unconfirmed' || c === 'agenda_uncertainty')) return 'cautious'; // ≈ melancholic
+  if (l.touches >= 2 && rr < 0.45) return 'slow';                                                                                                 // ≈ phlegmatic
+  if (l.cheap >= 1) return 'chatty';                                                                                                             // ≈ sanguine
+  return 'brisk';                                                                                                                                // ≈ choleric
+}
+function thetaGroup(l, by) { return by.mode === 'oracle' ? l._temper : by.mode === 'segment' ? (l.known.role || l.crmSegment) : behaviorGroup(l); }
+function thetaFor(lead, day, cfg) { const t = theta(day, cfg), by = cfg.decision.thetaBy; if (!by || !by.offsets) return t; const g = thetaGroup(lead, by); return clamp(t + (by.offsets[g] || 0), 0.02, 0.98); }
 function cal(cfg, z) { const L = cfg._L; return L ? sig(L.a * z + L.b) : sig(z); }
 function theta(day, cfg) { const d = cfg.decision, t = d.theta1 + (d.theta21 - d.theta1) * (day - 1) / (DAYS - 1); return d.endgameDay && day >= d.endgameDay ? Math.min(t, d.endgameTheta) : t; }
 function gatePass(lead, ev, day, cfg) {
@@ -254,7 +263,7 @@ function gatePass(lead, ev, day, cfg) {
   if (LS && LS.minOfferDay && lead.known.timing && LS.minOfferDay[lead.known.timing] > day) return { ok: false, why: `Урок опыта: «${ARCH_LABEL[lead.known.timing].toLowerCase()}» не предлагать раньше дня ${LS.minOfferDay[lead.known.timing]}` };
   if (d.requireDatesKnown && !lead.known.dates && !(d.endgameDay && day >= d.endgameDay)) return { ok: false, why: 'Даты ещё не выяснены' };
   if (d.requireRoleConfirmed && TIERS[b.q.tier].approval && !lead.known.role) return { ok: false, why: 'Роль не подтверждена (билет с одобрением)' };
-  const th = theta(day, cfg);
+  const th = thetaFor(lead, day, cfg);
   if (d.mode === 'threshold') return b.P >= th ? { ok: true, why: `P ${pc(b.P)} ≥ порог ${pc(th)}` } : { ok: false, why: `P ${pc(b.P)} < порог ${pc(th)}` };
   if (d.mode === 'certainty') return b.lcb >= th ? { ok: true, why: `нижняя граница ${pc(b.lcb)} ≥ ${pc(th)}` } : { ok: false, why: `нижняя граница ${pc(b.lcb)} < ${pc(th)}` };
   if (b.P < d.pFloor) return { ok: false, why: `P ${pc(b.P)} ниже минимума ${pc(d.pFloor)}` };
@@ -328,6 +337,7 @@ function simulate(world, cfgIn, opts = {}) {
   }));
   for (const l of leads) if (l.stage === 'dnc') { l.closed = true; l.blocked = 'Нет согласий на контакт'; }
   if (cfg.lessons && cfg.lessons.objSev) for (const l of leads) l._sev = cfg.lessons.objSev;
+  if (cfg.decision.thetaBy && cfg.decision.thetaBy.mode === 'oracle') for (const l of leads) l._temper = world.personas[l.idx].temperament || 'none'; // upper bound only: peeks at hidden truth
   if (learn && cfg.learning.explore > 0) for (const l of leads) {
     l.explore = U(seed, l.id, 'explore') < cfg.learning.explore;           // exploration cohort: offer on a random day
     if (l.explore) l.xDay = 2 + Math.floor(U(seed, l.id, 'xday') * (DAYS - 2)); // uniform over days 2..20, propensity 1/19
@@ -849,5 +859,5 @@ function learnedState(res) { const L = res.learnLog; if (!L || !L.length) return
 function run(seed, cfg, opts = {}) { return simulate(makeWorld(seed, opts), cfg, opts); }
 
 return { RLP, DAYS, CHANNELS, CH_LABEL, TIERS, SEG_TIER, SEG_LABEL, CAMPAIGNS, OBJ, MOTIVES, ARCH_LABEL, CATS, KPI_DEF, SLOT_LABEL, DEFAULT_CONFIG, PRESETS,
-  quote, campaignLadder, evaluate, gatePass, voiAll, objDebt, candidates, makeWorld, simulate, run, compare, learnedState, preset, withDefaults, theta, scoreOffer, priorSd, flatten };
+  behaviorGroup, quote, campaignLadder, evaluate, gatePass, voiAll, objDebt, candidates, makeWorld, simulate, run, compare, learnedState, preset, withDefaults, theta, scoreOffer, priorSd, flatten };
 });

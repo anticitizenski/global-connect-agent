@@ -32,6 +32,15 @@ async function main() {
   const items = [{ id: `nlu-heldout-${t.pass}-of-${t.n}`, kind: 'language', status: 'кандидат', title: `Понимание текста: ${t.pass} из ${t.n} новых фраз`,
     what: `На отложенном наборе агент не понимает ${fails.length} формулировок. Предлагаю LLM-извлечение сигналов по закрытой схеме с цитатой из сообщения (код проверяет цитату), правила оставить запасным путём, этот набор держать регрессионным тестом.`,
     evidence: fails.slice(0, 6).map(r => `«${r.text}» → не понял: ${r.miss.join(', ') || '—'}${r.wrong.length ? '; понял неверно: ' + r.wrong.join(', ') : ''}`), change: null }];
+  const ptFile = path.join(here, 'personal-threshold.json');
+  if (fs.existsSync(ptFile)) {
+    const pt = JSON.parse(fs.readFileSync(ptFile, 'utf8')), m = pt.modes, f = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+    const line = (name, x) => `${name}: на обучающих популяциях ${f(x.train.mean)}, на отложенных ${f(x.hold.mean)} (интервал ${f(x.hold.lo)}…${f(x.hold.hi)}).`;
+    const proven = Object.values(m).some(x => x.hold.lo > 0);
+    items.push({ id: 'personal-threshold-v1', kind: 'threshold', status: proven ? 'доказано' : 'проверено: не помогает', title: 'Личный порог уверенности по темпераменту',
+      what: proven ? 'Личный сдвиг порога даёт доказанную прибавку на отложенных популяциях.' : 'Проверил личный сдвиг порога для каждого клиента: прибавка на обучающих популяциях не повторилась на новых людях, даже если подсмотреть настоящий темперамент. Порог уже фактически личный: он сравнивается с личной P(покупка), где учтены тайминг, возражения и сигналы. Следующая гипотеза: персонализировать не порог, а цену ожидания (риск остыть или отписаться по типу клиента).',
+      evidence: [line('Оракул (настоящий темперамент)', m.oracle), line('По поведению', m.behavior), line('По сегменту CRM', m.segment), 'По поведению темперамент угадывается плохо: из сангвиников «болтливыми» выглядят около 10%.'], change: null });
+  }
   const list = RLI.suggestions(sweep, { items });
   fs.writeFileSync(path.join(here, 'suggestions.json'), JSON.stringify({ t: Date.now(), base: sweep.base, items: list }, null, 1));
   console.log(`Proposals: ${list.length} (written to suggestions.json)`);
