@@ -84,7 +84,7 @@ function isPersonaDemand(err) {
 function parseArgs(argv) {
   const a = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, once: false, dry: false,
     maxMinutes: 0, evaluateDev: false, devApproval: false, model: null, effort: null, base: null, keyEnv: null,
-    maxTokens: null, replyTimeout: null, maxOutbound: 6, maxTurns: 8, stateDir: null, scenarioFromRun: false, grace: 60,
+    maxTokens: null, replyTimeout: null, maxOutbound: 6, maxTurns: 8, stateDir: null, scenarioFromRun: false, devScenarios: true, grace: 60,
     agentVersion: null, evaluateRequested: false, kinds: null, lessonsFile: null, decider: null, decisionsBudgetUsd: KR.DEFAULT_BUDGET_USD };
   const num = (k, v, min) => { const n = Number(v); if (!Number.isFinite(n) || n < min) throw new Error(`${k} needs a number >= ${min}`); return n; };
   for (let i = 0; i < argv.length; i++) {
@@ -110,7 +110,8 @@ function parseArgs(argv) {
     else if (k === '--max-outbound') a.maxOutbound = Math.floor(num(k, v(), 1));
     else if (k === '--max-turns') a.maxTurns = Math.floor(num(k, v(), 2));
     else if (k === '--state-dir') a.stateDir = v();
-    else if (k === '--scenario-from-run') a.scenarioFromRun = true;
+    else if (k === '--scenario-from-run') a.scenarioFromRun = true; // kept for old command lines: the run's scenario id is always passed now
+    else if (k === '--no-dev-scenarios') a.devScenarios = false;
     else if (k === '--grace') a.grace = num(k, v(), 0);
     else if (k === '--agent-version') a.agentVersion = v();
     else if (k === '--kinds') {
@@ -162,7 +163,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   if (!baseClient) throw new Error('client required');
   if (!stateDir) throw new Error('stateDir required');
   const opt = { interval: 10, concurrency: 3, persona: 'auto', personaPool: null, leads: null, dry: false, evaluateDev: false,
-    devApproval: false, maxOutbound: 6, maxTurns: 8, replyTimeout: null, scenarioFromRun: false, grace: 60, agentVersion: null,
+    devApproval: false, maxOutbound: 6, maxTurns: 8, replyTimeout: null, scenarioFromRun: false, devScenarios: true, grace: 60, agentVersion: null,
     evaluateRequested: false, maxBackoffMs: 300000, rescanLoops: 30, runCheckMs: 5000, ...options };
   const personaPool = opt.personaPool?.length ? opt.personaPool : defaultPersonaPool();
   const leadFilter = opt.leads?.length ? new Set(opt.leads) : null;
@@ -187,6 +188,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   const alarm = line => { try { err(line); } catch { /* ignore */ } try { log(line); } catch { /* ignore */ } };
 
   // ------------------------------------------------ files
+  // The safety cap is per conversation: a dev-run lead that is called once per open scenario (c.scenarios) gets the cap
+  // once per scenario. Every other lead, and every lead of a hidden or demo run: the cap as configured.
+  const capFor = (c, leadId) => opt.maxOutbound * Math.max(1, ((c.scenarios && c.scenarios.get(leadId)) || []).length);
   const fileFor = (runId, ext) => path.join(stateDir, `${String(runId).replace(/[^A-Za-z0-9._-]/g, '_')}${ext}`);
   function record(c, rec) {
     const line = { at: stamp(), run_id: c?.runId ?? null, ...rec };
@@ -279,11 +283,11 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         record(c, { lead: leadId, action: 'blocked_after_revocation', channel });
         return refusal('WATCHER_CHANNEL_CLOSED', `${channel} closed for ${leadId} by a consent event`);
       }
-      if (L.capped || L.outbound >= opt.maxOutbound) {
+      if (L.capped || L.outbound >= capFor(c, leadId)) {
         if (!L.capped) { L.capped = true; saveState(c); }
-        alarm(`!!! OUTBOUND CAP: ${leadId} reached ${opt.maxOutbound} outbound contacts in run ${c.runId}; no more contact to this lead`);
+        alarm(`!!! OUTBOUND CAP: ${leadId} reached ${capFor(c, leadId)} outbound contacts in run ${c.runId}; no more contact to this lead`);
         record(c, { lead: leadId, action: 'outbound_cap', channel, outbound: L.outbound });
-        return refusal('WATCHER_OUTBOUND_CAP', `outbound cap ${opt.maxOutbound} reached for ${leadId}`);
+        return refusal('WATCHER_OUTBOUND_CAP', `outbound cap ${capFor(c, leadId)} reached for ${leadId}`);
       }
       return null;
     };
@@ -459,6 +463,18 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     try {
       const k = await loadKnowledge(c.client, { force: true, engineMapPath });
       c.knowledge = k;
+      // DEV runs: the open scenarios are scripted only when /simulations/start names them, so each scenario's lead is
+      // called once per scenario with its id (the same way scripts/dev-cycle.js measures them). Other kinds: never.
+      c.scenarios = new Map();
+      if (c.kind === 'dev' && opt.devScenarios !== false && !opt.dry) {
+        try {
+          for (const sc of K.listOf(await c.client.scenarios())) {
+            const sid = sc.scenario_id || sc.id, lead = sc.lead_id || sc.lead;
+            if (!sid || !lead || (sc.visibility && sc.visibility !== 'open')) continue;
+            c.scenarios.set(lead, [...(c.scenarios.get(lead) || []), sid].sort((a, b) => String(a).localeCompare(String(b))));
+          }
+        } catch (e) { record(c, { action: 'scenarios_unreadable', ...errInfo(e) }); }
+      }
       const holder = new Proxy({}, { get: (_, p) => (c.knowledge ? c.knowledge[p] : undefined), has: (_, p) => p in (c.knowledge || {}) });
       const personaFor = lead => {
         if (opt.persona !== 'auto' && opt.persona !== 'none') return opt.persona;
@@ -469,7 +485,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}${c.state.resets ? `-r${c.state.resets}` : ''}`,
           onRunReset: ({ reason }) => { c.agentSawReset = reason; record(c, { action: 'agent_saw_run_reset', reason }); },
           personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(Array.isArray(opt.lessons) ? { lessons: opt.lessons } : {}), ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
-          ...(opt.scenarioFromRun && c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}),
+          // A run that carries its own scenario id (a judged run may): every call names it. If the server does not
+          // take the id on /simulations/start, the agent calls without it (step scenario_rejected).
+          ...(c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}),
           // One decider per process (shared by every run's agent) and the handoffs recorder: src/gc/kairos/runtime.js.
           ...(opt.kairos ? opt.kairos.agentOptions() : {}) },
         onStep: rec => record(c, { lead: rec.lead_id, action: `agent.${rec.step}`, detail: rec.detail }) });
@@ -561,7 +579,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     } else if (!L.done && L.started_at && !L.finished_at) {
       record(c, { lead: leadId, action: 'reconciled_redo', why: 'a previous process started this lead but the server shows no contact' });
     }
-    if (L.outbound >= opt.maxOutbound && !L.capped) { L.capped = true; alarm(`!!! OUTBOUND CAP: ${leadId} already has ${L.outbound} contacts on the server`); }
+    if (L.outbound >= capFor(c, leadId) && !L.capped) { L.capped = true; alarm(`!!! OUTBOUND CAP: ${leadId} already has ${L.outbound} contacts on the server`); }
     for (const s of v.openSims) {
       const simId = s.simulation_id || s.id;
       if (!simId || c.openSims.has(simId)) continue;
@@ -632,7 +650,18 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       saveState(c); // written BEFORE the first contact: a crash from here on is reconciled against the server
       const t0 = now();
       record(c, { lead: id, action: 'work_lead_start', attempt: L.attempts });
-      const out = await c.agent.workLead(id);
+      // A dev-run lead with open scenarios: one call per scenario, each with its id; anyone else: one bare call.
+      const scen = (c.scenarios && c.scenarios.get(id)) || [];
+      let out = null;
+      if (scen.length) {
+        for (const sid of scen) {
+          if (stopping || c.retired) break;
+          const o = await c.agent.workLead(id, { scenarioId: sid, force: true });
+          record(c, { lead: id, action: 'scenario_session', scenario_id: sid, outcome: o.stopped_reason, order: o.order?.state ?? null });
+          out = out && out.order && !o.order ? { ...o, order: out.order } : o;
+        }
+      }
+      if (!out) out = await c.agent.workLead(id);
       const mem = c.agent.memory?.(id);
       const contacted = Boolean(mem?.contacted);
       L.finished_at = stamp();

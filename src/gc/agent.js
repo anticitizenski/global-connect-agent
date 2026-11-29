@@ -518,6 +518,8 @@ const KAIROS_SEGMENTS = Object.freeze(['founder', 'investor', 'student', 'operat
 const KAIROS_CHANNELS = Object.freeze({ voice: 'ch_voice', whatsapp: 'ch_whatsapp', email: 'ch_email' });
 
 // ---------------------------------------------------------------- agent
+// /simulations/start refused the scenario id itself (unknown for this run), not the lead or the session.
+const scenarioRejected = err => err?.code === 'SCENARIO_NOT_FOUND' || ([400, 404, 422].includes(Number(err?.status)) && /scenario/i.test(String(err?.message || '')) && !/simulation/i.test(String(err?.code || '')));
 function createAgent({ client, llm, knowledge = null, options = {}, onStep = null } = {}) {
   if (!client) throw new Error('client required');
   const opt = {
@@ -2251,8 +2253,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     let sim;
     try {
       const scenarioId = mem.scenarioId ?? opt.scenarioId ?? null;
-      sim = await client.startSimulation({ lead_id: mem.leadId, ...(scenarioId ? { scenario_id: scenarioId } : {}), ...(personaId ? { persona_id: personaId } : {}) },
-        { scope: `${mem.leadId}:${opt.runNonce}:s${mem.sessions}` });
+      const body = sid => ({ lead_id: mem.leadId, ...(sid ? { scenario_id: sid } : {}), ...(personaId ? { persona_id: personaId } : {}) });
+      try { sim = await client.startSimulation(body(scenarioId), { scope: `${mem.leadId}:${opt.runNonce}:s${mem.sessions}` }); }
+      catch (err) {
+        // A scenario id the server does not take for this run (the run's own id may not be in the open list): the
+        // customer is still called, without it. A scenario id is never a reason to skip a customer.
+        if (!scenarioId || !scenarioRejected(err)) throw err;
+        step(mem, 'scenario_rejected', { scenario_id: scenarioId, code: err.code ?? null });
+        sim = await client.startSimulation(body(null), { scope: `${mem.leadId}:${opt.runNonce}:s${mem.sessions}:bare` });
+      }
     } catch (err) {
       step(mem, 'simulation_error', { code: err.code });
       if (!personaId && personaDemand(err)) {

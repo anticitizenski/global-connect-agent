@@ -120,7 +120,7 @@ test('Kairos shadow runtime: every run\'s agent gets the ONE process decider; th
 test('a new run is detected and every lead is worked exactly once; later loops contact nobody again', async () => {
   const w = world();
   const dir = tmpDir();
-  const wt = watcher(w, dir);
+  const wt = watcher(w, dir, { devScenarios: false }); // one bare call per lead (dev scenario sessions have their own test)
   assert.ok((await wt.runOnce()).ok);
   assertWorkedOnce(w);
   const devRun = w.twin.state.run.run_id;
@@ -577,4 +577,43 @@ test('--kinds: a run that turns into a kind outside the list mid-work is retired
   await assert.rejects(c.client.sendMessage({ lead_id: 'lead_001', channel: 'whatsapp', text: 'x' }), e => e.refusedByWatcher === true);
   assert.deepEqual(w.writes(n), []);
   await wt.stop();
+});
+
+// Dev runs: the open scenarios are scripted only when /simulations/start names them, so the watcher calls each scenario's
+// lead once per scenario with its id (live, 29.11: without ids the watcher scored 8 of 10 on the open scenarios).
+test('dev run: each open scenario\'s lead gets one call per scenario with its scenario_id; every other lead one bare call; a hidden run never gets open scenario ids', async () => {
+  const w = world();
+  const dir = tmpDir();
+  const wt = watcher(w, dir);
+  assert.ok((await wt.runOnce()).ok);
+  const starts = w.log.filter(e => e.method === 'POST' && e.path === '/simulations/start' && e.status < 300).map(e => `${e.body.scenario_id || '-'}:${e.body.lead_id}`);
+  for (const s of ['sc_01:lead_002', 'sc_02:lead_014', 'sc_03:lead_014', 'sc_04:lead_014', 'sc_06:lead_010', 'sc_07:lead_010', 'sc_08:lead_014', 'sc_13:lead_014', 'sc_14:lead_014'])
+    assert.ok(starts.includes(s), `${s} not started: ${starts.join(' ')}`);
+  assert.equal(starts.filter(s => s.endsWith(':lead_014')).length, 6, 'lead_014: six scenarios, six calls');
+  assert.deepEqual(starts.filter(s => s.endsWith(':lead_004')), ['-:lead_004'], 'a lead without a scenario: one bare call');
+  assert.ok(!starts.some(s => s.endsWith(':lead_009')), 'the opted-out lead (sc_05) is never called');
+  for (const l of w.twin.state.leads.keys()) assert.ok([...w.twin.state.orders.values()].filter(o => o.lead_id === l && o.state !== 'cancelled').length <= 1, `${l}: never two orders`);
+  // A later loop repeats nothing.
+  const n = w.log.length;
+  assert.ok((await wt.runOnce()).ok);
+  assert.equal(w.log.slice(n).filter(e => e.path === '/simulations/start').length, 0);
+
+  // --no-dev-scenarios: the old behaviour, one bare call per lead.
+  const w2 = world();
+  const wt2 = watcher(w2, tmpDir(), { devScenarios: false });
+  assert.ok((await wt2.runOnce()).ok);
+  assert.ok(w2.log.filter(e => e.path === '/simulations/start').every(e => !e.body.scenario_id));
+  assertWorkedOnce(w2);
+
+  // A hidden run: open scenario ids are never used; the run's own scenario id is named, and when the server does not take
+  // it on /simulations/start the customer is still called, without it.
+  const w3 = world({ kind: 'hidden', runId: 'run_hidden_sc' });
+  w3.twin.switchRun({ runId: 'run_hidden_sc2', kind: 'hidden', scenarioId: 'hsc_01' });
+  const wt3 = watcher(w3, tmpDir());
+  assert.ok((await wt3.runOnce()).ok);
+  const s3 = w3.log.filter(e => e.method === 'POST' && e.path === '/simulations/start');
+  assert.ok(s3.length > 0);
+  assert.ok(!s3.some(e => /^sc_/.test(String(e.body.scenario_id || ''))), 'no open scenario id in a hidden run');
+  assert.ok(s3.some(e => e.body.scenario_id === 'hsc_01'), 'the run\'s own scenario id is named first');
+  assertWorkedOnce(w3);
 });
