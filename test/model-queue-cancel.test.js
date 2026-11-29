@@ -127,3 +127,16 @@ test('agent: a turn that stops waiting for the model cancels that call', async (
   assert.ok(signals.every(s => s && s.aborted), 'every call the agent stopped waiting for was cancelled');
   assert.ok(r.transcript.some(t => t.who === 'agent'), 'the agent still spoke, from its own lines');
 });
+
+// Live 29.11 14:43: the paid route got the wrong provider's key and every call came back 401; the agent ran on its
+// code-rendered lines for 18 minutes. A refused key now falls back to the subscription like an empty budget does.
+test('paid route: a refused key (401) falls back to the subscription instead of failing every call', async () => {
+  const fake = fakeCodex();
+  try {
+    const fetchImpl = async () => new Response(JSON.stringify({ error: { message: 'Incorrect API key provided' } }), { status: 401, headers: { 'content-type': 'application/json' } });
+    const llm = createSellerLLM({ CHAT_BASE_URL: 'https://api.openai.com/v1', CHAT_API_KEY_ENV: 'X_KEY', X_KEY: 'wrong', CODEX_BIN: fake.bin }, { model: 'slow-10', budget: null, fetchImpl });
+    const out = await llm.complete({ schema: SCHEMA, messages: [], model: 'slow-10' });
+    assert.deepEqual(out, { text: 'answer after 10' });
+    assert.match(String(llm.stats().switched_to_subscription), /401/);
+  } finally { fake.cleanup(); }
+});

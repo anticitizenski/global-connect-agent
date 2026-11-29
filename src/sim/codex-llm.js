@@ -176,7 +176,9 @@ function createSellerLLM(env = process.env, extra = {}) {
     async complete(req) {
       if (!switched) {
         try { return await paid.complete(req); }
-        catch (err) { if (!(err.code === 'BUDGET' || err.status === 402) || env.LLM_FALLBACK === 'none') throw err; switched = err.code === 'BUDGET' ? 'budget used up' : 'provider has no credit'; }
+        // A refused key (401/403: wrong or revoked) also falls back: the agent keeps its model through the subscription
+        // instead of running on code-rendered lines (live 29.11 14:43: the OpenRouter key was sent to api.openai.com).
+        catch (err) { if (!(err.code === 'BUDGET' || err.status === 402 || err.status === 401 || err.status === 403) || env.LLM_FALLBACK === 'none') throw err; switched = err.code === 'BUDGET' ? 'budget used up' : err.status === 402 ? 'provider has no credit' : `paid key refused (HTTP ${err.status})`; }
       }
       free = free || createCodexLLM(codexOpts);
       return free.complete(req);

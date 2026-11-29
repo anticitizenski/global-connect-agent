@@ -28,6 +28,8 @@ CONC="${GC_CONCURRENCY:-3}"
 # an OpenAI-compatible URL (https://api.openai.com/v1) = the paid API, 2–4 s per answer, metered against LLM_BUDGET_USD in
 # .env and switched back to the subscription automatically when that budget is used up.
 BASE="${GC_BASE:-codex}"
+# the variable in .env that holds the key for a paid route (CHAT_API_KEY_ENV in .env may name another provider's key)
+KEYENV="${GC_KEY_ENV:-OPENAI_API_KEY}"
 DECIDER="${GC_DECIDER:-shadow}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
 # The repo is on an external disk. When that disk drops out and comes back (29.11, twice in three minutes), a process
@@ -43,7 +45,7 @@ while true; do
   echo $$ > .runs/serve/loop.pid
   echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD), decider $DECIDER, model route $BASE ---" >> .runs/serve/watch.out
   /opt/homebrew/bin/node src/gc/serve.js --decider "$DECIDER" --lessons src/gc/minion/lessons.json \
-    --base "$BASE" --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
+    --base "$BASE" --key-env "$KEYENV" --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
     --max-outbound 10 --grace 60 --evaluate-dev ${=GC_EXTRA} >> .runs/serve/watch.out 2>&1 &
   pid=$!
   echo $pid > .runs/serve/watch.pid          # the watcher itself (SIGTERM goes here), not a wrapper
