@@ -24,7 +24,7 @@ function cyclesTable(rows) {
     if (r.refused || r.failed_at) { out.push(`| ${r.n} | ${local(r.at)} | ${r.commit || ''} | | | not measured: ${r.refused || r.failed_at} | | | | | ${r.minutes ?? ''} | |`); continue; }
     const model = typeof r.model === 'string' ? r.model : `${r.model?.name || ''} ${r.effort || ''}`.trim();
     const lat = r.model && typeof r.model === 'object' && r.model.p50_ms ? `${(r.model.p50_ms / 1000).toFixed(1)} / ${(r.model.p95_ms / 1000).toFixed(1)} s` : '—';
-    const k = r.kairos ? `${r.kairos.mode || r.decider || ''}${r.kairos.decisions != null ? `, ${r.kairos.decisions} moves` : ''}${r.kairos.agreement != null ? `, agrees ${Math.round(100 * r.kairos.agreement)} %` : ''}` : (r.decider || 'off');
+    const k = r.kairos ? `${r.kairos.mode || r.decider || ''}${r.kairos.decisions != null ? `, ${r.kairos.decisions} moves` : ''}${r.kairos.agreement != null ? `, agrees ${Math.round(r.kairos.agreement)} %` : ''}` : (r.decider || 'off');
     out.push(`| ${r.n} | ${local(r.at)} | \`${r.commit || '?'}\` | ${model} | ${k} | **${r.passed}/${r.total}** | ${(r.failed || []).map(f => f.scenario).join(' ') || '—'} | ${r.audit_entries ?? '?'} | ${r.orders ?? '?'} | ${lat} | ${r.minutes ?? ''} | ${r.usd ?? 0} |`);
   }
   return out.join('\n');
