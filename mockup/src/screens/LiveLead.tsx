@@ -155,7 +155,7 @@ export function LiveLead({ id }: { id: string }) {
   }, [story?.key, story?.lines.length]);
   if (err && !d) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Could not read {id}: {err}</div>;
   if (!d) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Reading {id} from the organizers’ server and the decision trace…</div>;
-  if (!story && d.messages === null && d.note) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Reading {d.lead?.name ?? id}’s conversation from the organizers’ server… (it opens in a few seconds)</div>;
+  if (!story && d.messages === null && d.note) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />{/closed/.test(d.note) ? <>The organizers have closed the API, so {d.lead?.name ?? id}’s messages cannot be read now.</> : <>Reading {d.lead?.name ?? id}’s conversation from the organizers’ server… (it opens in a few seconds)</>}</div>;
   if (!story) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />{d.lead?.name ?? id} has not been contacted on this run{d.lead?.lane === 'untouched' ? ': the pass they want is sold out, or there is no consent' : ''}.</div>;
   return <><BackToBoard /><LeadView key={`${story.key}-${story.lines.length}`} story={story} /></>;
 }

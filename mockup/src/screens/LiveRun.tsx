@@ -1,7 +1,7 @@
 // Live run: the running agent, read from the live adapter (src/lib/live.ts). Every number comes from the organizers'
 // server (orders, revenue, audit log, lanes), the standing open-scenario check, or the agent's decision trace
 // (readiness, the decision feed). Nothing is invented: a value that is not there shows as "—".
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Phone, MessageCircle, Mail, CircleSlash, Hourglass, BadgeCheck, MessagesSquare, Ban, Check, X } from 'lucide-react';
 import { go } from '../lib/store';
 import { gsap } from '../lib/motion';
@@ -63,7 +63,8 @@ export function LiveRun() {
     if (sold) parts.push(`the pass they want is sold out (${[...byTier].map(([k, n]) => `${k} ${fmtInt(n)}`).join(', ')})`);
     if (noConsent) parts.push(`${fmtInt(noConsent)} gave no consent on any channel`);
     if (notYet > 0) parts.push(`${fmtInt(notYet)} not reached yet`);
-    return { total: board?.leads.length ?? 0, rest: rest.length, text: parts.join('; ') };
+    const short = [sold ? 'pass sold out' : null, noConsent ? 'no consent' : null, notYet > 0 ? 'not reached yet' : null].filter(Boolean).join(', ');
+    return { total: board?.leads.length ?? 0, rest: rest.length, text: parts.join('; '), short };
   }, [byLane, srv?.seats, board]);
   const lastAgo = tr?.last_at ? Math.max(0, Math.round((Date.parse(s?.now ?? new Date().toISOString()) - Date.parse(tr.last_at)) / 60000)) : null;
 
@@ -72,14 +73,13 @@ export function LiveRun() {
       <header className="rn-head">
         <div className="fs-title">
           <h1>{fmtInt(total)} customers, one agent, {audit === null ? '—' : audit === 0 ? 'zero' : fmtInt(audit)} violations</h1>
-          <p className="lr-lede">This page is live. Our AI agent sells event tickets to 1,000 synthetic customers in the organizers’ sandbox by call, WhatsApp and e-mail. The numbers come from the organizers’ server. Click any customer to read the conversation.</p>
         </div>
         <div className="lr-kpibox">
         <div className="rn-kpis">
           <Kpi label="Confirmed" title={`Confirmed orders on the organizers’ server · read ${srv?.age_s ?? '—'} s ago`}>
-            <span style={{ color: 'var(--sold)' }}>{fmtUsd(srv?.confirmed_revenue_usd)}</span><span className="rn-unit"> USD</span>
+            <span style={{ color: 'var(--sold)' }}><Count value={srv?.confirmed_revenue_usd} format={fmtUsd} /></span><span className="rn-unit"> USD</span>
           </Kpi>
-          <Kpi label="Orders" title="Orders the organizers’ server confirmed">{fmtInt(srv?.confirmed_orders)}</Kpi>
+          <Kpi label="Orders" title="Orders the organizers’ server confirmed"><Count value={srv?.confirmed_orders} format={fmtInt} /></Kpi>
           <Kpi label="Open scenarios" title={sc ? `Scored by the organizers’ server at ${sc.at_local} (every 10 min) · policy ${sc.policy_pct} % · quote accuracy ${sc.quote_accuracy_pct} %` : 'no check yet'}>
             <span style={{ color: sc?.ok ? 'var(--sold)' : sc ? 'var(--color-danger)' : undefined }}>{sc?.passed ?? '—'}<span className="rn-unit"> / {sc?.total ?? '—'}</span></span>
           </Kpi>
@@ -87,7 +87,7 @@ export function LiveRun() {
             <span style={{ color: audit === 0 ? 'var(--sold)' : audit ? 'var(--color-danger)' : undefined }}>{audit === null ? '—' : fmtInt(audit)}</span>
           </Kpi>
         </div>
-        <span className="lr-fresh">{srv?.fetched_at ? <>Read from the organizers’ server at <b>{hhmm(srv.fetched_at)}</b> · refreshed every minute{sc?.at_local ? <> · scenarios scored at <b>{sc.at_local.slice(11, 16)}</b></> : null}</> : 'Reading the organizers’ server…'}</span>
+        <span className="lr-fresh" title={`Read from the organizers’ server every minute${sc?.at_local ? `; open scenarios scored at ${sc.at_local.slice(11, 16)} (every 10 min)` : ''}`}>{srv?.fetched_at ? (srv.from_snapshot && /closed/i.test(srv.error ?? '') ? <>Organizers closed the API · last read <b>{hhmm(srv.fetched_at).slice(0, 5)}</b></> : srv.from_snapshot ? <>Organizers’ server unreachable · last read <b>{hhmm(srv.fetched_at).slice(0, 5)}</b></> : <>Organizers’ server · <b>{hhmm(srv.fetched_at)}</b></>) : 'Reading the organizers’ server…'}</span>
         </div>
       </header>
 
@@ -99,16 +99,13 @@ export function LiveRun() {
               <span className="rn-orb-core"><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden><path d="M9 22.5 16 9.5l7 13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /><path d="M12.2 17.6h7.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg></span>
               <span className="rn-orb-text">{doing}</span>
             </div>
-            <div className="lr-mode" title={w?.line ?? ''}>
+            <div className="lr-mode" title={[why.rest ? `${fmtInt(why.rest)} customers were not contacted on purpose: ${why.text}.` : '', w?.minion?.mode === 'control' ? 'Minion, our decision model, picks each move.' : `Our rules pick each move; Minion, our decision model, only shadows them${recent ? ` (same choice in ${recent})` : ''}.`].join(' ').trim()}>
               <span>
-                {perMin > 0 ? <><b>{perMin}</b> decision{perMin === 1 ? '' : 's'} in the last minute · <b>{per10}</b> in 10 min · last <b>{hhmm(tr?.last_at)}</b></>
-                  : customerJustWrote ? <>A customer just wrote ({ev!.age_s} s ago): the agent is answering</>
-                  : <>No customer is writing right now; the agent answers within seconds when one does{tr?.last_at ? <> (last decision <b>{hhmm(tr.last_at)}</b>)</> : null}</>}
+                {perMin > 0 ? <><b>{perMin}</b> decision{perMin === 1 ? '' : 's'} in the last minute</>
+                  : customerJustWrote ? <>A customer just wrote · answering</>
+                  : <>No customer writing now{tr?.last_at ? <> · last decision <b>{hhmm(tr.last_at).slice(0, 5)}</b></> : null}</>}
               </span>
-              <span className="faint">
-                {why.total ? `${fmtInt(why.total - why.rest)} of ${fmtInt(why.total)} customers reached${why.rest ? ` · the other ${fmtInt(why.rest)} were not contacted on purpose: ${why.text}` : ''}. ` : ''}
-                {w?.minion?.mode === 'control' ? 'Minion, our decision model, picks each move.' : `Our rules pick each move; Minion, our decision model, only shadows them${recent ? ` (same choice in ${recent})` : ''}.`}
-              </span>
+              {why.total > 0 && <span className="faint">{fmtInt(why.total - why.rest)} reached{why.rest ? ` · ${fmtInt(why.rest)} skipped: ${why.short}` : ''}</span>}
             </div>
           </div>
           <div className="rn-lanes lr-lanes">
@@ -117,9 +114,9 @@ export function LiveRun() {
               return (
                 <div key={ln.id} className="rn-lane" data-lane={ln.id}>
                   <div className="rn-lane-head" style={{ ['--tone' as string]: ln.tone }} title={ln.sub}>
-                    <div className="rn-lane-title"><ln.Icon size={16} aria-hidden /><span>{ln.title}</span><span className="rn-lane-n mono">{board ? fmtInt(board.counts[ln.id] ?? 0) : '—'}</span></div>
+                    <div className="rn-lane-title"><ln.Icon size={16} aria-hidden /><span>{ln.title}</span><span className="rn-lane-n mono">{board ? <Count value={board.counts[ln.id] ?? 0} format={fmtInt} /> : '—'}</span></div>
                   </div>
-                  <LaneCards list={list} tone={ln.tone} loading={!board} onHover={hoverAt} />
+                  <LaneCards list={list} tone={ln.tone} loading={!board} onHover={hoverAt} lane={LANES.indexOf(ln)} />
                 </div>
               );
             })}
@@ -135,7 +132,6 @@ export function LiveRun() {
             <span className="rn-feed-title">Decisions · live</span>
             <span className="tag" title="Decisions in the trace of this run">{fmtInt(tr?.decisions)}</span>
           </div>
-          <p className="lr-feed-sub faint">One card per decision, newest on top: what the customer wrote, how ready to buy they looked, which reply they got. New ones appear here within seconds.</p>
           <ol className="lr-events" data-clip-ok>
             {feed.map((it) => <FeedRow key={it.seq} it={it} />)}
             {!feed.length && <li className="faint lr-empty">No decision recorded on this run yet.</li>}
@@ -152,7 +148,11 @@ export function LiveRun() {
 
 /** One lane: every customer in it, scrollable. Draws BATCH cards and the next batch when scrolled near the bottom;
  *  memoized, so the decision feed (every 3 s) does not redraw a thousand cards. */
-const LaneCards = memo(function LaneCards({ list, tone, loading, onHover }: { list: BoardLead[]; tone: string; loading: boolean; onHover: (el: HTMLElement | null, id?: string) => void }) {
+const LaneCards = memo(function LaneCards({ list, tone, loading, onHover, lane }: { list: BoardLead[]; tone: string; loading: boolean; onHover: (el: HTMLElement | null, id?: string) => void; lane: number }) {
+  // the first drawing of the board: cards arrive in a wave, lane by lane; later a card that arrives (a customer moved
+  // into this lane, say from Talking to Sold) rises in on its own at the top
+  const first = useRef(true);
+  useEffect(() => { if (list.length) first.current = false; }, [list.length > 0]);
   const [shown, setShown] = useState(BATCH);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
@@ -161,8 +161,9 @@ const LaneCards = memo(function LaneCards({ list, tone, loading, onHover }: { li
   };
   return (
     <div className="lr-cards" onScroll={onScroll} tabIndex={-1}>
-      {list.slice(0, shown).map((l) => (
+      {list.slice(0, shown).map((l, i) => (
         <button key={l.id} className="lr-tok" data-lane={l.lane} onClick={() => go('customer', l.id, 'chat')}
+          style={{ animationDelay: first.current ? `${lane * 90 + Math.min(i, 14) * 45}ms` : '0ms' }}
           onMouseEnter={(e) => onHover(e.currentTarget, l.id)} onMouseLeave={() => onHover(null)}
           onFocus={(e) => onHover(e.currentTarget, l.id)} onBlur={() => onHover(null)}>
           <Monogram name={l.name} size={26} tone={tone} />
@@ -180,6 +181,29 @@ const LaneCards = memo(function LaneCards({ list, tone, loading, onHover }: { li
     </div>
   );
 });
+
+/** A number that counts to its value: from 0 the first time, from the old value when it changes (respects Reduce Motion). */
+function Count({ value, format }: { value: number | null | undefined; format: (v: number) => string }) {
+  const [shown, setShown] = useState<number | null>(null);
+  const from = useRef(0);
+  useEffect(() => {
+    if (typeof value !== 'number') return;
+    const quiet = window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.qa === '1';
+    if (quiet) { setShown(value); from.current = value; return; }
+    const start = performance.now(), a = from.current, dur = a === 0 ? 1400 : 700;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3);
+      setShown(a + (value - a) * e);
+      if (k < 1) raf = requestAnimationFrame(step); else from.current = value;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  if (typeof value !== 'number') return <>—</>;
+  const v = shown ?? 0;
+  return <>{format(Number.isInteger(value) ? Math.round(v) : Math.round(v * 100) / 100)}</>;
+}
 
 function Kpi({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   return <div className="rn-kpi" title={title}><span className="label">{label}</span><span className="mono rn-kpi-v">{children}</span></div>;

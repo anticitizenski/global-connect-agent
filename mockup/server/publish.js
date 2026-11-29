@@ -52,6 +52,8 @@ async function tick() {
         const r = await fetch(FROM + p, { signal: AbortSignal.timeout(15000) });
         if (!r.ok) continue;
         const text = await r.text();
+        // right after the adapter restarts its status has no server numbers yet: keep the last full one on the site
+        if (name === 'status' && last.status && !/"fetched_at":"/.test(text) && /"fetched_at":"/.test(last.status)) continue;
         if (text !== last[name] || name === 'status') files[name] = text; // status always: its "now" is the freshness mark
       } catch { /* the local adapter is restarting: try next tick */ }
     }

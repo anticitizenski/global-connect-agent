@@ -45,7 +45,7 @@ export function Shell({ route, children, footer }: { route: Route; children: Rea
     <div className="shell" data-presenting={presenting ? '1' : '0'}>
       <aside className="rail" aria-label="Sections">
         <div className="rail-head">
-          <Mark />
+          <button className="mark-btn" onClick={() => go('run', 'idle')} title="Start over: choose the campaign and the lead base" aria-label="Start over: choose the campaign and the lead base"><Mark /></button>
           <span className="brand-name">muztahtasi</span>
         </div>
         <nav className="rail-nav">

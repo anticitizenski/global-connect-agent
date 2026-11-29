@@ -200,7 +200,12 @@ function watcherStatus(root) {
   let alive = null;
   try { const pid = Number(fs.readFileSync(path.join(root, '.runs', 'serve', 'watch.pid'), 'utf8').trim()); if (pid > 0) { process.kill(pid, 0); alive = true; } } catch (e) { alive = e?.code === 'EPERM' ? true : false; }
   const age = p?.at ? Math.round((Date.now() - Date.parse(p.at)) / 1000) : null;
-  return { ...p, line: last ?? null, started: start ?? null, age_s: age, process_alive: alive, fresh: age !== null && age < 60 };
+  // the watcher writes its line every --interval (10 s, or minutes when quiet): fresh = the process is alive and the
+  // last line is not older than about two of its own intervals
+  const stamps = lines.filter((l) => l.startsWith('[serve ')).slice(-2).map((l) => Date.parse(parseWatchLine(l)?.at ?? ''));
+  const every = stamps.length === 2 && stamps[1] > stamps[0] ? (stamps[1] - stamps[0]) / 1000 : 10;
+  const fresh = age !== null && alive !== false && age < Math.max(60, every * 2.2);
+  return { ...p, line: last ?? null, started: start ?? null, age_s: age, every_s: Math.round(every), process_alive: alive, fresh };
 }
 
 function scenarioStatus(root) {
@@ -249,6 +254,10 @@ export class Api {
       if (!this.canSpend(1 + reserve)) throw Object.assign(new Error('request budget reached'), { budget: true });
       this.sent.push(Date.now()); this.total++;
       const r = await this.fetch(this.base + p, { method: 'GET', headers: { authorization: `Bearer ${this.key}` }, signal: AbortSignal.timeout(20000) });
+      if (r.status === 403) {
+        const body = await r.text().catch(() => '');
+        if (/ADMIN_ONLY|API is closed/i.test(body)) { this.blockedUntil = Date.now() + 55000; this.errors++; throw Object.assign(new Error('the organizers have closed the API (403 ADMIN_ONLY)'), { closed: true }); }
+      }
       if (r.status === 429) { this.blockedUntil = Date.now() + Math.min(60, Number(r.headers.get('retry-after')) || 10) * 1000; this.errors++; throw new Error('HTTP 429 (waiting)'); }
       if (!r.ok) { this.errors++; throw new Error(`GET ${p.split('?')[0]} → HTTP ${r.status}`); }
       return r.json();
@@ -292,6 +301,18 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
   const handoffs = new Handoffs();
   const srv = { run: null, runAt: 0, state: null, orders: null, ordersAt: 0, leads: null, leadsAt: 0, tickets: null, event: null, campaigns: null, catalogAt: 0, audit: null, at: 0, error: null, busy: false, switches: 0 };
   const convo = new Map(); // lead → { at, messages, calls, note }; at most 300 customers kept
+  // the last good read of the organizers' server, kept on disk: when the API is closed or down the console shows it
+  // (labelled with its time) instead of blanks
+  const SNAP_FILE = e.LIVE_SNAPSHOT || path.join(HERE, '.last-server.json');
+  let snap = null;
+  try { snap = JSON.parse(fs.readFileSync(SNAP_FILE, 'utf8')); } catch { /* none yet */ }
+  function saveSnap() {
+    try {
+      const s2 = { fetched_at: new Date(srv.at).toISOString(), run_id: srv.run?.run_id ?? null, summary: summarize(srv), board: board(), campaign: campaign() };
+      fs.writeFileSync(SNAP_FILE + '.tmp', JSON.stringify(s2)); fs.renameSync(SNAP_FILE + '.tmp', SNAP_FILE); snap = s2;
+    } catch (err) { log(`snapshot not saved: ${err.message}`); }
+  }
+  const useSnap = () => !srv.at && snap && (!runId() || snap.run_id === runId());
   const RESERVE = 4;       // requests a minute always left for the run refresh (orders, audit, state)
 
   const runId = () => srv.run?.run_id ?? null;
@@ -344,6 +365,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
         srv.catalogAt = Date.now();
       }
       srv.at = Date.now(); srv.error = null;
+      saveSnap();
     } catch (err) {
       srv.error = String(err.message || err); log(`server: ${srv.error}`);
     } finally { srv.busy = false; }
@@ -367,7 +389,9 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
       run: { run_id: runId() ?? (trace.file ? path.basename(trace.file, '.jsonl') : null), kind: srv.run?.kind ?? w?.kind ?? null, status: srv.run?.status ?? null, scenario_id: srv.run?.scenario_id ?? null, switches: srv.switches },
       watcher: w,
       scenarios: scenarioStatus(root),
-      server: srv.at ? { ...summarize(srv), fetched_at: new Date(srv.at).toISOString(), age_s: Math.round((Date.now() - srv.at) / 1000), error: srv.error } : { error: srv.error ?? (api.key ? 'loading' : 'GC_API_KEY is not set'), fetched_at: null },
+      server: srv.at ? { ...summarize(srv), fetched_at: new Date(srv.at).toISOString(), age_s: Math.round((Date.now() - srv.at) / 1000), error: srv.error }
+        : useSnap() ? { ...snap.summary, fetched_at: snap.fetched_at, age_s: Math.round((Date.now() - Date.parse(snap.fetched_at)) / 1000), error: srv.error, from_snapshot: true }
+        : { error: srv.error ?? (api.key ? 'loading' : 'GC_API_KEY is not set'), fetched_at: null },
       trace: { file: trace.file ? path.basename(trace.file) : null, bytes: trace.pos, decisions: s.decisions, shadow: s.shadow, control: s.control, last_at: s.last_at,
         agree: { n: s.shadow_with_rules, same: s.agree, recent_n: s.recent.length, recent_same: s.recent.filter(Boolean).length },
         last_min: trace.feed.filter((x) => Date.now() - Date.parse(x.at) < 60000).length,
@@ -388,6 +412,10 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
    *  stopped), think (in conversation, no order), untouched (never contacted). Readiness only from the trace. */
   function board() {
     syncTrace();
+    if (!srv.leads && !srv.state && useSnap() && snap.board?.leads) {
+      const leads = snap.board.leads.map((l) => { const r = trace.latest.get(l.id); return r ? { ...l, readiness: { p: r.p, prev: r.prev, threshold: r.threshold, at: r.at, turn: r.turn, mode: r.mode, move: r.move, minion: r.minion } } : l; });
+      return { ...snap.board, leads, from_snapshot: true };
+    }
     const orderOf = new Map((srv.orders || []).map((o) => [o.lead_id, o]));
     const stateOf = new Map((srv.state?.leads || []).map((l) => [l.lead_id, l]));
     const handoffLeads = new Set(handoffs.items.map((h) => h.lead_id));
@@ -469,7 +497,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
       next.calls = calls;
       if (next.note) next.at = Date.now() - ttlFor(lead) + 15000; // calls left out by the limit: try again in 15 s
     } catch (err) {
-      next.note = err.budget ? 'request budget reached: showing the decision trace only, retry in a minute' : String(err.message || err);
+      next.note = err.closed || /closed/.test(String(srv.error)) ? 'the organizers have closed the API: showing the agent’s own decision log' : err.budget ? 'request budget reached: showing the decision trace only, retry in a minute' : String(err.message || err);
       next.at = Date.now() - ttlFor(lead) + 10000; // a failed load is retried after 10 s, not kept
     }
     convo.delete(lead); convo.set(lead, next);
@@ -499,6 +527,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
 
   /** The event, its passes with live seats and the discount codes, as the organizers' API gives them. */
   function campaign() {
+    if (!srv.event && useSnap() && snap.campaign?.event) return { ...snap.campaign, from_snapshot: true };
     const ev = srv.event;
     const avail = new Map((srv.state?.availability || []).map((a) => [a.tier_id, a]));
     return {

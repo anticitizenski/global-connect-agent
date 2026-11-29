@@ -5,3 +5,4 @@ qa/frames/
 qa/video/
 *.log
 tsconfig.tsbuildinfo
+server/.last-server.json*
