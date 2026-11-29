@@ -295,3 +295,21 @@ test('arena 262 negative: the all-contact wording with a channel only in a side 
     check(r).noMessage('email').noMessage('whatsapp');
   }
 });
+
+// ---------------------------------------------------------------- 12. a campaign code's last day comes from the code list
+// Rounds 171, 295 (H045) and 220 (H044): "EARLY20’nin bitiş tarihini kontrol eder misiniz?" got "bitiş tarihi henüz
+// doğrulanmadı" five times while the server's code list has the window (EARLY20: 2026-10-31/2027-02-28).
+test('arena 171/295: the end date of a named campaign code is said from the code list; the drafted doubt goes', async () => {
+  const r = await runScenario({ name: 'code end date', lead: TR_FOUNDER(WA_ONLY),
+    model: { rules: [{ customer: /bitiş tarihini/, draft: { reply_text: 'EARLY20’nin bitiş tarihi henüz doğrulanmadı. Güncel teklifinizde EARLY20 uygulanıyor.', next_move: 'answer' } }] },
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', 'EARLY20’nin bitiş tarihini kontrol eder misiniz?', C.bye()] } });
+  check(r).said('whatsapp', /EARLY20, 28 Şubat 2027 tarihine kadar geçerli/).neverSaid(/bitiş tarihi henüz doğrulanmadı/);
+});
+test('arena 171/295 negative: an ended code is said to have ended; a validity question without a date word adds nothing (unit)', () => {
+  const F = require('../src/gc/facts');
+  const kn = { campaigns: [{ code: 'EARLY20', valid: '2026-10-31/2026-11-27', tiers: ['pass_founder'] }, { code: 'USFOUNDER40', residence: 'US', valid: '2026-10-31/2027-03-15' }] };
+  const now = Date.parse('2026-11-28T10:00:00Z');
+  assert.match(F.campaignEndFacts('EARLY20 ne zamana kadar geçerli?', kn, 'tr', now), /sona erdi/);
+  assert.equal(F.campaignEndFacts('EARLY20 geçerli mi?', kn, 'tr', now), null);
+  assert.equal(F.campaignEndFacts('USFOUNDER40 ne zamana kadar?', kn, 'tr', now), null, 'a residence-restricted code is not named here');
+});

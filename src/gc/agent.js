@@ -1845,6 +1845,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       text = filler ? (terms ? `${codeFacts} ${L.offer(terms)}` : codeFacts) : `${codeFacts} ${text}`;
       step(mem, 'campaign_code_facts', { filler });
     }
+    // "EARLY20’nin bitiş tarihini kontrol eder misiniz?": the last day from the code list; a drafted "the end date is not
+    // verified" contradicts it and goes.
+    const endFacts = customerText && !mem.order ? F.campaignEndFacts(customerText, mem.knowledge, mem.language, opt.now()) : null;
+    if (endFacts && !text.includes(endFacts)) {
+      const doubt = /(?:biti[sş]|son\s+g[üu]n|ne\s+zaman|süre|end\s+date|expir|valid|ge[çc]erli)[^.?!]*(?:do[ğg]rulan|do[ğg]rulayam|teyit\s+edil(?:me|emi)|teyit\s+edem|henüz\s+(?:net|belli)|not\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)|cannot\s+(?:verify|confirm)|can't\s+(?:verify|confirm))/iu;
+      const rest = text.split(/(?<=[.!?])\s+/u).filter(s => !doubt.test(s)).join(' ').trim();
+      text = rest ? `${endFacts} ${rest}` : endFacts;
+      step(mem, 'campaign_end_facts', {});
+    }
     // A direct price question while the server quote is open is answered with that quote's terms, also when they were
     // presented earlier (the customer asks again: restate). A drafted "the price is not verified yet" contradicts the
     // quote in hand, so the draft gives way to the terms (live, 29.11: asked twice, told twice "not verified", sale lost).
