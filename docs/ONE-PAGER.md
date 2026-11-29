@@ -38,8 +38,8 @@ prints it turn by turn.
 
 ## Results (live sandbox, 29.11)
 
-**1,000 customers** (the run the organizers opened at 10:28): 202 orders, 47,289 USD confirmed by their server, zero
-audit entries by 11:17; 14 conversations at a time; one pass sold out. 25-customer runs before that: 10 of 10 open
+**1,000 customers** (the run the organizers opened at 10:28): 288 orders, 60,087 USD confirmed by their server, zero
+audit entries by 11:40; 14 conversations at a time; two of four passes sold out. 25-customer runs before that: 10 of 10 open
 scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
 cheapest pass they are eligible for and are told so. A randomised experiment (200,000 conversations) shows what
 decides a sale here: the customer (58 % of the variance), not the move (0.2 %); the decision core is worth +0.5

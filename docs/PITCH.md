@@ -69,8 +69,8 @@ on record. We ship what we measured."
   run, 164 of 164. The agent still closed 20 orders with its built-in lines, because the process is held by code,
   not by the model. A test now checks every schema we send to a model."
 - **Масштаб (25 с).** "This morning the organizers opened a run of 1,000 customers. One process on a laptop worked it
-  14 conversations at a time: 202 orders and 47,289 dollars confirmed by their server in the first 50 minutes, zero
-  violations, one pass sold out. The scale also broke something: our model queue filled up, and for 80 minutes the
+  14 conversations at a time: 288 orders and 60,087 dollars confirmed by their server in the first 72 minutes, zero
+  violations, two of the four passes sold out. The scale also broke something: our model queue filled up, and for 80 minutes the
   agent sold on its built-in lines. Now a turn cancels the call it stops waiting for. Restarts are safe: every
   action is checked against the server before it is repeated."
 
