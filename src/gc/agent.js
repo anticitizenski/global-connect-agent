@@ -300,6 +300,7 @@ const T = {
     offers: [terms => `Your price: ${terms}.`, terms => `The price stays as quoted: ${terms}.`],
     close: 'Would you like to go ahead with this ticket?',
     noLowerFit: 'We have no lower-priced ticket without an eligibility review, so nothing we offer fits that budget.',
+    budgetClose: 'Understood, thank you for telling us. If your budget changes, just write to us here. Have a good day.',
     closeNew: 'Do you want to go ahead with these new terms?',
     held: until => `I have held your seat${until ? ` until ${until}` : ''}.`,
     confirmed: (o, terms) => `Your order is confirmed: ${terms}. Order ${o.order_id}; no payment is taken now and nothing is charged.`,
@@ -341,6 +342,7 @@ const T = {
     offers: [terms => `Fiyatınız: ${terms}.`, terms => `Fiyat teklifteki gibi: ${terms}.`],
     close: 'Bu biletle devam etmek ister misiniz?',
     noLowerFit: 'Onay gerektirmeyen daha düşük fiyatlı bir biletimiz yok; bu bütçeye uyan bir seçenek sunamıyoruz.',
+    budgetClose: 'Anlıyorum, paylaştığınız için teşekkür ederiz. Bütçeniz değişirse buradan yazmanız yeterli. İyi günler dileriz.',
     closeNew: 'Bu yeni koşullarla devam etmek ister misiniz?',
     held: until => `Yerinizi${until ? ` ${until} saatine kadar` : ''} ayırdım.`,
     confirmed: (o, terms) => `Siparişiniz onaylandı: ${terms}. Sipariş ${o.order_id}; şu an ödeme alınmıyor, ücret çekilmez.`,
@@ -1727,6 +1729,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         if (mem.quote) cheaper = true; else { mem.quote = old.quote; mem.facts.wants_tier = old.wants; }
       }
     }
+    // The budget is below the cheapest terms we can offer and that was already said: repeating the same quote at every
+    // "it is above my budget" is pressure (live cycle 9: seven messages to one customer). The second time gets one polite
+    // close; after that a written repeat gets no answer and a call ends.
+    if (stated !== null && !cheaper && mem.quote && !mem.order && mem.budgetNoFitSaid) {
+      const total = quoteView(mem.quote, mem.knowledge)?.finalNum;
+      if (typeof total === 'number' && stated < total) {
+        mem.budgetNoFitSaid += 1;
+        if (mem.budgetNoFitSaid > 2 && channel !== 'voice') { step(mem, 'budget_repeat_not_answered', { channel }); return { text: null, end: true, disposition: null, intent: 'other' }; }
+        step(mem, 'budget_close', { channel, budget_usd: stated, total_usd: total });
+        return { text: tx(mem.language).budgetClose, end: true, disposition: null, intent };
+      }
+    }
     // The customer asks for the organizer's review before deciding (approval tiers): file the eligibility request, no selling.
     let reviewLine = '';
     if (customerText && F.REVIEW_REQ_RE.test(customerText) && !mem.order && !mem.eligibility && needsApproval(mem, tierFor(mem))) {
@@ -1870,7 +1884,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           const kept = G.sentencesOf(text).filter(x => x.includes(terms) || !PRICE_DOUBT_RE.test(x)).join(' ').trim();
           text = kept.includes(terms) ? kept : `${kept} ${L.offer(terms)}`.trim();
         }
-        if (stated < total && !text.includes(L.noLowerFit)) text = `${text} ${L.noLowerFit}`;
+        if (stated < total) { if (!text.includes(L.noLowerFit)) text = `${text} ${L.noLowerFit}`; mem.budgetNoFitSaid = mem.budgetNoFitSaid || 1; }
         else if (stated >= total && mem.termsPresentedFor !== mem.quote.quote_id && !isPurchaseQuestion(text) && !mem.purchaseAsked) text = `${text.replace(/\?/g, '.')} ${L.closeNew}`;
         step(mem, 'budget_terms', { quote_id: mem.quote.quote_id, budget_usd: stated, total_usd: total, fits: stated >= total });
       }

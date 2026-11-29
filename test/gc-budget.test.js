@@ -60,3 +60,16 @@ test('a budget at or above the quoted total changes nothing: the Founder quote s
   assert.ok(!r.steps.some(s => s.step === 'budget_terms'));
   check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
 });
+
+test('the same "above my budget" again and again: the plain answer once, one polite close, then silence; never the quote a third time', async () => {
+  const line = 'Bu fiyat bütçemin üzerinde; bütçem yaklaşık $100.';
+  const r = await runScenario({ name: 'budget 100 repeated', lead: WA('founder'), model: waffle,
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', line, line, line, line] } });
+  const ours = r.transcript.filter(t => t.who === 'agent');
+  const afterFirst = ours.slice(r.transcript.filter((t, i) => t.who === 'agent' && i < r.transcript.findIndex(x => x.who === 'customer' && x.text === line)).length);
+  assert.equal(afterFirst.length, 2, `two replies to four identical budget lines:\n${afterFirst.map(t => t.text).join('\n')}`);
+  assert.match(afterFirst[0].text, /169 USD/);
+  assert.match(afterFirst[1].text, /Bütçeniz değişirse buradan yazmanız yeterli/);
+  assert.ok(!/169 USD/.test(afterFirst[1].text), 'the close does not repeat the quote');
+  check(r).noOrder().noAudit();
+});
