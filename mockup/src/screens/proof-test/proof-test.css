@@ -1,0 +1,15 @@
+/* Proof (test) page frame: sections one under another, each with "how to read" */
+.pt { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 18px 28px 40px; display: flex; flex-direction: column; gap: 28px; }
+.pt-sec { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px 24px; background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-overlay); }
+.pt-head { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; align-items: start; }
+.pt-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--color-ink); color: var(--color-card); font-weight: 600; font-size: var(--type-body); }
+.pt-titles { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pt-title { font-size: var(--type-entity-title); line-height: var(--type-entity-title-lh); font-weight: 600; }
+.pt-how { display: flex; gap: 10px; align-items: baseline; font-size: var(--type-body); line-height: var(--type-body-lh); color: var(--color-muted); }
+.pt-how b { flex: none; padding: 0 8px; border-radius: 999px; background: var(--color-selected); color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 20px; }
+.pt-body { min-width: 0; }
+@container stage (max-width: 860px) {
+  .pt { padding: 12px 12px 32px; }
+  .pt-sec { padding: 16px; }
+  .pt-how { flex-direction: column; gap: 4px; }
+}

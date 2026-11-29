@@ -5,6 +5,7 @@ import { Guard } from './Guard';
 import { Handoff } from './Handoff';
 import { Arena } from './Arena';
 import { Wall } from './Wall';
+import { ProofTest } from './proof-test/ProofTest';
 import './proof.css';
 
 const SECTIONS = [
@@ -16,6 +17,13 @@ const SECTIONS = [
 
 /** Rules, the edge of authority, self-play and the scenario wall as one page, top to bottom. */
 export function Proof({ route }: { route: Route }) {
+  // 29.11 15:05: the rebuilt page (rules, edge of authority, arena with "How to read") is the Proof page now;
+  // the old sections stay in the code (ProofPage) but are not shown
+  void route;
+  return <ProofTest />;
+}
+
+export function ProofPage({ route }: { route: Route }) {
   const ref = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState<Record<string, boolean>>({ [route.state]: true });
   

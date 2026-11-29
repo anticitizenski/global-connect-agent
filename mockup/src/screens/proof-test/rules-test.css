@@ -1,0 +1,24 @@
+.pt-rules { display: flex; flex-direction: column; gap: 14px; }
+.pt-rules-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr) 24px minmax(0, 1fr); align-items: stretch; gap: 10px; }
+.pt-rules-arrow { align-self: center; color: var(--color-band); }
+.pt-rules-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-card); border: 1px solid var(--color-line); min-height: 140px; }
+.pt-rules-card.model { background: var(--color-row); }
+.pt-rules-card.rule { background: var(--color-danger-soft); border-color: transparent; }
+.pt-rules-card.sent { background: var(--color-success-soft); border-color: transparent; }
+.pt-rules-who { display: inline-flex; align-items: center; gap: 6px; font-size: var(--type-metadata); font-weight: 600; color: var(--color-muted); }
+.pt-rules-card.rule .pt-rules-who { color: var(--color-danger); }
+.pt-rules-card.sent .pt-rules-who { color: var(--color-success); }
+.pt-rules-text { font-size: var(--type-section-title); line-height: var(--type-section-title-lh); }
+.pt-rules-draft { position: relative; color: var(--color-muted); }
+.pt-rules-strike { position: absolute; left: 0; right: 0; top: 55%; height: 2px; background: var(--color-danger); }
+.pt-rules-chip { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--color-card); color: var(--color-danger); font-size: var(--type-metadata); font-weight: 600; }
+.pt-rules-ok { display: inline-flex; align-items: center; gap: 5px; font-size: var(--type-metadata); font-weight: 600; color: var(--color-success); }
+.pt-rules-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pt-rules-dots { display: flex; gap: 8px; }
+.pt-rules-dots button { width: 10px; height: 10px; border-radius: 50%; background: var(--color-band); }
+.pt-rules-dots button.is-cur { background: var(--color-ink); width: 26px; border-radius: 999px; }
+.pt-rules-note { font-size: var(--type-metadata); color: var(--color-muted); }
+@container stage (max-width: 860px) {
+  .pt-rules-row { grid-template-columns: minmax(0, 1fr); }
+  .pt-rules-arrow { transform: rotate(90deg); justify-self: center; }
+}

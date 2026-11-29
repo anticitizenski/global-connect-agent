@@ -38,6 +38,10 @@ npx vite --port 4810 --strictPort --host 127.0.0.1
   `src/data/story.ts` тип `Turn` (одно решение Minion: кандидаты, исходы по типам клиента, готовность и порог) —
   это формат следа из `CONTRACT.md`; `src/data/receipts.ts` (чек).
 
+### Proof (test) (29.11, 15:00, Максим)
+
+Вкладка Proof → «New (test)» (`#/proof/test`): `src/screens/proof-test/` — `RulesTest` (один отклонённый черновик за раз: модель → правило → что получил клиент; данные `src/data/guard.ts`), `AuthorityTest` (сам / человек, примеры передач с номером задачи CRM; `src/data/handoffs.ts`), `ArenaTest` (четыре шага раунда, данные `src/data/arena.ts`). Старая Proof не тронута; кнопки состояний на Proof убраны.
+
 ## Экраны и состояния
 
 | Экран | Файл | Состояния | Кто делал |
