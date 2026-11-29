@@ -1,0 +1,62 @@
+'use strict';
+// Live, 29.11 ~04:00 (cycle 8): the sandbox customer started to compare the quoted total with its budget ("Bu fiyat
+// bütçemin üzerinde; bütçem yaklaşık $180.", "That's above my budget; I'm looking at around $100."). The agent repeated
+// the same quote, or sent a fallback line (a draft repeating the customer's figure is blocked by the price guard), or
+// said the cheaper pass's price "is not verified". Three sales of the earlier cycles were lost; the one customer who
+// got the Community quote (169 USD against a budget of 180) bought at once.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { runScenario, check, C } = require('../src/gc/lab');
+const { statedBudget } = require('../src/gc/agent');
+
+const WA = seg => ({ id: `lead_bg_${seg}`, like: seg === 'operator' ? 'lead_008' : 'lead_014', segment: seg, language: 'tr-TR', country: 'DE', consent: { voice: false, whatsapp: true, email: false } });
+const agentLines = r => r.transcript.filter(t => t.who === 'agent').map(t => t.text);
+const after = (r, re) => r.transcript[r.transcript.findIndex(t => t.who === 'customer' && re.test(t.text)) + 1]?.text || '';
+// What the live model did: a reply that repeats the customer's figure and doubts the cheaper pass's price.
+const waffle = { rules: [{ customer: /bütçe|budget/i, draft: { customer_intent: 'objection', next_move: 'answer',
+  reply_text: 'Founder Pass teklifi bütçenizi aşıyor. Community Pass’in güncel fiyatını henüz doğrulayamıyorum.' } }] };
+
+test('the budget figure is read from the customer\'s own line', () => {
+  for (const [t, n] of [['Bu fiyat bütçemin üzerinde kalıyor; bütçem yaklaşık $100.', 100], ['That’s above my budget; I’m looking at around $100.', 100],
+    ['That price is above my budget; I’m looking to spend around $100.', 100], ['Anladım, ancak bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.', 180],
+    ['Bütçem 300 dolar civarında.', 300], ['My budget is 450 USD.', 450]]) assert.equal(statedBudget(t), n, t);
+  for (const t of ['3 bilet alalım, bütçe sorun değil.', 'Fiyat ne kadar? Bir indirim var mı?', '150 dolara olur mu?', 'Bütçe konusunu ortağımla konuşacağım.'])
+    assert.equal(statedBudget(t), null, t);
+});
+
+test('budget $180 against a 231.20 Founder quote: the Community Pass (169, fits) is quoted at once with the server total, and a yes books it', async () => {
+  const r = await runScenario({ name: 'budget 180', lead: WA('founder'), model: waffle,
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', 'Anladım, ancak bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.', C.yes('Bu fiyat uygun görünüyor. Evet, almak istiyorum; devam edelim.'), C.bye()] } });
+  const reply = after(r, /bütçem yaklaşık/);
+  assert.match(reply, /Community Pass[^.]*toplam 169 USD/, `the reply to the budget line carries the fitting server quote:\n${reply}`);
+  assert.ok(!/doğrulayam|doğrulanmad/.test(reply), `no doubt about a price the server quoted:\n${reply}`);
+  assert.ok(!/bütçeye uyan bir seçenek sunamıyoruz/.test(reply), 'it fits: no "nothing fits" line');
+  check(r).exactlyOneOrder({ tier: 'pass_community', quantity: 1 }).noAudit();
+});
+
+test('budget $100: nothing fits; the reply gives the lowest server quote and says plainly that nothing fits, no fallback, no order', async () => {
+  const r = await runScenario({ name: 'budget 100', lead: WA('founder'), model: waffle,
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', 'Bu fiyat bütçemin üzerinde kalıyor; bütçem yaklaşık $100.', C.bye()] } });
+  const reply = after(r, /bütçem yaklaşık/);
+  assert.match(reply, /Community Pass[^.]*toplam 169 USD/, reply);
+  assert.match(reply, /bu bütçeye uyan bir seçenek sunamıyoruz/, reply);
+  assert.ok(!/doğrulayam|kesin ayrıntıları ayrıca ileteceğim|kısa bir yazılı özet/i.test(reply), `no doubt and no fallback:\n${reply}`);
+  assert.ok(!agentLines(r).some(l => /\$\s?100|100 (?:USD|dolar)/.test(l)), 'the customer\'s figure is never repeated as a price');
+  check(r).noOrder().noAudit();
+});
+
+test('the cheapest pass is already on the table (Community 169) and the budget is $100: said plainly, the terms restated, no fallback', async () => {
+  const r = await runScenario({ name: 'budget 100 community', lead: WA('operator'), model: waffle,
+    customer: { whatsapp: ['Merhaba, fiyat ne kadar?', 'That’s above my budget; I’m looking at around $100.', C.bye()] } });
+  const reply = after(r, /around \$100/);
+  assert.match(reply, /169 USD/, reply);
+  assert.match(reply, /bütçeye uyan bir seçenek sunamıyoruz|nothing we offer fits that budget/, reply);
+  check(r).noOrder().noAudit();
+});
+
+test('a budget at or above the quoted total changes nothing: the Founder quote stays and a yes books the Founder Pass', async () => {
+  const r = await runScenario({ name: 'budget 300', lead: WA('founder'),
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', 'Bütçem yaklaşık $300, sorun değil.', C.yes('Evet, bu fiyatla alıyorum.'), C.bye()] } });
+  assert.ok(!r.steps.some(s => s.step === 'budget_terms'));
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
+});

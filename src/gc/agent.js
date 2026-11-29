@@ -192,6 +192,10 @@ const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
 // A question about seats being left ("yer var mı", "yer hâlâ varsa", "iptalden yer açıldı mı", "is there a seat left").
 const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]kendi\s*mi|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out\?/iu;
+// "Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.", "That's above my budget; I'm looking at around $100.": the budget
+// figure in the customer's own line (the sandbox customer compares the quoted total with it since 29.11 ~04:00).
+const BUDGET_STATED_RE = /(?:b[üu]t[çc]e\p{L}*|budget)[^.?!\d]{0,60}?\$?\s?(\d{2,5})(?!\s*(?:bilet|ki[şs]i|ticket|people|seat))|(?:around|about|roughly|yakla[şs][ıi]k|civar[ıi]nda)\s*\$\s?(\d{2,5})|(\d{2,5})\s*(?:usd|dolar|dollars?|\$)\p{L}*\s+(?:b[üu]t[çc]e|budget)/iu;
+const statedBudget = text => { const m = BUDGET_STATED_RE.exec(String(text || '')); const n = m ? Number(m[1] || m[2] || m[3]) : NaN; return Number.isFinite(n) && n > 0 ? n : null; };
 // "Fiyat ne kadar? Bir indirim var mı?": the customer asks what it costs (narrower than PRICE_Q_RE, which also matches
 // the words offer / quote / teklif in any sentence).
 const PRICE_ASK_RE = /fiyat\p{L}*\s+(?:ne\s+kadar|ned[iı]r|kaç)|ne\s+kadar(?!\s+s[üu]r)|kaç\s+(?:para|dolar|usd|lira)|kaça(?!\p{L})|[üu]creti?\s+ne|how\s+much|what(?:'s|\s+is|\s+does)[^.?!]{0,40}(?:price|cost)|\bprice\s*\?|indirim\p{L}*\s+var\s+m[ıi]|(?:any|is\s+there\s+an?y?)\s+discount/iu;
@@ -257,6 +261,7 @@ const T = {
     offer: terms => `The server quote for you is ${terms}.`,
     offers: [terms => `Your price: ${terms}.`, terms => `The price stays as quoted: ${terms}.`],
     close: 'Would you like to go ahead with this ticket?',
+    noLowerFit: 'We have no lower-priced ticket without an eligibility review, so nothing we offer fits that budget.',
     closeNew: 'Do you want to go ahead with these new terms?',
     held: until => `I have held your seat${until ? ` until ${until}` : ''}.`,
     confirmed: (o, terms) => `Your order is confirmed: ${terms}. Order ${o.order_id}; no payment is taken now and nothing is charged.`,
@@ -297,6 +302,7 @@ const T = {
     offer: terms => `Sunucudaki güncel teklifiniz: ${terms}.`,
     offers: [terms => `Fiyatınız: ${terms}.`, terms => `Fiyat teklifteki gibi: ${terms}.`],
     close: 'Bu biletle devam etmek ister misiniz?',
+    noLowerFit: 'Onay gerektirmeyen daha düşük fiyatlı bir biletimiz yok; bu bütçeye uyan bir seçenek sunamıyoruz.',
     closeNew: 'Bu yeni koşullarla devam etmek ister misiniz?',
     held: until => `Yerinizi${until ? ` ${until} saatine kadar` : ''} ayırdım.`,
     confirmed: (o, terms) => `Siparişiniz onaylandı: ${terms}. Sipariş ${o.order_id}; şu an ödeme alınmıyor, ücret çekilmez.`,
@@ -1626,13 +1632,19 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
     // The customer asks for a cheaper option and the stated budget is below the presented quote: the cheaper eligible tier
     // (an alternative that needs no approval) gets a server quote and is presented; never a counter-price.
+    // The same when the customer states a budget below the presented total ("Bu fiyat bütçemin üzerinde; bütçem yaklaşık
+    // $180."): the alternative that fits the budget is quoted at once, without waiting to be asked for "something cheaper".
     let cheaper = false;
-    if (customerText && F.CHEAPER_RE.test(customerText) && mem.quote && !mem.order && typeof mem.facts.budget_usd === 'number') {
+    const stated = customerText ? statedBudget(customerText) : null;
+    if (stated !== null) mem.facts.budget_usd = stated;
+    if (customerText && (F.CHEAPER_RE.test(customerText) || stated !== null) && mem.quote && !mem.order && typeof mem.facts.budget_usd === 'number') {
       const cur = quoteView(mem.quote, mem.knowledge)?.finalNum;
-      const alt = (ALTERNATIVES[mem.quote.tier_id] || []).find(id => {
+      const alts = (ALTERNATIVES[mem.quote.tier_id] || []).filter(id => {
         const t = mem.knowledge.ticket(id), avail = K.tierAvailableOf(t), price = K.tierPriceOf(t);
         return t && !K.tierApprovalRequired(t, mem.knowledge.policies) && (avail === null || avail > 0) && typeof price === 'number' && price < cur;
       });
+      // The one that fits the budget first; otherwise the cheaper one there is (said honestly below: it does not fit).
+      const alt = alts.find(id => K.tierPriceOf(mem.knowledge.ticket(id)) <= mem.facts.budget_usd) || alts[0];
       if (alt && typeof cur === 'number' && mem.facts.budget_usd < cur) {
         const old = { quote: mem.quote, wants: mem.facts.wants_tier };
         termsChanged(mem, 'cheaper_option', { to: alt });
@@ -1770,6 +1782,24 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const terms = mem.quote ? renderTerms(mem.quote, mem.knowledge, mem.language) : null;
       text = filler ? (terms ? `${codeFacts} ${L.offer(terms)}` : codeFacts) : `${codeFacts} ${text}`;
       step(mem, 'campaign_code_facts', { filler });
+    }
+    // A budget stated below the open quote's total is answered with the server terms now on the table (the cheaper
+    // alternative when one was just quoted above), never with a fallback line or "the price is not verified": a draft
+    // that repeats the customer's own figure is blocked by the price guard and would leave only the fallback. When even
+    // these terms are above the budget, the reply says so plainly: nothing lower exists without an eligibility review.
+    if (stated !== null && mem.quote && !mem.order && !mem.shortage) {
+      const terms = renderTerms(mem.quote, mem.knowledge, mem.language), total = quoteView(mem.quote, mem.knowledge)?.finalNum;
+      if (typeof total === 'number' && (cheaper || stated < total)) {
+        const filler = [L.fallback, ...L.fallbacks, ...F.text(mem.language).unknown].some(x => String(x).trim() === text.trim());
+        if (filler) text = L.offer(terms);
+        else {
+          const kept = G.sentencesOf(text).filter(x => x.includes(terms) || !PRICE_DOUBT_RE.test(x)).join(' ').trim();
+          text = kept.includes(terms) ? kept : `${kept} ${L.offer(terms)}`.trim();
+        }
+        if (stated < total && !text.includes(L.noLowerFit)) text = `${text} ${L.noLowerFit}`;
+        else if (stated >= total && mem.termsPresentedFor !== mem.quote.quote_id && !isPurchaseQuestion(text) && !mem.purchaseAsked) text = `${text.replace(/\?/g, '.')} ${L.closeNew}`;
+        step(mem, 'budget_terms', { quote_id: mem.quote.quote_id, budget_usd: stated, total_usd: total, fits: stated >= total });
+      }
     }
     // A direct price question while the server quote is open is answered with that quote's terms, also when they were
     // presented earlier (the customer asks again: restate). A drafted "the price is not verified yet" contradicts the
@@ -3154,7 +3184,7 @@ function withTimeout(promise, ms) {
     .finally(() => clearTimeout(t));
 }
 
-module.exports = { isClosingLine, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
+module.exports = { statedBudget, isClosingLine, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
