@@ -1,5 +1,13 @@
 # The scripted customer: how it works and how to talk to it
 
+> **Изменения клиента, замеченные вживую ночью 29.11 (форма API не менялась):**
+> - с ~02:30 письма клиента приходят с приветствием и подписью («Merhaba,\n\n…\n\nAslı»), реплики перефразируются
+>   от прогона к прогону («The agenda seems unclear» / «The schedule seems unclear»);
+> - с ~04:00 клиент **сравнивает названную сумму со своим бюджетом**: «Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.»
+>   Оффер, который укладывается в бюджет (Community Pass 169 при бюджете 180), он принимает сразу. Строка ниже
+>   «The engine does not compare the amount to budget» больше не верна.
+> Бюджеты по прежней формуле: `[800,100,180,260,300,450,600][id mod 7]`.
+
 Probed on 28.11.2026 against the dev run, 918 API calls. Raw logs: `.runs/fingerprint/`. Machine-readable version: `docs/api/live/engine-map.json`. Re-run probes with `scripts/probe-engine.js`.
 
 Each claim carries one of three tags. **verified (n)** means we saw it in n live probes. **inferred** means the data fits but we did not isolate it. **unknown** means we could not determine it.
