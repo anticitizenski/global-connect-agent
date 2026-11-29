@@ -1,0 +1,78 @@
+{
+ "name": "v2.4 · Ручки решения по выручке",
+ "note": "Координатный спуск по 15 ручкам v2.2 на сидах 42, 7, 2026, 1453 (общие случайные числа), отписки не выше базы + 5; проверка на сидах 99 и 314 и в сдвинутых мирах.",
+ "decision": {
+  "mode": "hybrid",
+  "theta1": 0.55,
+  "theta21": 0.12,
+  "kappa": 0.6,
+  "pFloor": 0.15,
+  "maxObjDebt": 0.35,
+  "requireRoleConfirmed": true,
+  "requireDatesKnown": false,
+  "endgameDay": 18,
+  "endgameTheta": 0.1
+ },
+ "weights": {
+  "b0": 2,
+  "M": 1,
+  "F": 1,
+  "A": 1,
+  "D": 0.8,
+  "T": 0.7,
+  "U": 0.6,
+  "B": 1,
+  "R": 0.5,
+  "S": 0.35,
+  "C": 0.2
+ },
+ "discovery": {
+  "questionsPerCall": 3,
+  "answerObjectionsFirst": true,
+  "voiMin": 2,
+  "disqualify": true,
+  "pDisqualify": 0.08,
+  "askTimingEarly": true
+ },
+ "cadence": {
+  "gapReply": 2,
+  "gapNoReply": 2,
+  "maxGap": 6,
+  "maxUnanswered": 3,
+  "reopenAfter": 5,
+  "maxTouchesPerDay": 1,
+  "strikeWhileHot": true
+ },
+ "offer": {
+  "objective": "revenue",
+  "discountPolicy": "upfront_if_needed",
+  "affordPhi": 0.55,
+  "groupQuotes": true,
+  "maxCounters": 1,
+  "holdFirmIfBudgetCovers": true,
+  "maxReminders": 2,
+  "partnerKit": true,
+  "scarcity": true
+ },
+ "compliance": {
+  "optoutScope": "all",
+  "guardConsent": true,
+  "guardExplicitYes": true,
+  "guardOneOffer": true,
+  "fragileRadar": true,
+  "respectNo": true
+ },
+ "learning": {
+  "enabled": true,
+  "platt": false,
+  "weights": false,
+  "channels": true,
+  "timing": false,
+  "minRows": 15,
+  "lambda": 25,
+  "chK": 3,
+  "explore": 0,
+  "exploreWeight": 3,
+  "exploreOnlyT": true
+ }
+}

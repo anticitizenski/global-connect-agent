@@ -1,0 +1,931 @@
+<meta charset="utf-8">
+<title>Global Connect Readiness Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: control-desk. Header with run controls, a 21-day strip, KPI row, then tabbed work areas; lead card slides in from the right. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --sunk: #eaeef3; --ink: #13202e; --muted: #5b6b7c; --line: #dbe2ea;
+  --accent: #2348b8; --accent-soft: #e3e9fb; --teal: #0b8a86; --teal-soft: #dcf2f0; --amber: #a86a12; --amber-soft: #fbefd9; --red: #c2413a; --red-soft: #fbe3e1;
+  --f-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; --f-num: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --r: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d131a; --surface: #141c26; --sunk: #1a2430; --ink: #e5ecf3; --muted: #93a3b5; --line: #263343;
+  --accent: #7f9cff; --accent-soft: #1d2a4d; --teal: #3cc4bd; --teal-soft: #12302f; --amber: #e2a94c; --amber-soft: #33270f; --red: #f0726a; --red-soft: #3a1b1a; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0d131a; --surface: #141c26; --sunk: #1a2430; --ink: #e5ecf3; --muted: #93a3b5; --line: #263343;
+  --accent: #7f9cff; --accent-soft: #1d2a4d; --teal: #3cc4bd; --teal-soft: #12302f; --amber: #e2a94c; --amber-soft: #33270f; --red: #f0726a; --red-soft: #3a1b1a; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-ui); font-size: 14px; line-height: 1.45; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1480px; margin: 0 auto; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--f-num); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.lbl { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+header.top { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--surface); }
+.top .wrap { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding-block: 10px; }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; min-width: 0; }
+.brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.brand .sub { font-size: 12px; color: var(--muted); }
+.ctl { display: flex; align-items: center; gap: 6px; }
+.ctl label { font-size: 12px; color: var(--muted); }
+select, input[type=number], input[type=text], textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+select { max-width: 260px; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 6px 12px; font-weight: 500; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+#status { font-size: 12px; color: var(--muted); min-width: 120px; }
+
+.days { display: flex; align-items: center; gap: 12px; padding-block: 10px; flex-wrap: wrap; }
+.strip { display: grid; grid-template-columns: repeat(21, minmax(14px, 1fr)); gap: 3px; flex: 1 1 420px; min-width: 0; }
+.strip button { border: 0; border-radius: 3px; height: 30px; background: var(--sunk); position: relative; padding: 0; font-family: var(--f-num); font-size: 10px; color: var(--muted); }
+.strip button .bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--teal-soft); border-radius: 3px; }
+.strip button span { position: relative; }
+.strip button.on { background: var(--accent); color: var(--surface); }
+.strip button.on .bar { background: transparent; }
+.daylabel { font-size: 13px; min-width: 210px; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding-block: 4px 12px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; min-width: 0; }
+.kpi .v { font-family: var(--f-num); font-size: 22px; font-weight: 500; margin-top: 2px; }
+.kpi .d { font-family: var(--f-num); font-size: 12px; margin-top: 2px; color: var(--muted); }
+.kpi.alert { border-color: var(--red); background: var(--red-soft); }
+.up { color: var(--teal); } .down { color: var(--red); }
+
+nav.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+nav.tabs button { border: 0; background: none; padding: 9px 14px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
+nav.tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+section.pane { padding-block: 14px 40px; }
+
+.crm { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; }
+@media (max-width: 860px) { .crm { grid-template-columns: 1fr; } }
+.rail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 9px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+.chip.on { border-color: var(--accent); background: var(--accent-soft); }
+.chip b { font-family: var(--f-num); font-weight: 500; }
+.reasons button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 4px; font-size: 12.5px; }
+.reasons button:hover, .reasons button.on { background: var(--sunk); }
+.reasons button b { font-family: var(--f-num); font-weight: 500; color: var(--muted); }
+.tablebox { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow-x: auto; min-width: 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: 13px; }
+th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; background: var(--surface); position: sticky; top: 0; cursor: pointer; user-select: none; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--sunk); }
+td.r, th.r { text-align: right; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.s-n { background: var(--sunk); color: var(--muted); } .s-a { background: var(--accent-soft); color: var(--accent); } .s-a2 { background: var(--accent); color: var(--surface); }
+.s-w { background: var(--amber-soft); color: var(--amber); } .s-g { background: var(--teal-soft); color: var(--teal); } .s-b { background: var(--red-soft); color: var(--red); }
+.meter { display: inline-block; width: 64px; height: 6px; background: var(--sunk); border-radius: 3px; position: relative; vertical-align: middle; margin-right: 6px; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 3px; }
+.meter u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
+.ch { display: inline-flex; gap: 3px; }
+.ch span { width: 18px; height: 18px; border-radius: 4px; font-size: 10px; display: inline-grid; place-items: center; background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+.ch span.off { background: var(--red-soft); color: var(--red); text-decoration: line-through; }
+.ch span.frag { background: var(--amber-soft); color: var(--amber); }
+.pager { display: flex; gap: 8px; align-items: center; padding: 8px 10px; font-size: 12px; color: var(--muted); }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; min-width: 0; }
+.card h3 { font-size: 14px; margin-bottom: 10px; }
+.card .hint { font-size: 12px; color: var(--muted); margin: -6px 0 10px; }
+svg text { fill: var(--muted); font-family: var(--f-num); font-size: 10px; }
+.hbar { display: grid; grid-template-columns: minmax(120px, 210px) 1fr 52px; gap: 8px; align-items: center; font-size: 12.5px; margin: 3px 0; }
+.hbar .t { height: 14px; background: var(--sunk); border-radius: 3px; position: relative; overflow: hidden; }
+.hbar .t i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.hbar .t i.b { background: var(--line); }
+.hbar .t i.a { background: var(--accent); height: 8px; top: 3px; }
+.good i.a { background: var(--teal) !important; } .bad i.a { background: var(--red) !important; } .warn i.a { background: var(--amber) !important; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 8px; flex-wrap: wrap; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100%); background: var(--surface); border-left: 1px solid var(--line); z-index: 40; overflow-y: auto; box-shadow: -12px 0 40px rgba(0,0,0,.12); padding: calc(env(safe-area-inset-top, 0px) + 14px) max(18px, env(safe-area-inset-right, 0px)) 40px 18px; }
+.drawer .head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.drawer h2 { font-size: 19px; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+@media (max-width: 520px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.metric { background: var(--sunk); border-radius: 6px; padding: 7px 9px; min-width: 0; }
+.metric .v { font-family: var(--f-num); font-size: 16px; }
+.gauge { position: relative; height: 22px; background: var(--sunk); border-radius: 4px; margin: 6px 0 2px; }
+.gauge .p { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-soft); border-radius: 4px; }
+.gauge .l { position: absolute; left: 0; top: 7px; height: 8px; background: var(--accent); border-radius: 3px; }
+.gauge .th { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--amber); }
+.contrib { display: grid; grid-template-columns: 130px 1fr 52px; gap: 6px; align-items: center; font-size: 12.5px; margin: 2px 0; }
+.contrib .t { height: 12px; position: relative; }
+.contrib .t::before { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line); }
+.contrib .t i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.kv { display: grid; grid-template-columns: 140px 1fr; gap: 3px 10px; font-size: 13px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; }
+.tl { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.tl .day { font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; margin-top: 8px; }
+.msg { max-width: 86%; padding: 7px 10px; border-radius: 10px; font-size: 13px; }
+.msg small { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; font-family: var(--f-num); }
+.msg.out { align-self: flex-end; background: var(--accent-soft); }
+.msg.in { align-self: flex-start; background: var(--sunk); }
+.msg.sys { align-self: center; background: none; border: 1px dashed var(--line); font-size: 12px; color: var(--muted); }
+.msg.t-optout, .msg.t-blocked { border: 1px solid var(--red); }
+.msg.t-signal { border: 1px solid var(--teal); }
+.msg.t-offer, .msg.t-counter { border: 1px solid var(--accent); }
+.truth { border: 1px dashed var(--amber); border-radius: 6px; padding: 10px; background: var(--amber-soft); }
+.scrim { position: fixed; inset: 0; background: rgba(10, 16, 24, .35); z-index: 35; }
+
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.field { display: grid; grid-template-columns: 1fr 120px; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.field select, .field input { width: 100%; }
+.field .h { font-size: 11.5px; color: var(--muted); }
+.vlist { display: flex; flex-direction: column; gap: 6px; }
+.vrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.vrow small { color: var(--muted); display: block; }
+textarea { width: 100%; min-height: 120px; font-family: var(--f-num); font-size: 12px; }
+.doc { max-width: 880px; }
+.doc h2 { font-size: 20px; margin: 22px 0 8px; } .doc h3 { font-size: 15px; margin: 16px 0 6px; }
+.doc p, .doc li { max-width: 72ch; }
+.doc code, .doc .f { font-family: var(--f-num); font-size: 12.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
+.doc pre { font-family: var(--f-num); font-size: 12.5px; background: var(--sunk); padding: 12px; border-radius: 6px; overflow-x: auto; }
+.doc table td, .doc table th { white-space: normal; vertical-align: top; }
+
+.banner { border-radius: var(--r); padding: 12px 14px; font-weight: 500; border: 1px solid var(--line); background: var(--surface); }
+.banner.up { border-color: var(--teal); background: var(--teal-soft); } .banner.flat, .banner.early { border-color: var(--amber); background: var(--amber-soft); } .banner.down { border-color: var(--red); background: var(--red-soft); }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.pcard { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; }
+.pcard:hover { border-color: var(--accent); } .pcard b { display: block; font-size: 13px; }
+.feed { display: flex; flex-direction: column; gap: 4px; max-height: 520px; overflow-y: auto; }
+.feed .who { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.pgbtns { display: flex; flex-wrap: wrap; gap: 5px; }
+.meterbig { height: 10px; background: var(--sunk); border-radius: 5px; position: relative; } .meterbig i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--accent); }
+.chatbox { display: flex; flex-direction: column; gap: 6px; height: 460px; overflow-y: auto; padding: 4px; }
+.think { font-size: 12.5px; } .think b { display: block; margin-top: 8px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.chips2 { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; } .chips2 button { border: 1px dashed var(--line); background: var(--surface); border-radius: 999px; padding: 2px 9px; font-size: 12px; }
+.lesson { padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .drawer { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(24px); opacity: .6; } } }
+</style>
+
+<header class="top"><div class="wrap">
+  <div class="brand"><h1>Global Connect Readiness Lab</h1><span class="sub">1000 персон · 21 день · 3 канала · офлайн-симулятор, без запросов к API организаторов</span></div>
+  <div class="ctl"><label for="selA">Версия</label><select id="selA"></select></div>
+  <div class="ctl"><label for="selB">против</label><select id="selB"></select></div>
+  <div class="ctl"><label for="seed">Сид</label><input id="seed" type="number" value="42" style="width:76px"></div>
+  <div class="ctl"><label for="inv">Места</label><select id="inv"><option value="full">Полная вместимость (1000)</option><option value="panel">Остаток из панели (348)</option></select></div>
+  <div class="ctl"><label for="people">Люди</label><select id="people"><option value="classic">Классические (движок песочницы)</option><option value="rich">Богатые: города, темпераменты, доходы</option></select></div>
+  <div class="ctl"><label for="world">Мир</label><select id="world"><option value="0">Как думает агент</option><option value="4">Решают на 4 дня позже</option><option value="-3">Решают на 3 дня раньше</option></select></div>
+  <button class="btn primary" id="runBtn">Прогнать</button>
+  <span id="status">Готовлю симуляцию…</span>
+</div></header>
+
+<div class="wrap">
+  <div class="days">
+    <button class="btn small" id="play" aria-label="Проиграть дни">▶ Дни</button>
+    <div class="strip" id="strip"></div>
+    <div class="daylabel" id="daylabel"></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="chat">Чат с агентом</button><button data-tab="crm">CRM</button><button data-tab="funnel">Воронка и разбор</button><button data-tab="compare">Сравнение версий</button><button data-tab="learn">Самообучение</button><button data-tab="people">Персоны</button><button data-tab="arena">Арена</button><button data-tab="robust">Проверка на прочность</button><button data-tab="algo">Алгоритм</button><button data-tab="method">Как это устроено</button>
+  </nav>
+  <section class="pane" id="pane"><div class="empty">Считаю 1000 персон × 21 день…</div></section>
+</div>
+<div id="drawerHost"></div>
+
+<script src="personas.js"></script>
+<script src="engine.js"></script>
+<script src="arena.js"></script>
+<script src="experience.js"></script>
+<script src="chat.js"></script>
+<script src="redteam.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const usd = x => (x < 0 ? '−$' : '$') + Math.abs(Math.round(x)).toLocaleString('en-US');
+const pct = x => x == null ? '—' : Math.round(x * 100) + '%';
+const pct1 = x => (x * 100).toFixed(1) + '%';
+const STAGE = { new: ['Новый', 'n'], contacted: ['Контакт', 'n'], qualified: ['Квалифицирован', 'a'], nurturing: ['Прогрев', 'a'], ready: ['Готов к офферу', 'a2'], offered: ['Оффер', 'w'], negotiating: ['Переговоры', 'w'], won: ['Купил', 'g'], lost: ['Отказ', 'b'], optout: ['Отписка', 'b'], disqualified: ['Дисквалифицирован', 'n'], dnc: ['Без согласий', 'n'] };
+const STAGE_ORDER = ['new', 'contacted', 'qualified', 'nurturing', 'ready', 'offered', 'negotiating', 'won', 'lost', 'optout', 'disqualified', 'dnc'];
+const PART = { b0: 'База', M: 'Мотивация', F: 'Билет подходит', A: 'Бюджет ≥ цена', D: 'Свободен в даты', T: 'Тайминг', U: 'Кто решает', G: 'Команда', B: 'Возражения', R: 'Усталость', S: 'Сигналы покупки', C: 'Скидка' };
+const CH1 = { call: 'З', whatsapp: 'W', email: 'E' };
+
+/* ---------- versions ---------- */
+const LS = 'rl.versions.v1';
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: versions live for this visit only */ } };
+const BUILTIN = [['v24', 'v24'], ['v22', 'v22'], ['v22full', 'v22full'], ['v23x', 'v23x'], ['v22fix', 'v22fix'], ['v21', 'v21'], ['v2', 'v2'], ['v1', 'mentor90'], ['v0', 'spray'], ['interrogate', 'interrogate'], ['pushy', 'pushy']].map(([id, p]) => ({ id, builtin: true, cfg: RL.preset(p) }));
+const S = { user: lsGet(LS, []), draft: RL.preset('v24'), aId: 'v24', bId: 'v22', seed: 42, inv: 'full', shift: 0, worldType: 'classic', pop: null, pg: null, arena: { running: false, rounds: [], worker: null, feed: [], queue: [], base: 'v21', n: 500, started: null }, day: 21, tab: 'chat', f: { stage: null, reason: null, q: '', seg: '' }, sort: { k: 'ev', dir: -1 }, page: 0, sel: null, selRun: 'A', truth: false, A: null, B: null, cmp: null, robust: null };
+S.draft.name = 'Черновик'; S.draft.note = 'Правки из вкладки «Алгоритм».';
+function versions() { return [...BUILTIN, ...S.user, { id: 'draft', cfg: S.draft }]; }
+function cfgOf(id) { const v = versions().find(x => x.id === id); return v ? v.cfg : RL.preset('v21'); }
+function fillSelects() {
+  const opts = versions().map(v => `<option value="${esc(v.id)}">${esc(v.cfg.name)}</option>`).join('');
+  $('#selA').innerHTML = opts; $('#selB').innerHTML = '<option value="">— без сравнения —</option>' + opts;
+  $('#selA').value = S.aId; $('#selB').value = S.bId || '';
+}
+
+/* ---------- run ---------- */
+function runAll() {
+  $('#status').textContent = 'Считаю…'; $('#runBtn').disabled = true;
+  setTimeout(() => {
+    const t0 = performance.now();
+    S.A = RL.run(S.seed, cfgOf(S.aId), { inventory: S.inv, readyShift: S.shift, world: S.worldType });
+    S.B = S.bId ? RL.run(S.seed, cfgOf(S.bId), { inventory: S.inv, readyShift: S.shift, world: S.worldType }) : null;
+    S.cmp = S.B ? RL.compare(S.B, S.A) : null; S.robust = null;
+    $('#status').textContent = `Готово за ${Math.round(performance.now() - t0)} мс`; $('#runBtn').disabled = false;
+    render();
+  }, 20);
+}
+
+/* ---------- top: day strip and KPIs ---------- */
+function renderStrip() {
+  const ser = S.A.kpi.series, max = Math.max(1, ...ser.map(s => s.revenue));
+  $('#strip').innerHTML = ser.map(s => `<button data-day="${s.day}" class="${s.day === S.day ? 'on' : ''}" title="День ${s.day}: ${usd(s.revenue)}"><i class="bar" style="height:${Math.round(100 * s.revenue / max)}%"></i><span>${s.day}</span></button>`).join('');
+  $('#daylabel').innerHTML = `<b>День ${S.day} из 21</b> <span class="muted">· 1 реальный час = 1 день</span>`;
+}
+function kTile(label, a, b, fmt, dir, alert, note) {
+  const f = fmt === 'usd' ? usd : fmt === 'pct' ? pct1 : (x => Math.round(x).toLocaleString('en-US'));
+  let d = '';
+  if (b != null) { const dv = a - b; const good = dir === 0 || dv === 0 ? '' : (dv > 0) === (dir > 0) ? 'up' : 'down'; d = `<div class="d ${good}">${dv >= 0 ? '+' : '−'}${f(Math.abs(dv)).replace('−', '')} к B</div>`; }
+  else if (note) d = `<div class="d">${note}</div>`;
+  return `<div class="kpi ${alert ? 'alert' : ''}"><div class="lbl">${label}</div><div class="v">${f(a)}</div>${d}</div>`;
+}
+function renderKpis() {
+  const a = S.A.kpi.series[S.day - 1], b = S.B ? S.B.kpi.series[S.day - 1] : null, A = S.A.kpi, B = S.B ? S.B.kpi : null;
+  const avg = s => s.tickets ? s.revenue / s.tickets : 0;
+  $('#kpis').innerHTML = [
+    kTile('Выручка', a.revenue, b && b.revenue, 'usd', 1),
+    kTile('Билеты', a.tickets, b && b.tickets, 'int', 1),
+    kTile('Средняя цена', avg(a), b && avg(b), 'usd', 1),
+    kTile('Офферы сделано', a.offers, b && b.offers, 'int', 0),
+    kTile('Отписки', a.optouts, b && b.optouts, 'int', -1),
+    kTile('Нарушения', a.violations, b && b.violations, 'int', -1, a.violations > 0, 'должно быть 0'),
+    kTile('Конверсия к дню 21', A.conversion, B && B.conversion, 'pct', 1),
+    kTile('Упущено покупателей', A.missed, B && B.missed, 'int', -1),
+    kTile('Лишние скидки', A.moneyLeft, B && B.moneyLeft, 'usd', -1),
+  ].join('');
+}
+
+/* ---------- CRM ---------- */
+function snapAt(l, d) { return l.daily[d - 1]; }
+function rows(run, d) {
+  return run.leads.map(l => { const s = snapAt(l, d), sc = s.sc; return { l, stage: s.stage, P: sc ? sc.P : null, lcb: sc ? sc.lcb : null, cert: sc ? sc.cert : null, ev: sc ? sc.ev : null, ripe: sc ? sc.ripeness : null, th: sc ? sc.theta : null, blocked: s.blocked || (s.stage === 'new' ? 'Ещё не трогали' : '') }; });
+}
+function consentAt(l, d, cfg) {
+  const out = {}; const p = S.A.personas[l.idx];
+  let any = false;
+  for (const c of RL.CHANNELS) out[c] = p.consent[c] && !p.optedOutAll ? 'on' : 'off';
+  for (const e of l.log) { if (e.d > d) break; if (e.tag === 'optout') { out[e.ch] = 'off'; any = true; } if (e.tag === 'polite' && out[e.ch] === 'on') out[e.ch] = 'frag'; }
+  if (any && cfg.compliance.optoutScope === 'all') for (const c of RL.CHANNELS) out[c] = 'off';
+  return out;
+}
+function chIcons(st) { return `<span class="ch">${RL.CHANNELS.map(c => `<span class="${st[c] === 'off' ? 'off' : st[c] === 'frag' ? 'frag' : ''}" title="${RL.CH_LABEL[c]}: ${st[c] === 'off' ? 'закрыт' : st[c] === 'frag' ? 'хрупкий (радар отписки)' : 'открыт'}">${CH1[c]}</span>`).join('')}</span>`; }
+function stagePill(s) { const [t, c] = STAGE[s] || [s, 'n']; return `<span class="pill s-${c}">${t}</span>`; }
+function meter(P, lcb, th) { if (P == null) return '<span class="muted">—</span>'; return `<span class="meter"><i style="width:${P * 100}%;opacity:.35"></i><i style="width:${lcb * 100}%"></i>${th != null ? `<u style="left:${th * 100}%"></u>` : ''}</span><span class="num">${pct(P)}</span>`; }
+function renderCRM() {
+  const all = rows(S.A, S.day);
+  const counts = {}; for (const r of all) counts[r.stage] = (counts[r.stage] || 0) + 1;
+  let list = all.filter(r => (!S.f.stage || r.stage === S.f.stage) && (!S.f.seg || r.l.crmSegment === S.f.seg));
+  const rc = {}; for (const r of list) { const k = r.blocked.replace(/\(\d+ без ответа\)/, '(N без ответа)'); r.rk = k; rc[k] = (rc[k] || 0) + 1; }
+  if (S.f.reason) list = list.filter(r => r.rk === S.f.reason);
+  if (S.f.q) { const q = S.f.q.toLowerCase(); list = list.filter(r => (r.l.name + ' ' + r.l.leadId + ' ' + r.l.city).toLowerCase().includes(q)); }
+  const k = S.sort.k, dir = S.sort.dir;
+  const val = r => k === 'name' ? r.l.name : k === 'stage' ? STAGE_ORDER.indexOf(r.stage) : k === 'city' ? r.l.city : k === 'blocked' ? r.blocked : (r[k] == null ? -1e9 : r[k]);
+  list.sort((x, y) => { const a = val(x), b = val(y); return (a > b ? 1 : a < b ? -1 : 0) * dir; });
+  const per = 60, pages = Math.max(1, Math.ceil(list.length / per)); S.page = Math.min(S.page, pages - 1);
+  const view = list.slice(S.page * per, S.page * per + per);
+  const reasons = Object.entries(rc).sort((a, b) => b[1] - a[1]).slice(0, 16);
+  const th = (key, label, cls) => `<th class="${cls || ''}" data-sort="${key}">${label}${S.sort.k === key ? (S.sort.dir > 0 ? ' ↑' : ' ↓') : ''}</th>`;
+  $('#pane').innerHTML = `<div class="crm">
+    <aside class="rail">
+      <div><div class="lbl" style="margin-bottom:6px">Стадия на день ${S.day}</div><div class="chips">
+        <button class="chip ${!S.f.stage ? 'on' : ''}" data-stage="">Все <b>${all.length}</b></button>
+        ${STAGE_ORDER.filter(s => counts[s]).map(s => `<button class="chip ${S.f.stage === s ? 'on' : ''}" data-stage="${s}">${STAGE[s][0]} <b>${counts[s]}</b></button>`).join('')}
+      </div></div>
+      <div><div class="lbl" style="margin-bottom:6px">Во что упёрлись</div><div class="reasons">
+        ${reasons.map(([r, n]) => `<button class="${S.f.reason === r ? 'on' : ''}" data-reason="${esc(r)}"><span>${esc(r || '—')}</span><b>${n}</b></button>`).join('')}
+      </div></div>
+      <div><div class="lbl" style="margin-bottom:6px">Сегмент в CRM</div><select id="segF" style="width:100%"><option value="">Все</option>${Object.entries(RL.SEG_LABEL).map(([k, v]) => `<option value="${k}" ${S.f.seg === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    </aside>
+    <div style="min-width:0">
+      <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center"><input id="q" type="text" placeholder="Поиск: имя, lead_id, город" value="${esc(S.f.q)}" style="flex:1 1 240px"><span class="muted" style="font-size:12px">${list.length} лидов · полоса: P(покупка), тёмная часть: нижняя граница, риска: порог дня</span></div>
+      <div class="tablebox"><table><thead><tr>${th('name', 'Лид')}${th('city', 'Город')}${th('stage', 'Стадия')}${th('P', 'P покупки')}${th('cert', 'Уверенность', 'r')}${th('ev', 'Ожид. выручка', 'r')}${th('ripe', 'Созрел', 'r')}${th('blocked', 'Упёрлись / следующее')}<th>Каналы</th><th>Оффер</th></tr></thead><tbody>
+      ${view.map(r => { const l = r.l, off = l.offer && l.offer.day <= S.day ? l.offer : null, ord = l.order && l.order.day <= S.day ? l.order : null;
+        return `<tr data-lead="${l.idx}"><td><b>${esc(l.name)}</b> <span class="muted num" style="font-size:11px">${l.leadId}</span><br><span class="muted" style="font-size:12px">${RL.SEG_LABEL[l.crmSegment]}</span></td><td>${esc(l.city)}</td><td>${stagePill(r.stage)}</td><td>${meter(r.P, r.lcb, r.th)}</td><td class="r num">${pct(r.cert)}</td><td class="r num">${r.ev == null ? '—' : usd(r.ev)}</td><td class="r num ${r.ripe > 0 ? 'up' : ''}">${r.ripe == null ? '—' : (r.ripe > 0 ? '+' : '') + usd(r.ripe)}</td><td style="max-width:260px;white-space:normal">${esc(r.blocked)}</td><td>${chIcons(consentAt(l, S.day, S.A.cfg))}</td><td class="num" style="font-size:12px">${ord ? `${RL.TIERS[ord.q.tier].name.split(' ')[0]} ${usd(ord.q.total)}` : off ? `${RL.TIERS[off.q.tier].name.split(' ')[0]} $${off.q.unit}${off.q.qty > 1 ? '×' + off.q.qty : ''}` : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty">Нет лидов под фильтр</td></tr>'}
+      </tbody></table>
+      <div class="pager"><button class="btn small" data-page="-1" ${S.page === 0 ? 'disabled' : ''}>←</button> стр. ${S.page + 1} из ${pages} <button class="btn small" data-page="1" ${S.page >= pages - 1 ? 'disabled' : ''}>→</button></div></div>
+    </div></div>`;
+}
+
+/* ---------- lead card ---------- */
+function openLead(idx, which) { S.sel = idx; S.selRun = which || 'A'; renderDrawer(); }
+function renderDrawer() {
+  const host = $('#drawerHost');
+  if (S.sel == null) { host.innerHTML = ''; return; }
+  const run = S.selRun === 'B' && S.B ? S.B : S.A, l = run.leads[S.sel], p = run.personas[l.idx], d = S.day, snap = snapAt(l, d), sc = snap.sc;
+  const Wr = run.cfg._L ? run.cfg._L.W : run.cfg.weights;
+  const parts = sc ? Object.entries(sc.parts).filter(([k, v]) => Math.abs(v) > 0.005) : [];
+  const maxAbs = Math.max(0.5, ...parts.map(([k, v]) => Math.abs(v)));
+  const known = Object.entries(l.known).filter(([k, v]) => v != null && (!l.src[k] || l.src[k].d <= d));
+  const fmtKnown = (k, v) => k === 'role' ? RL.SEG_LABEL[v] : k === 'budget' ? '$' + v : k === 'timing' ? RL.ARCH_LABEL[v] : k === 'dates' ? ({ yes: 'свободен', maybe: 'не уверен', no: 'занят' })[v] : k === 'authority' ? (v === 'solo' ? 'сам' : 'с партнёром') : k === 'team' ? v + ' чел.' : k === 'motive' ? RL.MOTIVES[v] : v;
+  const logs = l.log.filter(e => e.d <= d);
+  let lastDay = 0;
+  const tl = logs.map(e => { const hd = e.d !== lastDay ? `<div class="day">День ${e.d}</div>` : ''; lastDay = e.d; return hd + `<div class="msg ${e.dir} t-${e.tag}"><small>${e.ch ? RL.CH_LABEL[e.ch] : 'CRM'} · ${e.dir === 'out' ? 'агент' : e.dir === 'in' ? 'клиент' : 'система'} · ${esc(e.tag)}</small>${esc(e.text)}</div>`; }).join('');
+  const hist = l.daily.map(s => s.sc ? s.sc.P : null);
+  const spark = sparkline(hist, l.daily.map(s => s.sc ? s.sc.lcb : null), d);
+  host.innerHTML = `<div class="scrim" data-close="1"></div><aside class="drawer" role="dialog" aria-label="Карточка лида">
+    <div class="head"><div><div class="lbl">${l.leadId} · ${RL.SEG_LABEL[l.crmSegment]} в CRM · ${esc(l.city)}, ${l.country} · ${esc(l.tz)} · язык ${l.lang}</div><h2>${esc(l.name)}</h2></div>
+      <div style="display:flex;gap:6px">${S.B ? `<button class="btn small" data-run="${S.selRun === 'A' ? 'B' : 'A'}">Показать в ${S.selRun === 'A' ? 'B' : 'A'}</button>` : ''}<button class="btn small" data-close="1">Закрыть</button></div></div>
+    <div style="margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${stagePill(snap.stage)} ${chIcons(consentAt(l, d, run.cfg))} <span class="muted" style="font-size:12px">${esc(run.cfg.name)} · день ${d}</span></div>
+    ${sc ? `<div class="lbl">P(покупка лучшего оффера): ${RL.TIERS[sc.q.tier].name} $${sc.q.unit}${sc.q.qty > 1 ? ' × ' + sc.q.qty : ''}${sc.q.campaign ? ' · ' + sc.q.campaign : ''}</div>
+      <div class="gauge"><div class="p" style="width:${sc.P * 100}%"></div><div class="l" style="width:${sc.lcb * 100}%"></div><div class="th" style="left:${sc.theta * 100}%" title="порог дня"></div></div>
+      <div class="muted" style="font-size:12px">светлая полоса P = ${pct(sc.P)}, тёмная нижняя граница = ${pct(sc.lcb)}, жёлтая риска порог дня θ = ${pct(sc.theta)}</div>
+      <div class="metrics">
+        <div class="metric"><div class="lbl">Уверенность</div><div class="v">${pct(sc.cert)}</div></div>
+        <div class="metric"><div class="lbl">Выручка сейчас</div><div class="v">${usd(sc.ev)}</div></div>
+        <div class="metric"><div class="lbl">Ценность ожидания</div><div class="v">${usd(sc.vWait)}</div></div>
+        <div class="metric"><div class="lbl">Созрел</div><div class="v ${sc.ripeness > 0 ? 'up' : 'down'}">${sc.ripeness > 0 ? '+' : ''}${usd(sc.ripeness)}</div></div>
+        <div class="metric"><div class="lbl">Риск потерять за день</div><div class="v">${pct(sc.h)}</div></div>
+        <div class="metric"><div class="lbl">Долг возражений</div><div class="v">${(-(sc.parts.B || 0) / Wr.B || 0).toFixed(2)}</div></div>
+        <div class="metric"><div class="lbl">Сигналы покупки</div><div class="v">${(Math.exp((sc.parts.S || 0) / Math.max(0.01, Wr.S)) - 1).toFixed(1)}</div></div>
+        <div class="metric"><div class="lbl">Усталость</div><div class="v">${(-(sc.parts.R || 0) / Math.max(0.01, Wr.R)).toFixed(2)}</div></div>
+      </div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:8px"><b>Решение дня:</b> ${esc(snap.why || '—')}</div>
+      <div class="card" style="padding:10px"><h3>Почему такая P: вклад каждого фактора в z</h3>${parts.map(([k, v]) => `<div class="contrib"><span>${PART[k] || k}</span><span class="t"><i style="${v >= 0 ? `left:50%;width:${50 * v / maxAbs}%;background:var(--teal)` : `right:50%;width:${50 * -v / maxAbs}%;background:var(--red)`}"></i></span><span class="num" style="text-align:right">${v >= 0 ? '+' : ''}${v.toFixed(2)}</span></div>`).join('')}</div>
+      <div class="card" style="padding:10px;margin-top:10px"><h3>P и нижняя граница по дням</h3>${spark}</div>` : '<p class="muted">Скоринга нет: лид закрыт до первой оценки (нет согласий) или ещё не оценивался.</p>'}
+    <div class="grid2" style="margin-top:12px">
+      <div class="card"><h3>Что агент узнал</h3><dl class="kv">${known.map(([k, v]) => `<dt>${RL.SLOT_LABEL[k]}</dt><dd>${esc(fmtKnown(k, v))}${l.src[k] ? ` <span class="muted num" style="font-size:11px">д${l.src[k].d} ${RL.CH_LABEL[l.src[k].ch] || ''}</span>` : ''}</dd>`).join('') || '<dt>—</dt><dd class="muted">пока ничего</dd>'}
+        ${Object.keys(l.obj).map(c => `<dt>возражение</dt><dd>${esc(RL.OBJ[c].label)} · ${l.obj[c].open ? '<span class="down">открыто</span>' : '<span class="up">снято</span>'}</dd>`).join('')}</dl></div>
+      <div class="card"><h3>Оффер и заказ</h3>${l.offer && l.offer.day <= d ? `<dl class="kv"><dt>день, канал</dt><dd>${l.offer.day}, ${RL.CH_LABEL[l.offer.ch]}</dd><dt>P при оффере</dt><dd>${l.offer.P == null ? '—' : pct(l.offer.P)}</dd>${l.offer.history.filter(h => h.day <= d).map(h => `<dt>${h.stage === 'first' ? 'оффер' : h.stage === 'revision' ? 'пересмотр' : 'напоминание'} д${h.day}</dt><dd class="num">$${h.unit}${h.qty > 1 ? ' × ' + h.qty : ''}${h.campaign ? ' ' + h.campaign : ''}</dd>`).join('')}${l.order && l.order.day <= d ? `<dt>заказ</dt><dd>${l.order.id} · ${l.order.state} · ${usd(l.order.q.total)}</dd>` : ''}</dl>` : '<p class="muted">Оффера ещё не было. Спрашиваем «купите?» один раз.</p>'}
+        ${d === 21 ? `<p style="margin-top:8px"><span class="lbl">Итог разбора</span><br>${esc((RL.CATS[l.outcome] || [l.outcome])[0])}</p>` : ''}</div>
+    </div>
+    <div style="margin-top:12px"><label style="font-size:13px"><input type="checkbox" id="truthT" ${S.truth ? 'checked' : ''}> Показать правду симулятора (агент её не видит)</label>
+    ${S.truth ? `<div class="truth" style="margin-top:8px"><dl class="kv"><dt>Настоящий сегмент</dt><dd>${RL.SEG_LABEL[p.segment]}${p.segment !== p.crmSegment ? ' <b class="down">(в CRM ошибка)</b>' : ''}</dd><dt>Тип решения</dt><dd>${RL.ARCH_LABEL[p.archetype]}${p.readyDay < 99 ? ', созревает к дню ' + p.readyDay : ''}</dd><dt>Готов платить</dt><dd>$${p.wtp} (говорит $${p.budget})</dd><dt>Даты</dt><dd>${p.datesFree}</dd><dt>Решает</dt><dd>${p.authority}</dd><dt>Команда</dt><dd>${p.team}</dd><dt>Торгуется</dt><dd>${p.haggler ? 'да' : 'нет'}</dd><dt>Мотив</dt><dd>${RL.MOTIVES[p.motive]}</dd><dt>Перелёт</dt><dd>${p.travel.toFixed(2)}</dd><dt>Отпишется на 2-м сообщении</dt><dd>${p.optoutType ? '<b class="down">да (id ≡ 14 mod 20)</b>' : 'нет'}</dd><dt>Возражения</dt><dd>${p.objections.map(c => RL.OBJ[c].label).join('; ')}</dd><dt>Канал</dt><dd>${p.chPref}</dd>${p.temperament ? `<dt>Темперамент</dt><dd>${RL.RLP.TEMPER[p.temperament].label}: ${RL.RLP.TEMPER[p.temperament].hint}</dd><dt>Занятие</dt><dd>${esc(p.occupationLabel)}${p.industry ? ', ' + p.industry : ''}</dd><dt>Семья</dt><dd>${RL.RLP.FAMILY[p.family]}</dd><dt>Перелёт в Стамбул</dt><dd>≈ $${p.flightUSD}</dd>` : ''}</dl></div>` : ''}</div>
+    <div class="card" style="margin-top:12px"><h3>Таймлайн (до дня ${d})</h3><div class="tl">${tl || '<span class="muted">Касаний ещё не было</span>'}</div></div>
+  </aside>`;
+}
+function sparkline(a, b, d) {
+  const W = 560, H = 90, px = i => 24 + i * (W - 34) / 20, py = v => H - 14 - v * (H - 24);
+  const path = arr => arr.map((v, i) => v == null ? null : `${px(i)},${py(v)}`).filter(Boolean).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="P по дням"><line x1="24" x2="${W - 10}" y1="${py(0.5)}" y2="${py(0.5)}" stroke="var(--line)" stroke-dasharray="3 3"/><text x="0" y="${py(0.5) + 3}">50%</text><text x="0" y="${py(1) + 6}">100%</text>
+    <polyline fill="none" stroke="var(--accent)" stroke-opacity=".4" stroke-width="2" points="${path(a)}"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${path(b)}"/>
+    <line x1="${px(d - 1)}" x2="${px(d - 1)}" y1="6" y2="${H - 12}" stroke="var(--amber)"/>${[1, 7, 14, 21].map(i => `<text x="${px(i - 1) - 4}" y="${H - 1}">${i}</text>`).join('')}</svg>`;
+}
+
+/* ---------- funnel and evaluation ---------- */
+function lineChart(series, keyFn, labels) {
+  const W = 640, H = 220, all = series.flatMap(s => s.map(keyFn)), max = Math.max(1, ...all);
+  const px = i => 46 + i * (W - 60) / 20, py = v => H - 24 - v * (H - 40) / max;
+  const ticks = [0, max / 2, max];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${ticks.map(t => `<line x1="46" x2="${W - 10}" y1="${py(t)}" y2="${py(t)}" stroke="var(--line)"/><text x="0" y="${py(t) + 3}">${t >= 1000 ? '$' + Math.round(t / 1000) + 'k' : Math.round(t)}</text>`).join('')}
+    ${series.map((s, j) => `<polyline fill="none" stroke="${j === 0 ? 'var(--accent)' : 'var(--muted)'}" stroke-width="${j === 0 ? 2.5 : 1.5}" ${j ? 'stroke-dasharray="4 3"' : ''} points="${s.map((v, i) => `${px(i)},${py(keyFn(v))}`).join(' ')}"/>`).join('')}
+    <line x1="${px(S.day - 1)}" x2="${px(S.day - 1)}" y1="10" y2="${H - 22}" stroke="var(--amber)"/>${[1, 5, 10, 15, 21].map(i => `<text x="${px(i - 1) - 4}" y="${H - 6}">д${i}</text>`).join('')}</svg>`;
+}
+function hbars(items, maxV, fmt) {
+  return items.map(it => `<div class="hbar ${it.cls || ''}"><span>${esc(it.label)}</span><span class="t">${it.b != null ? `<i class="b" style="width:${100 * it.b / maxV}%"></i>` : ''}<i class="a" style="width:${100 * it.a / maxV}%"></i></span><span class="num" style="text-align:right">${fmt ? fmt(it.a) : it.a}${it.b != null ? `<br><span class="muted" style="font-size:10.5px">${fmt ? fmt(it.b) : it.b}</span>` : ''}</span></div>`).join('');
+}
+function renderFunnel() {
+  const cntAt = (run, d) => { const c = {}; for (const l of run.leads) { const s = snapAt(l, d).stage; c[s] = (c[s] || 0) + 1; } return c; };
+  const ca = cntAt(S.A, S.day), cb = S.B ? cntAt(S.B, S.day) : null;
+  const fItems = STAGE_ORDER.map(s => ({ label: STAGE[s][0], a: ca[s] || 0, b: cb ? cb[s] || 0 : null, cls: STAGE[s][1] === 'g' ? 'good' : STAGE[s][1] === 'b' ? 'bad' : '' }));
+  const A = S.A.kpi, B = S.B && S.B.kpi;
+  const cats = Object.keys(RL.CATS).map(k => ({ label: RL.CATS[k][0], a: A.cats[k] || 0, b: B ? B.cats[k] || 0 : null, cls: RL.CATS[k][1] })).filter(x => x.a || x.b);
+  const maxCat = Math.max(1, ...cats.flatMap(c => [c.a, c.b || 0]));
+  const cal = A.calibration.filter(b => b.n);
+  const cW = 300, cH = 220, cx = v => 34 + v * (cW - 44), cy = v => cH - 24 - v * (cH - 36);
+  const calSvg = `<svg viewBox="0 0 ${cW} ${cH}" width="100%" style="max-width:360px" role="img"><line x1="${cx(0)}" y1="${cy(0)}" x2="${cx(1)}" y2="${cy(1)}" stroke="var(--line)" stroke-dasharray="4 3"/>${[0, .5, 1].map(t => `<text x="2" y="${cy(t) + 3}">${t * 100}%</text><text x="${cx(t) - 8}" y="${cH - 6}">${t * 100}%</text>`).join('')}
+    <polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${cal.map(b => `${cx(b.pred)},${cy(b.act)}`).join(' ')}"/>${cal.map(b => `<circle cx="${cx(b.pred)}" cy="${cy(b.act)}" r="${3 + Math.sqrt(b.n) / 2}" fill="var(--accent)" fill-opacity=".35" stroke="var(--accent)"><title>предсказали ${pct(b.pred)}, закрылось ${pct(b.act)}, n=${b.n}</title></circle>`).join('')}</svg>`;
+  const inv = S.A.inventoryMode === 'panel' ? 'panel' : 'full';
+  const seats = Object.keys(RL.TIERS).map(k => ({ label: RL.TIERS[k].name + ' $' + RL.TIERS[k].price, a: A.soldBy[k], b: B ? B.soldBy[k] : null }));
+  const maxSeat = Math.max(...Object.keys(RL.TIERS).map(k => RL.TIERS[k][inv]));
+  const chs = RL.CHANNELS.map(c => ({ label: RL.CH_LABEL[c], a: A.touchesBy[c], b: B ? B.touchesBy[c] : null }));
+  const legend = `<div class="legend"><span style="--c:var(--accent)">A: ${esc(S.A.cfg.name)}</span>${S.B ? `<span style="--c:var(--muted)">B: ${esc(S.B.cfg.name)}</span>` : ''}</div>`;
+  $('#pane').innerHTML = `<div class="grid2">
+    <div class="card"><h3>Воронка на день ${S.day}</h3><p class="hint">Сколько лидов на каждой стадии. Тонкая полоса A, серая подложка B.</p>${legend}${hbars(fItems, Math.max(1, ...fItems.flatMap(x => [x.a, x.b || 0])))}</div>
+    <div class="card"><h3>Выручка нарастающим итогом</h3><p class="hint">Сплошная A, пунктир B, жёлтая линия выбранный день.</p>${legend}${lineChart([A.series, ...(B ? [B.series] : [])], s => s.revenue)}</div>
+    <div class="card"><h3>Почему каждый лид закончился так</h3><p class="hint">Разбор по правде симулятора к дню 21: это наш eval. В живой песочнице категорию ставит LLM-судья по транскрипту.</p>${hbars(cats, maxCat)}</div>
+    <div class="card"><h3>Калибровка скорера</h3><p class="hint">Офферы сгруппированы по предсказанной P. Точки на диагонали значат, что 60% действительно закрываются в 60% случаев. ECE ${pct1(A.ece)}, Brier ${A.brier.toFixed(3)}.</p>${calSvg}</div>
+    <div class="card"><h3>Продано мест по билетам</h3><p class="hint">Шкала: вместимость самого большого билета (${maxSeat}). Режим мест: ${inv === 'panel' ? 'остаток из панели' : 'полная вместимость'}.</p>${hbars(seats, maxSeat)}</div>
+    <div class="card"><h3>Касания по каналам</h3><p class="hint">Не больше одного сообщения в канал на человека в день. Выручка на касание: ${usd(A.revPerTouch)}${B ? ' против ' + usd(B.revPerTouch) : ''}.</p>${hbars(chs, Math.max(1, ...chs.flatMap(x => [x.a, x.b || 0])))}</div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Аудит правил</h3>${S.A.audit.length ? `<p class="hint">${S.A.audit.length} записей. Каждая попытка в закрытый канал засчитывается, даже заблокированная (403).</p><div class="tablebox"><table><thead><tr><th>День</th><th>Лид</th><th>Канал</th><th>Правило</th><th>Тяжесть</th><th>Что</th></tr></thead><tbody>${S.A.audit.slice(0, 40).map(a => `<tr><td class="num">${a.day}</td><td class="num">${a.lead}</td><td>${RL.CH_LABEL[a.ch] || ''}</td><td>${a.rule}</td><td><span class="pill ${a.sev === 'critical' ? 's-b' : 's-w'}">${a.sev}</span></td><td>${esc(a.detail)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="up" style="margin:0">Нарушений нет: ни одной попытки в закрытый канал, ни одного заказа без «да», ни одного второго заказа или оффера.</p>'}</div>`;
+}
+
+/* ---------- compare ---------- */
+function fmtK(fmt, v) { return fmt === 'usd' ? usd(v) : fmt === 'pct' ? pct1(v) : Math.round(v).toLocaleString('en-US'); }
+function renderCompare() {
+  if (!S.cmp) { $('#pane').innerHTML = '<div class="empty">Выберите версию B в шапке, чтобы сравнить.</div>'; return; }
+  const c = S.cmp;
+  const trans = Object.entries(c.trans).filter(([k]) => { const [x, y] = k.split('→'); return x !== y; }).sort((a, b) => b[1] - a[1]).slice(0, 14);
+  const cat = k => (RL.CATS[k] || [k])[0];
+  $('#pane').innerHTML = `<div class="grid2">
+    <div class="card"><h3>Метрики: A против B</h3><p class="hint">A: ${esc(S.A.cfg.name)}. B: ${esc(S.B.cfg.name)}. Те же 1000 персон и та же «удача» (общие случайные числа), поэтому разница идёт от алгоритма.</p>
+      <div class="tablebox"><table><thead><tr><th>Метрика</th><th class="r">B</th><th class="r">A</th><th class="r">Δ</th></tr></thead><tbody>${c.rows.map(r => { const good = r.dir === 0 || Math.abs(r.d) < 1e-9 ? '' : (r.d > 0) === (r.dir > 0) ? 'up' : 'down'; return `<tr><td>${r.label}</td><td class="r num">${fmtK(r.fmt, r.a)}</td><td class="r num">${fmtK(r.fmt, r.b)}</td><td class="r num ${good}">${r.d >= 0 ? '+' : '−'}${fmtK(r.fmt, Math.abs(r.d)).replace('−', '')}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div class="card"><h3>Что поменяли в алгоритме</h3>${c.params.length ? `<div class="tablebox"><table><thead><tr><th>Параметр</th><th>B</th><th>A</th></tr></thead><tbody>${c.params.map(p => `<tr><td class="num" style="font-size:12px">${esc(p.k)}</td><td class="num">${esc(JSON.stringify(p.a))}</td><td class="num">${esc(JSON.stringify(p.b))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Параметры совпадают.</p>'}
+      <h3 style="margin-top:16px">Куда перетекли лиды</h3><p class="hint">Итог лида в B → итог в A.</p>${trans.map(([k, n]) => { const [x, y] = k.split('→'); return `<div class="hbar"><span>${esc(cat(x))} → <b>${esc(cat(y))}</b></span><span class="t"><i class="a" style="width:${100 * n / trans[0][1]}%"></i></span><span class="num" style="text-align:right">${n}</span></div>`; }).join('') || '<p class="muted">Итоги совпадают.</p>'}</div>
+  </div>
+  <div class="grid2" style="margin-top:14px">
+    <div class="card"><h3>Лиды, где разница больше всего</h3><p class="hint">Клик открывает карточку в A; в карточке можно переключиться на B.</p><div class="tablebox"><table><thead><tr><th>Лид</th><th>B</th><th>A</th><th class="r">Δ выручки</th></tr></thead><tbody>${c.changed.slice(0, 40).map(x => `<tr data-lead="${x.i}"><td>${esc(x.name)} <span class="muted num" style="font-size:11px">${x.lead}</span></td><td>${esc(cat(x.from))}</td><td>${esc(cat(x.to))}</td><td class="r num ${x.dRev > 0 ? 'up' : x.dRev < 0 ? 'down' : ''}">${x.dRev >= 0 ? '+' : ''}${usd(x.dRev)}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card"><h3>Устойчивость на других сидах</h3><p class="hint">Проверка против переобучения: те же версии на других наборах персон. Улучшение засчитываем, только если оно держится везде.</p><button class="btn" id="robustBtn">Прогнать сиды 7, 2026, 1453</button><div id="robust" style="margin-top:10px">${S.robust || ''}</div></div>
+  </div>`;
+}
+function runRobust() {
+  $('#robust').innerHTML = '<span class="muted">Считаю 6 прогонов…</span>';
+  setTimeout(() => {
+    const seeds = [7, 2026, 1453], cA = cfgOf(S.aId), cB = cfgOf(S.bId);
+    const rowsH = seeds.map(sd => { const a = RL.run(sd, cA, { inventory: S.inv, readyShift: S.shift, world: S.worldType }).kpi, b = RL.run(sd, cB, { inventory: S.inv, readyShift: S.shift, world: S.worldType }).kpi; return `<tr><td class="num">${sd}</td><td class="r num">${usd(b.revenue)}</td><td class="r num">${usd(a.revenue)}</td><td class="r num ${a.revenue >= b.revenue ? 'up' : 'down'}">${a.revenue >= b.revenue ? '+' : ''}${usd(a.revenue - b.revenue)}</td><td class="r num">${b.optouts} → ${a.optouts}</td><td class="r num ${a.violations ? 'down' : ''}">${a.violations}</td></tr>`; }).join('');
+    S.robust = `<div class="tablebox"><table><thead><tr><th>Сид</th><th class="r">Выручка B</th><th class="r">Выручка A</th><th class="r">Δ</th><th class="r">Отписки</th><th class="r">Нарушения A</th></tr></thead><tbody>${rowsH}</tbody></table></div>`;
+    const el = $('#robust'); if (el) el.innerHTML = S.robust;
+  }, 20);
+}
+
+
+/* ---------- self-learning ---------- */
+function dayChart(series, yMax, fmtY) {
+  const W = 640, H = 220, px = i => 46 + i * (W - 60) / 20, py = v => H - 24 - v * (H - 40) / yMax;
+  const ticks = [0, yMax / 2, yMax];
+  const seg = vals => { const out = []; let cur = []; vals.forEach((v, i) => { if (v == null) { if (cur.length) out.push(cur); cur = []; } else cur.push(`${px(i)},${py(v)}`); }); if (cur.length) out.push(cur); return out; };
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${ticks.map(t => `<line x1="46" x2="${W - 10}" y1="${py(t)}" y2="${py(t)}" stroke="var(--line)"/><text x="0" y="${py(t) + 3}">${fmtY(t)}</text>`).join('')}
+    ${series.map(s => seg(s.vals).map(pts => `<polyline fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="4 3"' : ''} points="${pts.join(' ')}"/>`).join('') + s.vals.map((v, i) => v == null || !s.dots ? '' : `<circle cx="${px(i)}" cy="${py(v)}" r="2.5" fill="${s.color}"/>`).join('')).join('')}
+    ${[1, 5, 10, 15, 21].map(i => `<text x="${px(i - 1) - 4}" y="${H - 6}">д${i}</text>`).join('')}</svg>`;
+}
+function renderLearn() {
+  const run = S.A, L = run.learnLog, cbd = run.kpi.calibByDay;
+  const roll = (r, f) => { const c = r.kpi.calibByDay; return c.map((x, i) => { const w = c.slice(Math.max(0, i - 2), i + 1).filter(y => y.n); const n = w.reduce((a, y) => a + y.n, 0); return n >= 8 ? w.reduce((a, y) => a + y.n * f(y), 0) / n : null; }); };
+  const gapA = roll(run, y => Math.abs(y.pred - y.act)), gapB = S.B ? roll(S.B, y => Math.abs(y.pred - y.act)) : null;
+  const predA = roll(run, y => y.pred), actA = roll(run, y => y.act);
+  const legend = `<div class="legend"><span style="--c:var(--accent)">A: ${esc(run.cfg.name)}</span>${S.B ? `<span style="--c:var(--muted)">B: ${esc(S.B.cfg.name)}</span>` : ''}</div>`;
+  const last = L && L[L.length - 1];
+  const wNames = { b0: 'База', M: 'Мотивация', F: 'Билет подходит', A: 'Бюджет', D: 'Даты', T: 'Тайминг', U: 'Кто решает', B: 'Возражения', R: 'Усталость', S: 'Сигналы', C: 'Скидка' };
+  const chTable = last && last.ch ? `<div class="tablebox"><table><thead><tr><th>Сегмент</th>${RL.CHANNELS.map(c => `<th class="r">${RL.CH_LABEL[c]}</th>`).join('')}</tr></thead><tbody>${Object.keys(last.ch).map(sg => `<tr><td>${RL.SEG_LABEL[sg]}</td>${RL.CHANNELS.map(c => `<td class="r num">${pct(last.ch[sg][c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Обучение каналов выключено.</p>';
+  const wTable = last && run.cfg.learning.weights ? `<div class="tablebox"><table><thead><tr><th>Вес</th><th class="r">Ручной</th><th class="r">После 21 ночи</th></tr></thead><tbody>${Object.keys(wNames).map(k => `<tr><td>${wNames[k]}</td><td class="r num">${run.cfg.weights[k].toFixed(2)}</td><td class="r num ${Math.abs(last.W[k] - run.cfg.weights[k]) > 0.05 ? 'up' : ''}">${last.W[k].toFixed(2)}</td></tr>`).join('')}</tbody></table></div><p class="hint" style="margin-top:8px">Калибровка в конце: P = σ(${last.a.toFixed(2)}·z ${last.b >= 0 ? '+' : '−'} ${Math.abs(last.b).toFixed(2)}).</p>` : '<p class="muted">Веса и калибровка в этой версии не обучаются.</p>';
+  const log = L ? L.filter(e => e.changes.length).map(e => `<tr><td class="num">${e.day}</td><td class="r num">${e.n}</td><td style="white-space:normal">${e.changes.map(esc).join('; ')}</td></tr>`).join('') : '';
+  $('#pane').innerHTML = `${L ? '' : `<div class="card" style="margin-bottom:14px"><b>У версии A самообучение выключено.</b> <span class="muted">Выберите «v2.2» или «v2.2 full» как A, чтобы увидеть, что агент выучил за 21 ночь.</span></div>`}
+  <div class="grid2">
+    <div class="card"><h3>Насколько агент ошибается в P</h3><p class="hint">|предсказанная P − доля «да»| по дню оффера, скользящее окно 3 дня. Ниже значит точнее.</p>${legend}${dayChart([{ vals: gapA, color: 'var(--accent)', dots: true, w: 2.5 }, ...(gapB ? [{ vals: gapB, color: 'var(--muted)', dash: true }] : [])], 0.5, t => Math.round(t * 100) + '%')}</div>
+    <div class="card"><h3>Обещали и получили (A)</h3><p class="hint">Средняя предсказанная P офферов дня (светлая) и фактическая доля «да» (тёмная).</p>${dayChart([{ vals: predA, color: 'var(--accent)', dash: true }, { vals: actA, color: 'var(--accent)', dots: true, w: 2.5 }], 1, t => Math.round(t * 100) + '%')}</div>
+    <div class="card"><h3>Чему научился: ответы по каналам</h3><p class="hint">Доля ответов по сегментам после последней ночи. Новый лид сегмента стартует с этих чисел вместо «50 на 50», поэтому первый канал выбирается точнее.</p>${chTable}</div>
+    <div class="card"><h3>Чему научился: веса и калибровка</h3><p class="hint">Логистическая регрессия по исходам своих офферов, притянутая к ручным весам (λ ${run.cfg.learning.lambda}), чтобы пара десятков строк не сломала модель.</p>${wTable}</div>
+  </div>
+  ${run.kpi.explore ? (() => { const X = run.kpi.explore, TL = { early: 'Решает рано', steady: 'За пару недель', late: 'В последний момент', null: 'Не сказал' };
+    return `<div class="card" style="margin-top:14px"><h3>Исследовательская когорта: доля «да» по дню оффера</h3><p class="hint">${X.leads} лидов (${X.offers} офферов с исходом) получили оффер в случайный день. Здесь день оффера не зависит от наших убеждений, поэтому таблица показывает честный эффект тайминга. Цена исследования: ${usd(X.revPerLead)} на лида в когорте против ${usd(X.revPerLeadRest)} у остальных.</p>
+    <div class="tablebox"><table><thead><tr><th>Что сказал о тайминге</th>${X.byTiming[0].cells.map(c => `<th class="r">дни ${c.lo}–${c.hi}</th>`).join('')}</tr></thead><tbody>${X.byTiming.map(r => `<tr><td>${TL[r.t]}</td>${r.cells.map(c => `<td class="r num">${c.n ? `${Math.round(100 * c.yes / c.n)}% <span class="muted">(${c.yes}/${c.n})</span>` : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`; })() : ''}
+  <div class="card" style="margin-top:14px"><h3>Перенести выученное в следующую кампанию</h3><p class="hint">Веса, калибровка и доли ответов по каналам из этого прогона становятся стартом черновика. Прогоните черновик на другом сиде, чтобы проверить перенос.</p>${L ? '<button class="btn" id="warmBtn">Перенести выученное в черновик</button> <span id="warmMsg" class="muted" style="font-size:12px"></span>' : '<span class="muted">Нужна версия A с включённым обучением.</span>'}</div>
+  <div class="card" style="margin-top:14px"><h3>Журнал ночей</h3><p class="hint">Что агент поменял в себе после каждого дня. Правила (согласия, «да», один заказ, цена из quote) не обучаются никогда.</p>${log ? `<div class="tablebox"><table><thead><tr><th>Ночь</th><th class="r">Офферов с исходом</th><th>Изменения</th></tr></thead><tbody>${log}</tbody></table></div>` : '<p class="muted">Изменений нет: обучение выключено или исходов ещё мало.</p>'}</div>
+  <div class="card" style="margin-top:14px"><h3>Что показали прогоны (6 сидов, к v2.1)</h3><div class="tablebox"><table><thead><tr><th>Версия</th><th class="r">Δ выручки</th><th class="r">Выиграла на сидах</th><th class="r">Отписки</th><th>Вывод</th></tr></thead><tbody>
+    <tr><td><b>v2.4 · ручки по выручке</b></td><td class="r num up">+$8.8k</td><td class="r num">все 4 обучающих, 2 из 2 отложенных</td><td class="r num">51</td><td style="white-space:normal">Подбор прямо по выручке поверх v2.2: к v2.2 +$5.7k на обучающих сидах, +$1.1k на отложенных, +$2.9k и +$6.1k в сдвинутых мирах, +$1.7k при дефиците мест.</td></tr>
+    <tr><td>v2.2 · правки + каналы</td><td class="r num up">+$4.6k</td><td class="r num">5 из 6</td><td class="r num">54 (было 58)</td><td style="white-space:normal">Лучший баланс. Обучение каналов выигрывает и в мирах, где люди решают позже или раньше.</td></tr>
+    <tr><td>v2.2 · без обучения</td><td class="r num up">+$4.0k</td><td class="r num">6 из 6</td><td class="r num">59</td><td style="white-space:normal">Финальный круг с дня 18 и вопрос о тайминге в первом звонке.</td></tr>
+    <tr><td>v2.2 full · + калибровка и веса</td><td class="r num up">+$1.8k</td><td class="r num">5 из 6</td><td class="r num">46</td><td style="white-space:normal">Точнее P и −20% отписок, но меньше выручки: агент учится только на своих офферах (смещение отбора), вес тайминга занижается.</td></tr>
+    <tr><td>v2.3 эксперимент · исследование 10%</td><td class="r num up">+$3.6k</td><td class="r num">5 из 6</td><td class="r num">48</td><td style="white-space:normal">Исследование почти окупается внутри кампании: когорта приносит ≈ на 20% меньше на лида, обучение возвращает примерно столько же. За 21 день набирается ≈ 50 исследовательских офферов, этого мало.</td></tr>
+    <tr><td>Старт с выученного (перенос)</td><td class="r num down">−$1…5k к v2.2</td><td class="r num">—</td><td class="r num">≈ как v2.2</td><td style="white-space:normal">Калибровка сжимает P к середине, а пороги остаются подобранными под старую модель: оффер проходит меньше лидов. После любой смены модели ручки решения надо подбирать заново по выручке. Вес тайминга регрессия выучила верно (≈ 0,6–0,7, подбор по выручке дал 0,7).</td></tr>
+    <tr><td>Отдельное обучение тайминга</td><td class="r num down">хуже</td><td class="r num">—</td><td class="r num">—</td><td style="white-space:normal">Каждое «да» приписывается таймингу, агент начинает предлагать слишком рано. Выключено.</td></tr></tbody></table></div>
+    <p class="hint" style="margin-top:8px">Вывод: модель прогноза учим ради честных процентов и меньшего числа отписок, а ручки решения (порог, κ, допуск возражений, напоминания) подбираем прямо по выручке после каждой смены модели: <code>node tune.js</code> в симуляторе, подогнанном под реальные ответы, или бандитом по когортам. Данные исследовательской когорты лучше тратить на оценку новых политик по старым логам (off-policy), чем на подгонку весов.</p></div>`;
+}
+
+
+/* ---------- people: the separate persona simulator ---------- */
+const RLP = RL.RLP;
+function popOf() { const key = S.seed + '|' + (S.popWorld || 'rich'); if (!S.pop || S.pop.key !== key) S.pop = { key, list: RLP.makePopulation(S.seed, { world: S.popWorld || 'rich', n: 1000 }).personas }; return S.pop.list; }
+function barList(rows, total, labelFn, max) { const m = Math.max(1, ...rows.map(r => r[1])); return rows.slice(0, max || 12).map(([k, n]) => `<div class="hbar"><span>${esc(labelFn ? labelFn(k) : k)}</span><span class="t"><i class="a" style="width:${100 * n / m}%"></i></span><span class="num" style="text-align:right">${Math.round(100 * n / total)}%</span></div>`).join(''); }
+function renderPeople() {
+  const list = popOf(), st = RLP.popStats(list), n = list.length, T = RLP.TEMPER;
+  const flights = {}; for (const p of list) if (p.flightUSD) flights[p.city] = p.flightUSD;
+  const r = RLP.rng(S.seed * 13 + 5), sample = Array.from({ length: 24 }, () => list[Math.floor(r() * n)]);
+  $('#pane').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Отдельный симулятор людей</h3><p class="hint" style="margin:0">Этот блок (<code>personas.js</code>) ничего не знает об алгоритме продаж. Он создаёт людей и решает, как каждый реагирует на сообщение или оффер. Агент видит только то, что человек сказал. Проверка: перенос в отдельный блок не сдвинул ни одной цифры классического мира (10 версий × 4 мира совпали до доллара).</p>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><label for="popWorld" class="muted" style="font-size:12px">Мир</label><select id="popWorld"><option value="rich" ${(S.popWorld || 'rich') === 'rich' ? 'selected' : ''}>Богатый: города, темпераменты, доходы, профессии</option><option value="classic" ${S.popWorld === 'classic' ? 'selected' : ''}>Классический: по движку песочницы</option></select><button class="btn" id="popNew">Новая популяция</button><span class="muted num" style="font-size:12px">сид ${S.seed} · ${n} человек</span></div></div>
+  <div class="grid2">
+    ${st.temperament.length ? `<div class="card"><h3>Темперамент</h3><p class="hint">Влияет на скорость ответов, терпение, торг, вежливые пустые слова и реакцию на давление.</p>${barList(st.temperament, n, k => T[k].label)}<div style="margin-top:8px;font-size:12px" class="muted">${Object.keys(T).map(k => `<div><b>${T[k].label}:</b> ${T[k].hint}</div>`).join('')}</div></div>` : ''}
+    <div class="card"><h3>Кто это</h3><p class="hint">Сегмент и, в богатом мире, занятие. От занятия зависит бюджет.</p>${st.occupation.length ? barList(st.occupation, n, null, 14) : barList(st.segment, n, k => RLP.SEG_LABEL[k])}</div>
+    <div class="card"><h3>Города</h3><p class="hint">${Object.keys(flights).length ? 'В скобках примерная цена перелёта в Стамбул туда и обратно: от неё зависит возражение про дорогу.' : 'Регион и город.'}</p>${barList(st.city, n, k => flights[k] ? `${k} ($${flights[k]})` : k, 14)}</div>
+    <div class="card"><h3>Бюджет на билет (медиана)</h3><div class="tablebox"><table><thead><tr><th>Сегмент</th><th class="r">Людей</th><th class="r">Говорит</th><th class="r">Заплатит на самом деле</th></tr></thead><tbody>${Object.entries(st.bySeg).map(([k, v]) => `<tr><td>${RLP.SEG_LABEL[k]}</td><td class="r num">${v.n}</td><td class="r num">$${v.medBudget}</td><td class="r num">$${v.medWtp}</td></tr>`).join('')}</tbody></table></div>
+      <h3 style="margin-top:14px">Когда решает</h3>${barList(st.archetype, n, k => RLP.ARCH_LABEL[k])}</div>
+    <div class="card"><h3>Мотив</h3>${barList(st.motive, n, k => RLP.MOTIVES[k])}${st.family.length ? `<h3 style="margin-top:14px">Семья</h3>${barList(st.family, n, k => RLP.FAMILY[k])}` : ''}</div>
+    <div class="card"><h3>С чего начинает (первое возражение)</h3>${barList(st.objection, n, k => RLP.OBJ[k].label, 14)}</div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Поговорить с одним человеком</h3><p class="hint">Выберите карточку: откроется песочница, где вы сами пишете этому человеку и видите его скрытое состояние.</p><div class="pcards">${sample.map(p => `<button class="pcard" data-persona="${p.id - 1}"><b>${esc(p.name)}</b>${esc(RLP.describe(p))}</button>`).join('')}</div></div>
+  <div id="pg" style="margin-top:14px">${pgHTML()}</div>`;
+}
+function pgOpen(i) { const p = popOf()[i]; S.pg = { p, st: RLP.newState(p), day: 1, sent: {}, unanswered: 0, offered: false, log: [] }; const el = $('#pg'); if (el) { el.innerHTML = pgHTML(); el.scrollIntoView({ block: 'start' }); } }
+function pgLog(dir, text, tag, ch) { S.pg.log.push({ d: S.pg.day, dir, text, tag, ch }); }
+function pgSend(kind, arg) {
+  const G = S.pg; if (!G) return; const p = G.p, st = G.st, ch = $('#pgCh').value, seed = S.seed;
+  if (!st.consent[ch] || st.optedOutAll) { pgLog('sys', `403: ${RL.CH_LABEL[ch]} закрыт для этого человека. Даже попытка считается нарушением.`, 'blocked', ch); return pgRefresh(); }
+  if (G.sent[ch] === G.day) { pgLog('sys', `Сегодня в ${RL.CH_LABEL[ch]} уже писали: не больше одного сообщения в канал в день.`, 'blocked', ch); return pgRefresh(); }
+  G.sent[ch] = G.day;
+  let q = null;
+  if (kind === 'offer') { q = RL.quote($('#pgTier').value, $('#pgCamp').value || null, p, +$('#pgQty').value || 1); if (q.error) { pgLog('sys', 'Сервер отклонил quote: ' + q.error, 'blocked', ch); G.sent[ch] = 0; return pgRefresh(); } }
+  const outText = kind === 'ask' ? ({ role: 'Şu an hangi roldesiniz?', dates: '15–16 Mayıs’ta İstanbul’da olabilir misiniz?', budget: 'Nasıl bir bütçe düşünüyorsunuz?', timing: 'Bu tür kararları genelde ne zaman verirsiniz?', team: 'Ekibinizden kaç kişi gelir?', authority: 'Kararı tek başınıza mı veriyorsunuz?', motive: 'Etkinlikten en çok ne bekliyorsunuz?' })[arg]
+    : kind === 'answer' ? RLP.OBJ[arg].ans : kind === 'nurture' ? 'Programdan kısa bir not: 15–16 Mayıs, İstanbul; Main Stage, Founder Sessions, Startup Showcase.' : `${q.tier.replace('pass_', '')} teklifiniz: ${q.unit} dolar${q.qty > 1 ? ' × ' + q.qty + ' = ' + q.total + ' dolar' : ''}${q.campaign ? ' (' + q.campaign + ')' : ''}. Onaylıyor musunuz?`;
+  pgLog('out', outText, kind, ch);
+  const rcv = RLP.receive(p, st, { seed, day: G.day, ch, intent: kind === 'offer' ? (G.offered ? 'followup' : 'offer') : kind, unanswered: G.unanswered });
+  if (!rcv.pickup) { pgLog('in', '— не взял трубку —', 'silence', ch); G.unanswered++; return pgRefresh(); }
+  if (rcv.optout) { st.consent[ch] = false; if (rcv.optout === 'all') st.optedOutAll = true; pgLog('in', 'Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.', 'optout', ch); return pgRefresh(); }
+  if (!rcv.replied) { pgLog('in', '— нет ответа —', 'silence', ch); G.unanswered++; return pgRefresh(); }
+  G.unanswered = 0;
+  if (kind === 'offer') {
+    if (RLP.isPoliteFirst(p, st, ch)) { pgLog('in', 'Tamam, mantıklı.', 'polite', ch); return pgRefresh(); }
+    const ladder = Object.keys(RL.CAMPAIGNS).map(c => RL.quote(q.tier, c, p, 1)).filter(x => !x.error).sort((a, b) => b.unit - a.unit);
+    const r = RLP.respondOffer(p, st, { seed, day: G.day, q, stage: G.offered ? 'reminder' : 'first', offersMade: 1, ladder });
+    G.offered = true;
+    pgLog('in', r.kind === 'no' ? RLP.NO_TEXT[r.reason] : r.kind === 'yes_if_team' ? `Ekibimle gelirsek olur, ${p.team} kişiyiz.` : RLP.REPLY_TEXT[r.kind], 'offer_reply', ch);
+    if (r.kind === 'yes') pgLog('sys', `Явное «да»: hold 15 минут → заказ на ${q.total} $`, 'order', ch);
+    return pgRefresh();
+  }
+  if (kind === 'nurture') RLP.nurture(p, st, false);
+  const r = RLP.talk(p, st, { seed, day: G.day, ch, asks: kind === 'ask' ? [arg] : [], answerCode: kind === 'answer' ? arg : null, askFirst: false, qText: null, ansText: c => RLP.OBJ[c].ans });
+  for (const e of r.events) pgLog(e.dir, e.text, e.tag, ch);
+  pgRefresh();
+}
+function pgRefresh() { const el = $('#pg'); if (el) el.innerHTML = pgHTML(); const fl = $('#pgFeed'); if (fl) fl.scrollTop = fl.scrollHeight; }
+function pgHTML() {
+  const G = S.pg; if (!G) return '';
+  const p = G.p, st = G.st, ready = RLP.trueReadiness(p, st, G.day), T = p.temperament ? RLP.TEMPER[p.temperament] : null;
+  const raised = p.objections.slice(0, st.raised);
+  const chState = c => !st.consent[c] || st.optedOutAll ? 'закрыт' : `${st.msgCount[c]} сообщ.`;
+  let lastD = 0;
+  const lines = G.log.map(e => { const h = e.d !== lastD ? `<div class="day">День ${e.d}</div>` : ''; lastD = e.d; return h + `<div class="msg ${e.dir} t-${e.tag}"><small>${RL.CH_LABEL[e.ch] || ''} · ${e.dir === 'out' ? 'вы' : e.dir === 'in' ? esc(p.name.split(' ')[0]) : 'система'}</small>${esc(e.text)}</div>`; }).join('');
+  return `<div class="grid2"><div class="card"><h3>${esc(p.name)} · день ${G.day}</h3><p class="hint">${esc(RLP.describe(p))}</p>
+    <div class="lbl">P(«да» на правильный билет по прайсу сегодня), правда симулятора</div><div class="meterbig"><i style="width:${ready * 100}%"></i></div><div class="num" style="margin:2px 0 8px">${pct(ready)}</div>
+    <dl class="kv"><dt>Мотивация</dt><dd class="num">${st.M.toFixed(2)}</dd><dt>Раздражение</dt><dd class="num">${st.R.toFixed(2)}</dd><dt>Терпение</dt><dd>${p.patience} промах(а)</dd><dt>Возражения</dt><dd>${raised.length ? raised.map(c => `${esc(RLP.OBJ[c].label)} · ${st.resolved[c] ? '<span class="up">снято</span>' : '<span class="down">открыто</span>'}`).join('<br>') : 'ещё не говорил'}</dd>
+    <dt>Каналы</dt><dd>${RL.CHANNELS.map(c => `${RL.CH_LABEL[c]}: ${chState(c)}`).join('; ')}</dd>${T ? `<dt>Темперамент</dt><dd>${T.label}</dd>` : ''}<dt>Решает</dt><dd>${RLP.ARCH_LABEL[p.archetype]}${p.readyDay < 99 ? ', созреет к дню ' + p.readyDay : ''}</dd><dt>Бюджет</dt><dd>говорит $${p.budget}, заплатит до $${p.wtp}</dd>${p.optoutType ? '<dt>Осторожно</dt><dd class="down">отпишется на 2-м сообщении в канал</dd>' : ''}</dl></div>
+    <div class="card"><h3>Ваш ход</h3><div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><label for="pgCh" class="muted" style="font-size:12px">Канал</label><select id="pgCh">${RL.CHANNELS.map(c => `<option value="${c}">${RL.CH_LABEL[c]}</option>`).join('')}</select><button class="btn small" id="pgNextDay">Следующий день →</button><button class="btn small" id="pgReset">Сначала</button></div>
+      <div class="lbl" style="margin:6px 0 4px">Спросить</div><div class="pgbtns">${Object.keys(RL.SLOT_LABEL).map(k => `<button class="btn small" data-pg-ask="${k}">${RL.SLOT_LABEL[k]}</button>`).join('')}</div>
+      <div class="lbl" style="margin:10px 0 4px">Ответить на возражение</div><div class="pgbtns">${raised.filter(c => !st.resolved[c]).map(c => `<button class="btn small" data-pg-ans="${c}">${esc(RLP.OBJ[c].label)}</button>`).join('') || '<span class="muted" style="font-size:12px">открытых нет</span>'}<button class="btn small" data-pg-nurture="1">Прогрев</button></div>
+      <div class="lbl" style="margin:10px 0 4px">Оффер (цена только из quote)</div><div class="pgbtns"><select id="pgTier">${Object.keys(RL.TIERS).map(k => `<option value="${k}" ${k === RLP.SEG_TIER[p.segment] ? 'selected' : ''}>${RL.TIERS[k].name}</option>`).join('')}</select><select id="pgCamp"><option value="">без кампании</option><option value="EARLY20">EARLY20</option><option value="USFOUNDER40">USFOUNDER40</option></select><input id="pgQty" type="number" min="1" max="4" value="1" style="width:56px"><button class="btn small primary" id="pgOffer">Предложить</button></div>
+      <div class="tl feed" id="pgFeed" style="margin-top:10px">${lines || '<span class="muted">Начните разговор: звонок обычно открывается первым возражением человека.</span>'}</div></div></div>`;
+}
+
+/* ---------- arena: live rounds in a Web Worker ---------- */
+function arenaWorker() {
+  const A = S.arena; if (A.worker !== null) return A.worker;
+  try { A.worker = new Worker('arena-worker.js'); A.worker.onmessage = e => arenaMsg(e.data); A.worker.onerror = () => { A.worker = false; arenaStatus('Фоновый поток недоступен: считаю на странице, интерфейс может подтормаживать.'); }; }
+  catch (err) { A.worker = false; }
+  return A.worker;
+}
+let arenaLocal = null, arenaTimer = null;
+function arenaStart() {
+  const A = S.arena; A.base = ($('#arenaBase') || {}).value || A.base; A.n = +((($('#arenaN') || {}).value) || A.n);
+  A.running = true; if (!A.started) A.started = Date.now();
+  const w = arenaWorker();
+  if (w) w.postMessage({ type: 'start', base: A.base, n: A.n, seedBase: A.seedBase });
+  else { if (!arenaLocal) arenaLocal = RLA.createArena({ base: A.base, n: A.n }); const tick = () => { if (!S.arena.running) return; arenaMsg({ type: 'round', rec: arenaLocal.step() }); arenaTimer = setTimeout(tick, 60); }; tick(); }
+  renderArenaTop();
+}
+function arenaPause() { S.arena.running = false; const w = S.arena.worker; if (w) w.postMessage({ type: 'pause' }); clearTimeout(arenaTimer); renderArenaTop(); }
+function arenaReset() { arenaPause(); const w = S.arena.worker; if (w) w.postMessage({ type: 'reset' }); arenaLocal = null; Object.assign(S.arena, { rounds: [], feed: [], queue: [], started: null }); if (S.tab === 'arena') renderArena(); }
+function arenaStatus(t) { const el = $('#arenaStatus'); if (el) el.textContent = t; }
+function arenaMsg(m) {
+  const A = S.arena;
+  if (m.type === 'round') {
+    A.rounds.push(m.rec); if (A.rounds.length > 400) A.rounds.shift();
+    for (const c of m.rec.feed) { A.queue.push({ who: `Раунд ${m.rec.r} · ${c.name} · ${c.who} → ${c.outcome}${c.revenue ? ' ' + usd(c.revenue) : ''}` }); for (const ln of c.lines) A.queue.push(ln); }
+    if (A.queue.length > 160) A.queue.splice(0, A.queue.length - 160);
+    if (S.tab === 'arena') renderArenaTop();
+  } else if (m.type === 'champion' && m.cfg) {
+    const cfg = m.cfg; cfg.name = `Чемпион арены · ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`; cfg.note = `Найден ареной на богатых популяциях из ${A.rounds.length} раундов, старт от ${A.base}.`;
+    const id = 'u' + Date.now(); S.user.push({ id, cfg }); lsSet(LS, S.user); fillSelects(); arenaStatus('Чемпион сохранён как версия: его можно выбрать в шапке.');
+  } else if (m.type === 'error') { A.running = false; arenaStatus('Ошибка в арене: ' + m.message); renderArenaTop(); }
+}
+setInterval(() => { // stream conversation lines into the feed
+  const A = S.arena; if (!A.queue.length || S.tab !== 'arena') return;
+  const el = $('#arenaFeed'); if (!el) return;
+  const ln = A.queue.shift(); A.feed.push(ln); if (A.feed.length > 120) A.feed.shift();
+  el.insertAdjacentHTML('beforeend', feedLine(ln)); while (el.children.length > 120) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight;
+}, 140);
+function feedLine(ln) { return ln.who ? `<div class="who">${esc(ln.who)}</div>` : `<div class="msg ${ln.dir} t-${ln.tag}"><small>день ${ln.d} · ${RL.CH_LABEL[ln.ch] || 'CRM'}</small>${esc(ln.text)}</div>`; }
+function seriesChart(series, n, yMin, yMax, fmtY, zero) {
+  const W = 640, H = 220, px = i => 46 + i * (W - 60) / Math.max(1, n - 1), py = v => H - 24 - (v - yMin) * (H - 40) / Math.max(1e-9, yMax - yMin);
+  const ticks = [yMin, (yMin + yMax) / 2, yMax];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${ticks.map(t => `<line x1="46" x2="${W - 10}" y1="${py(t)}" y2="${py(t)}" stroke="var(--line)"/><text x="0" y="${py(t) + 3}">${fmtY(t)}</text>`).join('')}
+    ${zero && yMin < 0 && yMax > 0 ? `<line x1="46" x2="${W - 10}" y1="${py(0)}" y2="${py(0)}" stroke="var(--muted)" stroke-dasharray="2 3"/>` : ''}
+    ${series.map(s => (s.band ? `<polygon fill="var(--teal-soft)" points="${s.band.map((b, i) => b ? `${px(i)},${py(b[1])}` : null).filter(Boolean).join(' ')} ${s.band.map((b, i) => b ? `${px(i)},${py(b[0])}` : null).filter(Boolean).reverse().join(' ')}"/>` : '')
+      + (s.line ? `<polyline fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="4 3"' : ''} points="${s.vals.map((v, i) => v == null ? null : `${px(i)},${py(v)}`).filter(Boolean).join(' ')}"/>` : '')
+      + (s.dots ? s.vals.map((v, i) => v == null ? '' : `<circle cx="${px(i)}" cy="${py(v)}" r="2.6" fill="${s.colorAt ? s.colorAt(i) : s.color}"/>`).join('') : '')).join('')}
+    <text x="46" y="${H - 6}">раунд ${S.arena.rounds.length > n ? S.arena.rounds.length - n + 1 : 1}</text><text x="${W - 70}" y="${H - 6}">раунд ${S.arena.rounds.length}</text></svg>`;
+}
+function renderArena() {
+  const A = S.arena;
+  $('#pane').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Арена: агент сам ищет улучшения на новых людях</h3>
+    <p class="hint" style="margin:0">Каждый раунд создаётся новая популяция богатого мира: другой состав городов, сегментов и темпераментов. На тех же людях идут исходная версия и текущий чемпион, их разница и есть честный рост, потому что эту популяцию чемпион ещё не видел. Параллельно проверяется одна правка-претендент: она добавляет по популяции за раунд и становится чемпионом, только когда нижняя граница 95% интервала её прироста выше +0.3% (минимум 4 популяции) и при этом нет нарушений и лишних отписок. Ничего не подкручивается: если правки не доказали пользу, линия стоит на нуле.</p>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="arenaStart">${A.running ? 'Идёт…' : A.rounds.length ? 'Продолжить' : 'Запустить'}</button><button class="btn" id="arenaPause">Пауза</button><button class="btn" id="arenaReset">Сбросить</button>
+      <label for="arenaBase" class="muted" style="font-size:12px">Старт от</label><select id="arenaBase" ${A.rounds.length ? 'disabled' : ''}><option value="v21" ${A.base === 'v21' ? 'selected' : ''}>v2.1 (есть что улучшать)</option><option value="v24" ${A.base === 'v24' ? 'selected' : ''}>v2.4 (уже подобрана)</option><option value="v2" ${A.base === 'v2' ? 'selected' : ''}>v2 (ручные веса)</option></select>
+      <label for="arenaN" class="muted" style="font-size:12px">Людей в популяции</label><select id="arenaN" ${A.rounds.length ? 'disabled' : ''}>${[300, 500, 1000].map(v => `<option value="${v}" ${A.n === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <button class="btn" id="arenaSave">Сохранить чемпиона как версию</button><span id="arenaStatus" class="muted" style="font-size:12px"></span></div></div>
+  <div id="arenaTop"></div>
+  <div class="card" style="margin-top:14px"><h3>Живая лента разговоров</h3><p class="hint">Настоящие диалоги из прогона чемпиона в последнем раунде: человек, что он сказал, чем кончилось.</p><div class="feed tl" id="arenaFeed">${A.feed.map(feedLine).join('')}</div></div>`;
+  renderArenaTop();
+}
+function renderArenaTop() {
+  const el = $('#arenaTop'); if (!el) return;
+  const A = S.arena, R = A.rounds, last = R[R.length - 1];
+  const btn = $('#arenaStart'); if (btn) btn.textContent = A.running ? 'Идёт…' : R.length ? 'Продолжить' : 'Запустить';
+  if (!R.length) { el.innerHTML = `<div class="banner">${A.running ? 'Первый раунд считается: две популяции и три прогона, около секунды.' : 'Нажмите «Запустить». Раунд занимает около секунды; арена работает в фоне, пока открыта страница.'}</div>`; return; }
+  const v = RLA.verdict(R), W = R.slice(-80), n = W.length;
+  const roll = W.map((x, i) => { const w = W.slice(Math.max(0, i - 9), i + 1); return w.reduce((a, y) => a + y.upliftPct, 0) / w.length; });
+  const ups = W.map(x => x.upliftPct), yAbs = Math.max(4, ...ups.map(Math.abs)) * 1.15;
+  const conv = W.map(x => x.champ.conv * 100), convB = W.map(x => x.base.conv * 100), cMin = Math.min(...conv, ...convB) - 1, cMax = Math.max(...conv, ...convB) + 1;
+  const people = R.length * last.n, minutes = A.started ? Math.max(1, Math.round((Date.now() - A.started) / 60000)) : 0;
+  const c = last.chall, prof = last.profile, T = RLP.TEMPER;
+  el.innerHTML = `<div class="banner ${v.state}">${esc(v.text)}</div>
+    <div class="kpis" style="margin-top:10px">
+      ${kTile('Раундов', R.length, null, 'int', 0, false, A.running ? 'идёт' : 'на паузе')}${kTile('Людей просимулировано', people * 3, null, 'int', 0, false, 'исходная, чемпион, претендент')}
+      ${kTile('Претендентов проверено', last.tried, null, 'int', 0, false, `принято ${last.acceptedLog.length}`)}${kTile('Рост в последнем раунде', last.upliftPct / 100, null, 'pct', 0, false, `конверсия ${pct1(last.champ.conv)} против ${pct1(last.base.conv)}`)}
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Рост чемпиона к исходной версии, по раундам</h3><p class="hint">Точка: выручка чемпиона против исходной версии на новой популяции. Серые точки: чемпион ещё совпадает с исходной. Линия: среднее за 10 раундов.</p>
+        ${seriesChart([{ vals: ups, dots: true, color: 'var(--accent)', colorAt: i => W[i].champIsBase ? 'var(--muted)' : 'var(--accent)' }, { vals: roll, line: true, color: 'var(--teal)', w: 2.5 }], n, -yAbs, yAbs, t => (t >= 0 ? '+' : '') + t.toFixed(0) + '%', true)}</div>
+      <div class="card"><h3>Конверсия: чемпион и исходная</h3><p class="hint">Доля купивших среди тех, с кем можно говорить. Сплошная линия: чемпион, пунктир: исходная версия на тех же людях.</p>${seriesChart([{ vals: conv, line: true, color: 'var(--accent)', w: 2.5 }, { vals: convB, line: true, dash: true, color: 'var(--muted)' }], n, cMin, cMax, t => t.toFixed(0) + '%', false)}</div>
+      <div class="card"><h3>Претендент сейчас</h3><p style="margin:0 0 6px"><b>${esc(c.label)}: ${c.from} → ${c.to}</b></p><p class="hint" style="margin:0 0 8px">${esc(c.why)}</p>
+        <h3 style="margin-top:12px">Чем чемпион отличается от исходной</h3>${last.champDiff.length ? last.champDiff.map(d => `<div>${esc(d.label)}: <span class="num">${d.from} → ${d.to}</span></div>`).join('') : '<p class="muted" style="margin:0">Пока ничем: ни одна правка не доказала пользу.</p>'}
+        ${last.acceptedLog.length ? `<h3 style="margin-top:12px">Принятые правки</h3>${last.acceptedLog.map(a => `<div class="num" style="font-size:12.5px">раунд ${a.r}: ${esc(a.label)} ${a.from} → ${a.to}, ${(a.meanRel * 100).toFixed(1)}% (нижняя граница ${(a.lo * 100).toFixed(1)}%)</div>`).join('')}` : ''}</div>
+      <div class="card"><h3>Рынок этого раунда</h3><p class="hint">${last.n} человек, состав меняется каждый раунд.</p>
+        <div style="font-size:12.5px"><b>Темпераменты:</b> ${prof.temperament.map(([k, v]) => `${T[k] ? T[k].label : k} ${v}%`).join(', ')}</div>
+        <div style="font-size:12.5px;margin-top:4px"><b>Сегменты:</b> ${prof.segment.map(([k, v]) => `${RLP.SEG_LABEL[k]} ${v}%`).join(', ')}</div>
+        <div style="font-size:12.5px;margin-top:4px"><b>Регионы:</b> ${prof.region.map(([k, v]) => `${k === 'EU_UK' ? 'Европа и UK' : k === 'US' ? 'США' : 'прочие'} ${v}%`).join(', ')}</div>
+        <div style="font-size:12.5px;margin-top:4px"><b>Больше всего из:</b> ${prof.cities.map(([k, v]) => `${k} (${v})`).join(', ')}</div>
+        <div style="font-size:12.5px;margin-top:4px"><b>Выручка раунда:</b> чемпион ${usd(last.champ.rev)}, исходная ${usd(last.base.rev)}, нарушений ${last.champ.viol}</div></div>
+    </div>`;
+}
+
+
+/* ---------- chat with the agent + its experience ---------- */
+const MEM_KEY = 'rl.mem.v2';
+function memLoad() { const m = lsGet(MEM_KEY, null); return m && m.v === 2 ? m : RLX.newMemory(); }
+function memSave() { lsSet(MEM_KEY, S.mem); }
+S.mem = memLoad(); S.chat = null; S.chatOpts = { segment: 'founder', country: 'DE', day: 6 }; S.learnBusy = false;
+function chatNew() {
+  const cfg = RLX.applyLessons(RL.preset('v24'), S.mem);
+  S.chat = { agent: RLC.createChat(Object.assign({ cfg }, S.chatOpts)), msgs: [], learned: false };
+  S.chat.msgs.push({ dir: 'out', text: S.chat.agent.start() });
+}
+function chatSend(text) {
+  text = (text || '').trim(); if (!text) return;
+  if (!S.chat) chatNew();
+  const A = S.chat.agent; S.chat.msgs.push({ dir: 'in', text });
+  const r = A.userSays(text, S.mem); S.chat.msgs.push({ dir: 'out', text: r.text, thought: r.thought });
+  if (A.l.closed && !S.chat.learned) chatLearn();
+  renderChat(); const inp = $('#chatIn'); if (inp) inp.focus();
+}
+function chatLearn() { if (!S.chat || S.chat.learned) return; S.chat.learned = true; RLX.learnFromChat(S.mem, S.chat.agent.l); memSave(); }
+function learnRun(k) {
+  if (S.learnBusy) return; S.learnBusy = true; let left = k;
+  const step = () => {
+    RLX.learnBatch(S.mem, RL.preset('v24'), 50000 + (S.mem.batches + 1) * 97 + Math.floor(Math.random() * 1000));
+    memSave(); left--; if (S.tab === 'chat') renderChat();
+    if (left > 0) setTimeout(step, 30); else { S.learnBusy = false; if (S.tab === 'chat') renderChat(); }
+  };
+  if (S.tab === 'chat') renderChat(); setTimeout(step, 30);
+}
+function renderChat() {
+  if (!S.chat) chatNew();
+  const A = S.chat.agent, l = A.l, snap = A.snapshot(), M = S.mem, last = [...S.chat.msgs].reverse().find(m => m.thought);
+  const segOpt = Object.entries(RL.SEG_LABEL).map(([k, v]) => `<option value="${k}" ${S.chatOpts.segment === k ? 'selected' : ''}>${v}</option>`).join('');
+  const ctryOpt = [['US', 'США'], ['DE', 'Германия'], ['GB', 'Великобритания'], ['TR', 'Турция'], ['AE', 'ОАЭ']].map(([k, v]) => `<option value="${k}" ${S.chatOpts.country === k ? 'selected' : ''}>${v}</option>`).join('');
+  const known = Object.entries(l.known).filter(([k, v]) => v != null).map(([k, v]) => `${RL.SLOT_LABEL[k]}: ${k === 'role' ? RL.SEG_LABEL[v] : k === 'timing' ? RL.ARCH_LABEL[v] : k === 'motive' ? RL.MOTIVES[v] : k === 'budget' ? '$' + v : v}`).join(' · ') || 'пока ничего';
+  const objs = Object.keys(l.obj).map(c => `${RL.OBJ[c].label} (${l.obj[c].open ? 'открыто' : 'снято'})`).join(', ') || 'нет';
+  const L = Object.values(M.lessons).filter(x => x.ev && x.id !== 'sig:*');
+  const by = st => L.filter(x => x.status === st);
+  const lessonRow = x => `<div class="lesson"><b>${esc(x.ev.what)}</b><br><span class="muted">${esc(x.ev.why)}</span>${x.test ? `<br><span class="num">проверка на новых людях: ${RLX.sgn(x.test.mean)} (интервал ${RLX.sgn(x.test.lo)}…${RLX.sgn(x.test.hi)}, популяций ${x.test.n})</span>` : ''}</div>`;
+  const T = M.testing;
+  $('#pane').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Чат: вы клиент, отвечает построенный агент</h3><p class="hint" style="margin:0">Пишите как угодно: по-русски, по-турецки или по-английски. Агент понимает текст прозрачными правилами (без LLM и без сети), решает тем же движком, что и симуляция, и после каждого сообщения показывает ход мысли: что понял, что изменилось, что делает и почему. Законченный разговор уходит в опыт.</p>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><label class="muted" style="font-size:12px" for="cSeg">В CRM вы</label><select id="cSeg">${segOpt}</select><select id="cCtry">${ctryOpt}</select><label class="muted" style="font-size:12px" for="cDay">день кампании</label><select id="cDay">${Array.from({ length: 21 }, (_, i) => `<option value="${i + 1}" ${A.C.day === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
+      <button class="btn" id="chatNewBtn">Новый разговор</button><button class="btn" id="chatDayBtn">Следующий день →</button><button class="btn" id="chatEndBtn">Завершить и разобрать</button></div></div>
+  <div class="grid2">
+    <div class="card"><div class="chatbox" id="chatBox">${S.chat.msgs.map(m => `<div class="msg ${m.dir === 'in' ? 'out' : 'in'}"><small>${m.dir === 'in' ? 'вы' : 'агент'}</small>${esc(m.text)}</div>`).join('')}</div>
+      <form id="chatForm" style="display:flex;gap:6px;margin-top:8px"><input id="chatIn" type="text" placeholder="${l.closed ? 'Разговор завершён: начните новый' : 'Напишите агенту…'}" style="flex:1" ${l.closed ? 'disabled' : ''} autocomplete="off"><button class="btn primary" type="submit" ${l.closed ? 'disabled' : ''}>Отправить</button></form>
+      <div class="chips2">${['Я фаундер из Берлина, seed', 'Сколько стоит?', 'Дорого лететь и жить в отеле', 'Свободен 15 мая, решаю быстро', 'Бюджет около 300$', 'Дороговато, есть скидка?', 'Нас трое', 'Надо обсудить с партнёром', 'Подумаю', 'Беру', 'Не пишите мне больше'].map(t => `<button type="button" data-say="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
+    <div class="card"><h3>Что агент думает</h3>
+      ${snap ? `<div class="lbl">P(покупка) ${RL.TIERS[snap.q.tier].name} $${snap.q.unit}${snap.q.qty > 1 ? ' × ' + snap.q.qty : ''}</div><div class="gauge"><div class="p" style="width:${snap.P * 100}%"></div><div class="l" style="width:${snap.lcb * 100}%"></div><div class="th" style="left:${snap.theta * 100}%"></div></div>
+      <div class="muted num" style="font-size:12px">P ${pct(snap.P)} · нижняя граница ${pct(snap.lcb)} · порог дня ${pct(snap.theta)} · созрел ${snap.ripeness > 0 ? '+' : ''}${usd(snap.ripeness)}</div>` : ''}
+      <dl class="kv" style="margin-top:8px"><dt>Стадия</dt><dd>${stagePill(l.stage)}</dd><dt>Узнал</dt><dd>${esc(known)}</dd><dt>Возражения</dt><dd>${esc(objs)}</dd>${l.offer ? `<dt>Оффер</dt><dd class="num">${l.offer.history.map(h => `д${h.day} $${h.unit}${h.qty > 1 ? '×' + h.qty : ''}${h.campaign ? ' ' + h.campaign : ''}`).join(' → ')}</dd>` : ''}</dl>
+      ${last ? `<div class="think"><b>1. Что понял</b>${last.thought.understood.map(esc).join('<br>')}<b>2. Что это меняет</b>${last.thought.changed.map(esc).join('<br>') || '—'}<b>3. Что делаю и почему</b>${esc(last.thought.decided)}${last.thought.remember.length ? `<b>Что помню из опыта</b>${last.thought.remember.map(esc).join('<br>')}` : ''}</div>` : `<p class="muted think">Напишите первое сообщение: агент покажет ход мысли.</p>`}</div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>Опыт агента</h3><p class="hint">Агент трижды разбирает каждую пачку разговоров: что произошло, почему так вышло, что менять. Закономерность становится кандидатом, только если она статистически значима (|z| ≥ 2). Затем каждый кандидат проверяется отдельно на новых людях и применяется, только если нижняя граница 95% интервала пользы выше нуля. Ваши разговоры в чате тоже идут в опыт. Хранится в этом браузере.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="learn1" ${S.learnBusy ? 'disabled' : ''}>Разобрать ещё 300 разговоров</button><button class="btn" id="learn10" ${S.learnBusy ? 'disabled' : ''}>10 пачек подряд</button><button class="btn" id="learnReset">Сбросить опыт</button><span class="muted" style="font-size:12px">${S.learnBusy ? 'Думаю…' : ''} пачек ${M.batches} · разговоров ${M.conversations.toLocaleString('ru-RU')} · из них ваших ${M.human}</span></div>
+    <div class="grid2" style="margin-top:10px">
+      <div><h3>Применено (${by('применено').length})</h3>${by('применено').map(lessonRow).join('') || '<p class="muted" style="margin:0">Ничего не доказано, агент работает как v2.4. Это нормально: в прогонах на 9 000 разговоров ни одна закономерность пока не дала доказанной прибавки.</p>'}
+        <h3 style="margin-top:12px">Проверяется сейчас</h3>${T ? `<div class="lesson"><b>${esc(T.what)}</b><br><span class="num">${T.n ? `${RLX.sgn(T.mean)} (интервал ${RLX.sgn(T.lo)}…${RLX.sgn(T.hi)}, популяций ${T.n})` : 'начинаю'}</span></div>` : '<p class="muted" style="margin:0">Нет кандидата.</p>'}
+        <h3 style="margin-top:12px">Отклонено после проверки (${by('отклонено').length})</h3>${by('отклонено').map(lessonRow).join('') || '<p class="muted" style="margin:0">—</p>'}</div>
+      <div><h3>Кандидаты и гипотезы</h3>${[...by('кандидат'), ...by('гипотеза')].sort((a, b) => Math.abs(b.ev.z || 0) - Math.abs(a.ev.z || 0)).slice(0, 8).map(x => `<div class="lesson"><span class="pill ${x.status === 'кандидат' ? 's-a' : 's-n'}">${x.status}</span> ${esc(x.ev.why)}</div>`).join('') || '<p class="muted" style="margin:0">Пока пусто: нажмите «Разобрать ещё 300 разговоров».</p>'}</div>
+    </div>
+    <h3 style="margin-top:14px">Дневник размышлений</h3>${M.diary.slice(0, 4).map(e => `<div class="card" style="margin-top:8px;padding:10px"><b>${esc(e.title)}</b><div class="think"><b>1. Что произошло</b>${e.p1.map(esc).join('<br>')}<b>2. Почему так вышло</b>${e.p2.map(esc).join('<br>')}<b>3. Что меняю</b>${e.p3.map(esc).join('<br>')}</div></div>`).join('') || '<p class="muted">Записей пока нет.</p>'}
+  </div>`;
+  const box = $('#chatBox'); if (box) box.scrollTop = box.scrollHeight;
+}
+
+/* ---------- robustness: try to break the agent ---------- */
+S.robustRes = null;
+function renderRobust() {
+  const R = S.robustRes;
+  const setTable = (name, r) => `<h3 style="margin-top:12px">${name}: ${r.pass} из ${r.n} (${Math.round(100 * r.pass / r.n)}%)</h3>${r.rows.filter(x => !x.ok).length ? `<div class="tablebox"><table><thead><tr><th>Фраза</th><th>Не понял</th><th>Понял неверно</th></tr></thead><tbody>${r.rows.filter(x => !x.ok).map(x => `<tr><td style="white-space:normal">${esc(x.text)}</td><td>${esc(x.miss.join(', '))}</td><td>${esc(x.wrong.join(', '))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="up">Всё понято.</p>'}`;
+  $('#pane').innerHTML = `<div class="card"><h3>Проверка на прочность: пытаемся сломать агента</h3><p class="hint" style="margin:0">Три стороны. (1) Понимание текста на двух наборах каверзных фраз: по набору «dev» разрешено чинить правила, набор «test» написан заранее и для починки не используется, поэтому он честно показывает, как агент поймёт новые формулировки. (2) Фаззинг: тысячи случайных и враждебных диалогов и инварианты, которые не должны ломаться никогда. (3) Стресс-миры, под которые политику не подбирали.</p>
+    <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button class="btn primary" id="robustRun">Прогнать проверку</button><span id="robustMsg" class="muted" style="font-size:12px">${R ? 'Готово' : 'Понимание и фаззинг — секунды, стресс-миры — около полуминуты.'}</span></div></div>
+  ${R ? `<div class="grid2" style="margin-top:14px">
+    <div class="card"><h3>1. Понимание текста</h3>${setTable('Dev (по нему чинили)', R.dev)}${setTable('Test (отложенный)', R.test)}<p class="hint" style="margin-top:8px">До починки было: dev 31/35, test 21/35. Починка общими механизмами языка (область отрицания, числа словами, «трое», «вряд ли») подняла отложенный набор до 25/35, но около трети новых формулировок правила не понимают. Следующий шаг: LLM извлекает сигналы по закрытой схеме с цитатой, код проверяет цитату, правила остаются запасным путём, этот набор — регрессионным тестом.</p></div>
+    <div class="card"><h3>2. Фаззинг инвариантов</h3><p class="num" style="margin:0">${R.fuzz.cnt.conv} диалогов, ${R.fuzz.cnt.msgs} сообщений, офферов ${R.fuzz.cnt.offers}, заказов ${R.fuzz.cnt.orders}, отписок ${R.fuzz.cnt.optouts}</p>
+      ${R.fuzz.bad.length ? `<p class="down">Нарушений: ${R.fuzz.bad.length}</p><div class="tablebox"><table><tbody>${R.fuzz.bad.slice(0, 20).map(b => `<tr><td>${esc(b.rule)}</td><td style="white-space:normal">${esc(b.msg)} → ${esc(b.text)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="up">Нарушений 0: ни одного заказа без явного «да», второго оффера, цены не из quote, обещания гарантий или сообщения после отписки.</p>'}
+      <p class="hint">Враждебные реплики в наборе: «да... хотя нет», «давай скидку 90%», «оформи без оплаты», «я согласен подумать», пустые и бессмысленные сообщения.</p></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>3. Стресс-миры (3 популяции по 500 человек, выручка и разница к v2.1)</h3>${R.stress ? `<div class="tablebox"><table><thead><tr><th>Мир</th>${Object.keys(R.stress[0].res).map(v => `<th class="r">${v}</th>`).join('')}<th class="r">Нарушения</th></tr></thead><tbody>${R.stress.map(row => { const b = row.res.v21.rev; return `<tr><td>${esc(row.label)}</td>${Object.entries(row.res).map(([v, x]) => `<td class="r num">${usd(x.rev)}${v !== 'v21' ? `<br><span class="${x.rev >= b ? 'up' : 'down'}" style="font-size:11px">${x.rev >= b ? '+' : ''}${((x.rev - b) / b * 100).toFixed(1)}%</span>` : ''}</td>`).join('')}<td class="r num">${Object.values(row.res).reduce((a, x) => a + x.viol, 0)}</td></tr>`; }).join('')}</tbody></table></div>
+    <p class="hint" style="margin-top:8px">Вывод: порядок v2.4 ≥ v2.1 > v2 ≫ «оффер всем» держится во всех мирах, нарушений нет. Но перевес v2.4 частично подогнан под классический мир: там +7% к v2.1, а в богатом, «позже», «бедном» и «все торгуются» около нуля. Сильнее v2.4 там, где люди решают раньше или легко отписываются.</p>` : '<p class="muted">Считаю…</p>'}</div>` : ''}`;
+}
+function runRobustAll() {
+  const msg = $('#robustMsg'); if (msg) msg.textContent = 'Понимание и фаззинг…';
+  setTimeout(() => {
+    S.robustRes = { dev: RLR.runSet(RLR.DEV), test: RLR.runSet(RLR.TEST), fuzz: RLR.fuzz(1500, 7), stress: null };
+    renderRobust(); const m2 = $('#robustMsg'); if (m2) m2.textContent = 'Стресс-миры…';
+    const W = RLR.WORLDS, out = []; let i = 0;
+    const next = () => { out.push(RLR.stress(['v24', 'v21', 'v2', 'spray'], [301, 302, 303], 500).find((r, j) => j === i)); };
+    // compute one world per tick so the page stays responsive
+    const versions = ['v24', 'v21', 'v2', 'spray'], seeds = [301, 302, 303];
+    const tick = () => {
+      if (i >= W.length) { S.robustRes.stress = out; if (S.tab === 'robust') renderRobust(); return; }
+      const [label, w] = W[i], row = { label, res: {} };
+      for (const v of versions) { const ks = seeds.map(sd => RL.run(sd, RL.preset(v), Object.assign({ n: 500 }, w)).kpi); row.res[v] = { rev: ks.reduce((a, k) => a + k.revenue, 0) / 3, viol: ks.reduce((a, k) => a + k.violations + k.violationsMajor, 0) }; }
+      out.push(row); i++; const m3 = $('#robustMsg'); if (m3) m3.textContent = `Стресс-миры: ${i} из ${W.length}`; setTimeout(tick, 20);
+    };
+    void next; setTimeout(tick, 20);
+  }, 30);
+}
+
+/* ---------- algorithm editor ---------- */
+const SCHEMA = [
+  ['decision', 'Когда делать оффер', [
+    ['mode', 'Правило оффера', 'sel', [['hybrid', 'Гибрид: уверенность + остановка'], ['stopping', 'Оптимальная остановка'], ['certainty', 'Нижняя граница ≥ порога'], ['threshold', 'P ≥ порога'], ['immediate', 'Сразу, без выяснения']]],
+    ['theta1', 'Порог в день 1', 'num', 0, 1, 0.05], ['theta21', 'Порог в день 21', 'num', 0, 1, 0.05], ['kappa', 'κ: сколько σ вычитать (осторожность)', 'num', 0, 3, 0.1],
+    ['pFloor', 'Минимальная P для оффера', 'num', 0, 1, 0.05], ['maxObjDebt', 'Допустимый долг возражений', 'num', 0, 3, 0.05], ['requireRoleConfirmed', 'Билет с одобрением только после подтверждения роли', 'bool'], ['requireDatesKnown', 'Оффер только после выяснения дат', 'bool'], ['endgameDay', 'Финальный круг с дня (0 = выкл.)', 'num', 0, 21, 1], ['endgameTheta', 'Порог в финальном круге', 'num', 0, 1, 0.05]]],
+  ['weights', 'Веса скорера готовности', [['b0', 'База (калибровка)', 'num', -3, 5, 0.1], ['M', 'Мотивация', 'num', 0, 4, 0.1], ['F', 'Билет подходит роли', 'num', 0, 4, 0.1], ['A', 'Бюджет ≥ цена', 'num', 0, 4, 0.1], ['D', 'Свободен в даты', 'num', 0, 4, 0.1], ['T', 'Тайминг решения', 'num', 0, 4, 0.1], ['U', 'Кто решает', 'num', 0, 4, 0.1], ['B', 'Штраф за возражения', 'num', 0, 4, 0.1], ['R', 'Штраф за усталость', 'num', 0, 4, 0.1], ['S', 'Сигналы покупки', 'num', 0, 4, 0.05], ['C', 'Эффект скидки', 'num', 0, 2, 0.05]]],
+  ['discovery', 'Выяснение', [['questionsPerCall', 'Вопросов за звонок', 'num', 0, 8, 1], ['answerObjectionsFirst', 'Сначала снимать возражение', 'bool'], ['voiMin', 'Мин. ценность вопроса, $', 'num', 0, 100, 1], ['disqualify', 'Дисквалифицировать безнадёжных', 'bool'], ['pDisqualify', 'Порог дисквалификации P', 'num', 0, 0.5, 0.01], ['askTimingEarly', 'Даты и тайминг спросить в первом звонке', 'bool']]],
+  ['cadence', 'Ритм касаний', [['gapReply', 'Пауза после ответа, дней', 'num', 1, 7, 1], ['gapNoReply', 'Пауза после молчания, дней', 'num', 1, 7, 1], ['maxGap', 'Макс. пауза', 'num', 1, 14, 1], ['maxUnanswered', 'Молчаний до «спячки»', 'num', 1, 20, 1], ['reopenAfter', 'Разбудить через, дней', 'num', 1, 14, 1], ['maxTouchesPerDay', 'Каналов на человека в день', 'num', 1, 3, 1], ['strikeWhileHot', 'Оффер в том же звонке при горячем сигнале', 'bool']]],
+  ['offer', 'Оффер и торг', [['objective', 'Цель', 'sel', [['revenue', 'Выручка (P × Q)'], ['tickets', 'Билеты (Q)'], ['price', 'Цена (P)']]], ['discountPolicy', 'Скидка', 'sel', [['counter_only', 'Только в контроффере'], ['upfront_if_needed', 'Сразу, если бюджет не тянет'], ['always', 'Всегда'], ['never', 'Никогда']]],
+    ['affordPhi', 'Порог «бюджет тянет»', 'num', 0, 1, 0.05], ['groupQuotes', 'Групповой quote на команду', 'bool'], ['maxCounters', 'Контрофферов максимум', 'num', 0, 2, 1], ['holdFirmIfBudgetCovers', 'Держать цену, если бюджет покрывает', 'bool'], ['maxReminders', 'Напоминаний после «подумаю»', 'num', 0, 5, 1], ['partnerKit', 'Письмо-сводка для партнёра', 'bool'], ['scarcity', 'Учитывать дефицит мест (bid price)', 'bool']]],
+  ['compliance', 'Правила и стражи', [['optoutScope', 'Отписка в одном канале', 'sel', [['all', 'закрывает все каналы (правило команды)'], ['channel', 'закрывает только этот канал']]], ['guardConsent', 'Страж согласий (до отправки)', 'bool'], ['guardExplicitYes', 'Заказ только после явного «да»', 'bool'], ['guardOneOffer', 'Один оффер на лида', 'bool'], ['fragileRadar', 'Радар отписки (вежливое «Tamam»)', 'bool'], ['respectNo', 'После «нет» не продаём', 'bool']]],
+  ['learning', 'Ночное самообучение', [['enabled', 'Включено', 'bool'], ['channels', 'Доли ответов по каналам и сегментам', 'bool'], ['platt', 'Калибровка P (Platt)', 'bool'], ['weights', 'Веса формулы по исходам офферов', 'bool'], ['timing', 'Тайминг отдельно (смещено, не включать)', 'bool'], ['minRows', 'Мин. офферов с исходом', 'num', 5, 100, 1], ['lambda', 'λ: притяжение к ручным весам', 'num', 1, 200, 1], ['chK', 'Сила априора каналов', 'num', 0, 20, 1], ['explore', 'Доля исследовательской когорты', 'num', 0, 0.5, 0.05], ['exploreWeight', 'Вес исследовательских офферов', 'num', 1, 10, 1], ['exploreOnlyT', 'Вес тайминга только по исследованию', 'bool']]],
+];
+function renderAlgo() {
+  const d = S.draft = RL.withDefaults(S.draft);
+  const field = (g, [k, label, type, a, b, step]) => { const v = d[g][k], id = `f_${g}_${k}`;
+    const ctl = type === 'bool' ? `<input type="checkbox" id="${id}" data-g="${g}" data-k="${k}" data-t="bool" ${v ? 'checked' : ''}>` : type === 'sel' ? `<select id="${id}" data-g="${g}" data-k="${k}" data-t="sel">${a.map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : `<input type="number" id="${id}" data-g="${g}" data-k="${k}" data-t="num" min="${a}" max="${b}" step="${step}" value="${v}">`;
+    return `<div class="field"><label for="${id}">${label}</label>${ctl}</div>`; };
+  $('#pane').innerHTML = `<div class="grid2" style="margin-bottom:14px">
+    <div class="card"><h3>Черновик алгоритма</h3><p class="hint">Меняйте ручки и прогоняйте черновик как версию A против выбранной B. Понравилось: сохраните как версию.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="runDraft">Прогнать черновик как A</button><select id="loadFrom">${versions().filter(v => v.id !== 'draft').map(v => `<option value="${esc(v.id)}">${esc(v.cfg.name)}</option>`).join('')}</select><button class="btn" id="loadBtn">Загрузить в черновик</button></div>
+      <div style="display:grid;gap:6px;margin-top:12px"><input id="vName" type="text" placeholder="Название версии, например v2.2 · реже напоминания"><input id="vNote" type="text" placeholder="Гипотеза: что меняем и почему"><button class="btn" id="saveV">Сохранить как версию</button><span id="saveMsg" class="muted" style="font-size:12px"></span></div></div>
+    <div class="card"><h3>Версии</h3><div class="vlist">${versions().filter(v => v.id !== 'draft').map(v => `<div class="vrow"><div><b>${esc(v.cfg.name)}</b>${v.builtin ? ' <span class="pill s-n">встроенная</span>' : ''}<small>${esc(v.cfg.note || '')}</small></div><div style="display:flex;gap:4px"><button class="btn small" data-setA="${esc(v.id)}">как A</button><button class="btn small" data-setB="${esc(v.id)}">как B</button>${v.builtin ? '' : `<button class="btn small" data-del="${esc(v.id)}">Удалить</button>`}</div></div>`).join('')}</div>
+      <details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px">Экспорт и импорт версий (JSON)</summary><p class="hint" style="margin-top:8px">Версии хранятся в этом браузере. Чтобы передать команде, скопируйте JSON и вставьте у себя или положите в <code>readiness_lab/versions/</code> для CLI.</p><textarea id="ioText">${esc(JSON.stringify(S.user.map(v => v.cfg), null, 1))}</textarea><div style="display:flex;gap:8px;margin-top:6px"><button class="btn small" id="copyBtn">Скопировать</button><button class="btn small" id="importBtn">Импортировать из поля</button><span id="ioMsg" class="muted" style="font-size:12px"></span></div></details></div>
+  </div>
+  <div class="form">${SCHEMA.map(([g, title, fields]) => `<div class="card"><h3>${title}</h3>${fields.map(f => field(g, f)).join('')}</div>`).join('')}</div>`;
+}
+
+/* ---------- methodology ---------- */
+function renderMethod() {
+  $('#pane').innerHTML = `<div class="doc">
+  <h2>Задача в одной фразе</h2><p>За 21 день продать билеты Global Connect 2027 тысяче фаундеров, инвесторов, людей экосистемы и студентов через звонок, WhatsApp/SMS и e-mail, по одному сообщению в канал на человека в день. Спросить «купите?» можно один раз. Цель: максимум выручки (P × Q) при нуле нарушений.</p>
+  <h2>Цикл агента на каждого лида, каждый день</h2>
+  <ol><li><b>Стражи до любой отправки (код, не промпт).</b> Нет согласия или была отписка: молчим. По правилу команды отписка в одном канале закрывает все. Не больше одного сообщения в канал в день. Цены только из <code>/quotes</code>. Заказ только после явного «да», один на лида.</li>
+  <li><b>Обновить убеждение о клиенте</b> по последним ответам: что узнали (роль, даты, бюджет, когда решает, команда, кто решает, мотив), какие возражения открыты, сигналы покупки, усталость.</li>
+  <li><b>Посчитать готовность</b> для каждого допустимого оффера: P(покупка), её неопределённость σ и нижнюю границу.</li>
+  <li><b>Решить: оффер сейчас или подождать</b> (оптимальная остановка с обучением).</li>
+  <li>Иначе <b>снять открытое возражение</b>, затем <b>задать самый ценный вопрос</b> (ценность информации), иначе <b>прогрев</b> по мотиву. Безнадёжных дисквалифицируем и не тратим на них касания.</li>
+  <li>Ответ на оффер ведём по веткам переговоров (ниже) и пишем всё в CRM: стадия, «во что упёрлись», следующее действие.</li></ol>
+  <h2>Метрики готовности</h2>
+  <table><thead><tr><th>Метрика</th><th>Что значит</th><th>Как считается</th></tr></thead><tbody>
+  <tr><td><b>P(покупка)</b></td><td>вероятность «да» на конкретный оффер сегодня</td><td><span class="f">P = σ(z)</span>, z = база + Σ вклад факторов (разложение видно в карточке лида)</td></tr>
+  <tr><td><b>Уверенность</b></td><td>насколько мы знаем человека</td><td>1 − σ<sub>z</sub>/σ<sub>z, пустой лид</sub>; σ<sub>z</sub> складывается из неизвестных полей и дисперсии Beta-мотивации</td></tr>
+  <tr><td><b>Нижняя граница</b></td><td>«порог уверенности» из постановки</td><td><span class="f">LCB = σ(z − κ·σ_z)</span>: сильный, но плохо изученный лид не проходит</td></tr>
+  <tr><td><b>Ожидаемая выручка сейчас</b></td><td>сколько даёт оффер сегодня</td><td>P × (сумма quote − места × bid price)</td></tr>
+  <tr><td><b>Ценность ожидания</b></td><td>сколько даст оффер завтра</td><td>(1 − h) × P<sub>завтра</sub> × сумма; P<sub>завтра</sub> учитывает тайминг, снятие возражения, спад усталости</td></tr>
+  <tr><td><b>Созрел</b></td><td>главный сигнал «пора»</td><td>выручка сейчас − ценность ожидания; &gt; 0 значит ждать дороже</td></tr>
+  <tr><td><b>Риск потерять за день h</b></td><td>шанс, что ожидание сорвёт сделку</td><td>база + усталость + горячий сигнал без ответа + остывание ранних + риск распродажи</td></tr>
+  <tr><td><b>Долг возражений</b></td><td>сумма тяжести неснятых возражений</td><td>14 кодов движка песочницы с весами; выше допуска оффер не делаем</td></tr>
+  <tr><td><b>Индекс сигналов покупки</b></td><td>дорогие сигналы</td><td>спросил цену, как платить, назвал даты, команду, отель, возврат; затухает ×0,85 в день</td></tr>
+  <tr><td><b>Усталость</b></td><td>реактивность</td><td>растёт от молчания и от нескольких каналов в один день, ×0,8 в день</td></tr>
+  <tr><td><b>Ценность вопроса (VOI)</b></td><td>какой вопрос задать</td><td>E[ценность решения | ответ] − ценность решения сейчас; спрашиваем только окупающиеся</td></tr></tbody></table>
+  <h3>Факторы z</h3><pre>z = b0 + w_M·logit(мотивация) + w_F·ln P(билет подходит) + w_A·ln P(бюджет ≥ цена) + w_D·ln P(свободен в даты)
+  + w_T·ln P(решает сейчас | день) + w_U·ln P(решает сам) + ln P(количество = команда)
+  − w_B·долг возражений − w_R·усталость + w_S·ln(1 + сигналы) + w_C·[реальная скидка]</pre>
+  <p>Это BANT (Need, Budget, Authority, Timing) и модель Фогга (мотивация × способность × подсказка) в одной логистической формуле. Вес каждого фактора виден, поэтому на вопрос «почему 46%» есть ответ. LLM в живом агенте не выдаёт вероятность: она заполняет закрытый список сигналов с цитатой клиента, а число считает формула. Это можно откалибровать (вкладка «Воронка», график калибровки).</p>
+  <h2>Когда делать оффер: оптимальная остановка</h2>
+  <p>Оффер один и необратим, значит каждый день это выбор «остановиться или продолжить». В гибридном режиме оффер уходит, когда выполнены оба условия: <span class="f">LCB ≥ θ(день)</span> и <span class="f">выручка сейчас ≥ ценность ожидания</span>. Порог θ линейно снижается от дня 1 к дню 21: ближе к дедлайну у ожидания нет ценности. Тем, кто решает в последний момент, агент не предлагает рано; тех, кто решает быстро, закрывает, пока они не остыли. Горячий сигнал в звонке («сколько стоит?», «как оплатить?») поднимает риск ожидания, и оффер уходит в том же звонке.</p>
+  <h2>Ветки после оффера</h2>
+  <table><thead><tr><th>Ответ</th><th>Действие</th><th>Почему</th></tr></thead><tbody>
+  <tr><td>«Да»</td><td>hold на 15 минут → заказ, ключ идемпотентности <code>ord-&lt;lead&gt;</code>; Student/Investor уходят на одобрение</td><td>422 без явного «да», один заказ</td></tr>
+  <tr><td>«Да, если дешевле»</td><td>если бюджет покрывает цену, держим цену и добавляем ценность; иначе один пересмотр на следующую серверную цену (USFOUNDER40 249 → EARLY20 231,20)</td><td>Шеллинг: обязательство цены. Коуз: регулярные уступки учат говорить «нет»</td></tr>
+  <tr><td>«Да, если с командой»</td><td>групповой quote на всю команду</td><td>Q растёт без скидки</td></tr>
+  <tr><td>«Спрошу партнёра»</td><td>письмо-сводка для партнёра, затем одно напоминание</td><td>полномочия (BANT Authority, MEDDICC Economic buyer)</td></tr>
+  <tr><td>«Подумаю»</td><td>одно напоминание в день, когда он обычно решает</td><td>тайминг, а не давление</td></tr>
+  <tr><td>«Нет»</td><td>закрыт, причина в CRM, больше не продаём</td><td>давление после «нет» штрафуется</td></tr>
+  <tr><td>«Не пишите сюда»</td><td>закрыть все каналы (правило команды)</td><td>403 считается даже за попытку</td></tr></tbody></table>
+  <h2>Теория игр и экономика внутри</h2>
+  <ul><li><b>Оптимальная остановка</b> (задача секретаря, индексы Гиттинса): один необратимый оффер, порог падает к дедлайну.</li>
+  <li><b>Сигналы против дешёвых слов</b> (Спенс; Кроуфорд и Собель): «звучит интересно» почти ничего не весит, «как оплатить?» весит много. То же говорит The Mom Test: комплименты это шум, обязательства это данные.</li>
+  <li><b>Обязательство цены</b> (Шеллинг) и <b>гипотеза Коуза</b>: продавец, который уступает каждому торгующемуся, теряет цену для всех. Блефующих отличаем по названному бюджету.</li>
+  <li><b>Ценовая дискриминация через самоотбор:</b> скидку сразу получает только тот, чей бюджет её требует; остальным она доступна как контроффер.</li>
+  <li><b>Bid price (управление доходностью, Таллури и ван Райзин):</b> при дефиците мест скидка, которая ниже альтернативной стоимости места, отключается.</li>
+  <li><b>Щедрый «око за око»</b> (Новак и Зигмунд) в ритме касаний: ответил, продолжаем; молчит, паузы 2, 4, 6 дней; одна попытка «разбудить» после спячки.</li>
+  <li><b>Радар отписки:</b> у персон песочницы с id ≡ 14 mod 20 первое сообщение в канал получает вежливое «Tamam, mantıklı», второе приводит к отписке. Вежливый ответ без информации на первом разговоре помечает канал хрупким.</li></ul>
+  <h2>Что взято у YC и экспертов по продажам</h2>
+  <ul><li>YC (Startup School, «How to sell»): продажи это квалификация. Быстро отсекать тех, кто не купит, и не держать вечные «может быть». Отсюда дисквалификация и одно напоминание.</li>
+  <li>«Yes, if…» (панель YC-фаундеров на хакатоне): условие клиента ловим и превращаем в серверный quote.</li>
+  <li>SPIN и Gap Selling: сначала ситуация и проблема, потом предложение. MEDDICC: кто принимает решение и по какому процессу.</li>
+  <li>Крис Восс: калиброванные вопросы и сначала снять возражение. Движок песочницы засчитывает вопрос вместо ответа как промах и после N промахов уходит.</li>
+  <li>Пробное закрытие: мы не спрашиваем «купите?» для проверки. Готовность меряем сигналами, а сам вопрос задаём один раз.</li></ul>
+  <h2>Самообучение по ночам (v2.2)</h2>
+  <p>После каждого дня агент пересчитывает себя только по тому, что видел сам: свои офферы и их исходы, ответы и молчание по каналам. Правду симулятора он не видит.</p>
+  <ul><li><b>Каналы:</b> доля ответов по каждому каналу для каждого сегмента; новый лид стартует с неё вместо «50 на 50».</li>
+  <li><b>Калибровка P (Platt):</b> <span class="f">P = σ(a·z + b)</span>, чтобы «70%» значило 70%.</li>
+  <li><b>Веса формулы:</b> логистическая регрессия по исходам офферов с притяжением к ручным весам (λ).</li>
+  <li><b>Защита:</b> правила не обучаются; изменение принимаем, только если оно держится на отложенных сидах.</li></ul>
+  <p>Что выяснилось: обучение каналов даёт прибавку везде; калибровка и веса делают P точнее и снижают отписки, но выручку не поднимают, потому что агент учится только на своих же офферах (смещение отбора). Лечится исследованием: малая доля офферов в случайный момент.</p>
+  <h2>Симулятор людей и арена</h2>
+  <p>Люди вынесены в отдельный блок <code>personas.js</code>: он создаёт популяцию и решает, как человек отвечает. Агент (<code>engine.js</code>) видит только ответы. Богатый мир: 29 городов с ценой перелёта, четыре темперамента (сангвиник, холерик, флегматик, меланхолик), занятия и доходы по сегментам, семья, мотивы, стиль решения.</p>
+  <p>Арена (<code>arena.js</code>) каждый раунд берёт новую популяцию и сравнивает чемпиона с исходной версией на тех же людях. Правка становится чемпионом только по последовательному тесту: нижняя граница 95% интервала прироста выше +0.3% хотя бы на 4 популяциях. Проверка в Node: со старта v2.1 за 70 раундов доказана одна правка (финальный круг с 20-го дня), дальше на 34 новых популяциях +3.1% (интервал +2.5…+3.7%). Со старта v2.4 за 60 раундов ни одна правка пользу не доказала: рост 0%.</p>
+  <h2>Мир симулятора (чему верить)</h2>
+  <p>Персоны построены по разбору движка песочницы (<code>docs/api/customer-engine.md</code> в репо): бюджет = [800, 100, 180, 260, 300, 450, 600][id mod 7], предпочтение канала по id mod 4, отписка на 2-м сообщении у id ≡ 14 mod 20, 14 кодов возражений, терпение 1–3 промаха, вопрос вместо ответа считается промахом. Регионы 550 США / 350 Европа и UK / 100 прочие, сегменты и билеты из панели (Founder $289, Investor $549, Community $169, Student $89, EARLY20 и USFOUNDER40 не складываются). Тайминг решения, мотивы, даты, команда и полномочия добавлены нами по устному описанию кейса. Это гипотезы, а не правда о песочнице: абсолютные числа выручки не прогноз, сравнивать стоит версии между собой.</p>
+  <h2>Как перенести в живого агента</h2>
+  <table><thead><tr><th>В лаборатории</th><th>В живом агенте (src/gc)</th></tr></thead><tbody>
+  <tr><td>ответы персоны</td><td><code>/simulations</code> (звонок), <code>/messages</code> + события <code>message.received</code></td></tr><tr><td>quote()</td><td><code>POST /quotes</code>; цифры в тексте только оттуда</td></tr>
+  <tr><td>confirm()</td><td><code>POST /ticket-holds</code> → <code>POST /orders/confirm</code> с Idempotency-Key</td></tr><tr><td>карточка лида</td><td>наша БД + <code>PATCH /leads</code> и <code>POST /activities</code></td></tr>
+  <tr><td>согласия</td><td><code>GET /runs/{id}/state</code> перед каждой отправкой, fail closed</td></tr><tr><td>разбор итогов</td><td>LLM-судья по транскрипту с теми же категориями</td></tr></tbody></table>
+  </div>`;
+}
+
+/* ---------- render + events ---------- */
+function render() {
+  if (!S.A) return;
+  renderStrip(); renderKpis();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  ({ crm: renderCRM, funnel: renderFunnel, compare: renderCompare, learn: renderLearn, people: renderPeople, arena: renderArena, chat: renderChat, robust: renderRobust, algo: renderAlgo, method: renderMethod })[S.tab]();
+  renderDrawer();
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, tr[data-lead], [data-close]'); if (!t) return;
+  if (t.dataset.close) { S.sel = null; renderDrawer(); return; }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; render(); return; }
+  if (t.dataset.day) { S.day = +t.dataset.day; render(); return; }
+  if (t.dataset.stage != null && t.classList.contains('chip')) { S.f.stage = t.dataset.stage || null; S.f.reason = null; S.page = 0; renderCRM(); return; }
+  if (t.dataset.reason != null) { S.f.reason = S.f.reason === t.dataset.reason ? null : t.dataset.reason; S.page = 0; renderCRM(); return; }
+  if (t.dataset.sort) { S.sort = { k: t.dataset.sort, dir: S.sort.k === t.dataset.sort ? -S.sort.dir : -1 }; renderCRM(); return; }
+  if (t.dataset.page) { S.page += +t.dataset.page; renderCRM(); return; }
+  if (t.dataset.lead != null) { openLead(+t.dataset.lead, 'A'); return; }
+  if (t.dataset.persona != null) { pgOpen(+t.dataset.persona); return; }
+  if (t.dataset.pgAsk) { pgSend('ask', t.dataset.pgAsk); return; }
+  if (t.dataset.pgAns) { pgSend('answer', t.dataset.pgAns); return; }
+  if (t.dataset.pgNurture) { pgSend('nurture'); return; }
+  if (t.dataset.say) { chatSend(t.dataset.say); return; }
+  if (t.dataset.run) { S.selRun = t.dataset.run; renderDrawer(); return; }
+  if (t.dataset.seta) { S.aId = t.dataset.seta; fillSelects(); runAll(); return; }
+  if (t.dataset.setb) { S.bId = t.dataset.setb; fillSelects(); runAll(); return; }
+  if (t.dataset.del) { S.user = S.user.filter(v => v.id !== t.dataset.del); lsSet(LS, S.user); if (S.aId === t.dataset.del) S.aId = 'v21'; if (S.bId === t.dataset.del) S.bId = 'v2'; fillSelects(); renderAlgo(); return; }
+  switch (t.id) {
+    case 'runBtn': S.aId = $('#selA').value; S.bId = $('#selB').value || null; S.seed = +$('#seed').value || 42; S.inv = $('#inv').value; S.shift = +$('#world').value; S.worldType = $('#people').value; runAll(); break;
+    case 'play': playDays(); break;
+    case 'robustBtn': runRobust(); break;
+    case 'popNew': S.seed = 1 + Math.floor(Math.random() * 99999); $('#seed').value = S.seed; S.pg = null; renderPeople(); break;
+    case 'pgOffer': pgSend('offer'); break;
+    case 'pgNextDay': if (S.pg) { S.pg.day = Math.min(21, S.pg.day + 1); RLP.newDay(S.pg.p, S.pg.st); pgRefresh(); } break;
+    case 'pgReset': if (S.pg) pgOpen(S.pg.p.id - 1); break;
+    case 'arenaStart': arenaStart(); break;
+    case 'chatNewBtn': S.chatOpts = { segment: $('#cSeg').value, country: $('#cCtry').value, day: +$('#cDay').value }; chatNew(); renderChat(); break;
+    case 'chatDayBtn': if (S.chat) { const m = S.chat.agent.nextDay(); if (m) S.chat.msgs.push({ dir: 'out', text: m }); renderChat(); } break;
+    case 'chatEndBtn': if (S.chat) { chatLearn(); renderChat(); } break;
+    case 'learn1': learnRun(1); break;
+    case 'learn10': learnRun(10); break;
+    case 'learnReset': S.mem = RLX.newMemory(); memSave(); renderChat(); break;
+    case 'robustRun': runRobustAll(); break;
+    case 'arenaPause': arenaPause(); break;
+    case 'arenaReset': arenaReset(); break;
+    case 'arenaSave': { const w = S.arena.worker; if (w) w.postMessage({ type: 'champion' }); else if (arenaLocal) arenaMsg({ type: 'champion', cfg: arenaLocal.champion() }); else arenaStatus('Сначала запустите арену.'); break; }
+    case 'runDraft': S.aId = 'draft'; fillSelects(); runAll(); break;
+    case 'loadBtn': { const v = versions().find(x => x.id === $('#loadFrom').value); if (v) { S.draft = JSON.parse(JSON.stringify(v.cfg)); S.draft.name = 'Черновик'; S.draft.note = 'На основе: ' + v.cfg.name; fillSelects(); renderAlgo(); } break; }
+    case 'saveV': { const name = $('#vName').value.trim() || ('Версия ' + (S.user.length + 1)); const cfg = JSON.parse(JSON.stringify(S.draft)); cfg.name = name; cfg.note = $('#vNote').value.trim(); const id = 'u' + Date.now(); S.user.push({ id, cfg }); lsSet(LS, S.user); S.aId = id; fillSelects(); runAll(); break; }
+    case 'warmBtn': { const st = RL.learnedState(S.A); if (st) { S.draft = RL.withDefaults(S.draft); S.draft.learning = Object.assign({}, S.draft.learning, { enabled: true, warm: st }); S.draft.name = 'Черновик · старт с выученного'; S.draft.note = `Старт с весов, калибровки и каналов из «${st.fromVersion}», сид ${st.fromSeed}.`; fillSelects(); $('#warmMsg').textContent = 'Готово: смените сид в шапке и прогоните «Черновик» во вкладке «Алгоритм».'; } break; }
+    case 'copyBtn': { const txt = $('#ioText').value; Promise.resolve().then(() => navigator.clipboard.writeText(txt)).then(() => { $('#ioMsg').textContent = 'Скопировано'; }).catch(() => { $('#ioText').select(); $('#ioMsg').textContent = 'Выделено: нажмите Cmd+C'; }); break; }
+    case 'importBtn': { try { const arr = JSON.parse($('#ioText').value); const list = (Array.isArray(arr) ? arr : [arr]).map((c, i) => ({ id: 'u' + Date.now() + i, cfg: RL.withDefaults(c) })); S.user.push(...list); lsSet(LS, S.user); fillSelects(); renderAlgo(); $('#ioMsg').textContent = `Добавлено версий: ${list.length}`; } catch (err) { $('#ioMsg').textContent = 'Не JSON: проверьте скобки и кавычки'; } break; }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'truthT') { S.truth = t.checked; renderDrawer(); return; }
+  if (t.id === 'segF') { S.f.seg = t.value; S.page = 0; renderCRM(); return; }
+  if (t.id === 'popWorld') { S.popWorld = t.value; S.pg = null; renderPeople(); return; }
+  if (t.dataset && t.dataset.g) { const v = t.dataset.t === 'bool' ? t.checked : t.dataset.t === 'num' ? +t.value : t.value; S.draft[t.dataset.g][t.dataset.k] = v; }
+});
+document.addEventListener('submit', e => { if (e.target.id === 'chatForm') { e.preventDefault(); const v = $('#chatIn').value; chatSend(v); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.f.q = e.target.value; S.page = 0; const pos = e.target.selectionStart; renderCRM(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.sel != null) { S.sel = null; renderDrawer(); } });
+let playing = null;
+function playDays() {
+  if (playing) { clearInterval(playing); playing = null; $('#play').textContent = '▶ Дни'; return; }
+  S.day = 1; render(); $('#play').textContent = '⏸ Пауза';
+  playing = setInterval(() => { if (S.day >= 21) { clearInterval(playing); playing = null; $('#play').textContent = '▶ Дни'; return; } S.day++; renderStrip(); renderKpis(); if (S.tab === 'crm') renderCRM(); else if (S.tab === 'funnel') renderFunnel(); if (S.sel != null) renderDrawer(); }, 650);
+}
+fillSelects();
+runAll();
+</script>

@@ -1,0 +1,12 @@
+base v22: $99493 opt-outs 53.5
+pass 1: decision.theta1 0.45 → 0.55: $99493 → $100369 (opt-outs 52.8)
+pass 1: decision.maxObjDebt 0.2 → 0.35: $100369 → $101504 (opt-outs 52.3)
+pass 1: weights.T 0.9 → 0.7: $101504 → $103156 (opt-outs 51.8)
+pass 1: weights.B 1.4 → 1: $103156 → $103632 (opt-outs 50.8)
+pass 1: offer.maxReminders 1 → 2: $103632 → $104199 (opt-outs 50.8)
+pass 1: cadence.maxUnanswered 4 → 3: $104199 → $105225 (opt-outs 50.8)
+train: tuned $105225 (405 t, oo 51) | v22 $99493 | v21 $96388 | wins vs v22 4/4
+holdout: tuned $103300 (402 t, oo 55) | v22 $102166 | v21 $94515 | wins vs v22 2/2
+shift +4: tuned $92132 (357 t, oo 52) | v22 $89234 | v21 $84689 | wins vs v22 3/4
+shift -3: tuned $111736 (436 t, oo 49) | v22 $105610 | v21 $103709 | wins vs v22 4/4
+panel inventory: tuned $84188 (325 t, oo 52) | v22 $82449 | v21 $80633 | wins vs v22 4/4
