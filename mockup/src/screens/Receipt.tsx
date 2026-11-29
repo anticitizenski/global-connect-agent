@@ -60,12 +60,13 @@ export function Receipt({ route, onBack }: { route: Route; onBack?: () => void }
     const wrap = q('.rc-paper')[0] as HTMLElement;
     const steps = q('.rc-step') as HTMLElement[];
 
-    // fit: if the full receipt is taller than the stage, scale the paper (never the type sizes in CSS)
+    // full size, always readable: a receipt taller than the stage scrolls (the stage follows the printing)
     const fullH = inner.offsetHeight;
     const printerH = (q('.rc-printer')[0] as HTMLElement).offsetHeight;
-    const fit = Math.min(1, (stage.clientHeight - printerH - 8 - 4) / fullH); // 8 px gap under the feed bar, 2 px of border
-    gsap.set(wrap, { scale: fit, transformOrigin: '50% 0%' });
-    gsap.set(q('.rc-printer'), { scaleX: fit, transformOrigin: '50% 50%' });
+    gsap.set(wrap, { scale: 1 });
+    gsap.set(q('.rc-printer'), { scaleX: 1 });
+    stage.scrollTop = 0;
+    const follow = (bottom: number) => Math.max(0, printerH + 8 + bottom + 24 - stage.clientHeight);
 
     rise(tl, q('.fs-head .fs-title > *'), 0);
     tl.fromTo(q('.rc-printer'), { autoAlpha: 0, y: -6 }, { autoAlpha: 1, y: 0, duration: D.medium }, 0.1);
@@ -84,6 +85,7 @@ export function Receipt({ route, onBack }: { route: Route; onBack?: () => void }
       const isTotal = el.classList.contains('rc-total');
       tl.fromTo(el.querySelector('.rc-ink'), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.14, ease: 'none' }, t);
       tl.to(sheet, { height: bottom, duration: isLine || isTotal ? 0.34 : 0.26, ease: 'out' }, t + 0.02);
+      tl.to(stage, { scrollTop: follow(bottom), duration: 0.34, ease: 'out' }, t + 0.02);
       const stamp = el.querySelector('.rc-stamp');
       if (stamp) {
         tProof = t + 0.6;

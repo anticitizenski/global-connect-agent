@@ -18,7 +18,7 @@ export const SCREENS: { id: ScreenId; title: string; hint: string; states: strin
   { id: 'customer', title: 'Customer', hint: 'One conversation, every decision', states: ['sold', 'think', 'optout', 'human', 'mixed'] },
   { id: 'proof', title: 'Proof', hint: 'Rules, practice, 140 scenarios', states: ['guard', 'authority', 'arena', 'wall'] },
 ];
-export const CUSTOMER_VIEWS = ['chat', 'grow', 'converge', 'chosen', 'offer', 'silent', 'receipt'];
+export const CUSTOMER_VIEWS = ['chat', 'panel', 'grow', 'converge', 'chosen', 'offer', 'silent', 'receipt'];
 
 /** Old nine-screen addresses (and the screens' own go() calls) map onto the three sections. */
 function translate(screen: string, state?: string, arg?: string): Route {

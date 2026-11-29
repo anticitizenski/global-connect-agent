@@ -12,7 +12,7 @@ const STORIES = [
   { value: 'human', label: 'Human gate' }, { value: 'mixed', label: 'TR ↔ EN' },
 ] as const;
 const VIEWS = [
-  { value: 'chat', label: 'Conversation' }, { value: 'grow', label: 'Futures' }, { value: 'converge', label: 'Compare' },
+  { value: 'chat', label: 'Conversation' }, { value: 'panel', label: 'Panel (test)' }, { value: 'grow', label: 'Futures' }, { value: 'converge', label: 'Compare' },
   { value: 'chosen', label: 'Reply' }, { value: 'offer', label: 'Offer' }, { value: 'silent', label: 'Silence' }, { value: 'receipt', label: 'Receipt' },
 ] as const;
 const PROOF = [

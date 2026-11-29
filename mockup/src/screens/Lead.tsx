@@ -6,21 +6,18 @@ import { useScene } from '../lib/mock';
 import { STORIES, langOf, type Story } from '../data/stories';
 import { TURNS, type Line, type Stamp } from '../data/story';
 import { Monogram } from '../components/ui';
-import { Segmented } from '../components/Segmented';
-import { readinessModel } from './readiness/model';
-import type { Variant } from './readiness/types';
-import { variantA } from './readiness/variant-a';
-import { variantB } from './readiness/variant-b';
-import { variantC } from './readiness/variant-c';
+import { WhyPanel } from './WhyPanel';
+import { readinessModel, fmtDelta, type RV } from './readiness/model';
 import './lead.css';
 
 const CH_ICON = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
 const CH_NAME = { call: 'AI-to-AI call', whatsapp: 'WhatsApp', email: 'E-mail' } as const;
 const BY_ICON = { server: Server, code: Cpu, customer: User } as const;
 
-export function Lead({ route }: { route: Route }) {
+/** `panel`: TEST view — "Why this reply?" opens a side panel (WhyPanel) instead of the Futures screens. */
+export function Lead({ route, panel = false }: { route: Route; panel?: boolean }) {
   const story = STORIES[route.state] ?? STORIES.sold;
-  return <LeadView story={story} />;
+  return <LeadView story={story} panel={panel} />;
 }
 
 function useWidth(ref: React.RefObject<HTMLElement | null>) {
@@ -33,24 +30,58 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
   return w;
 }
 
-const VARIANTS: Record<Variant['key'], Variant> = { a: variantA, b: variantB, c: variantC };
-const VARIANT_OPTS = (['a', 'b', 'c'] as const).map((k) => ({ value: k, label: `${k.toUpperCase()} · ${VARIANTS[k].label}` }));
-/** which readiness variant to show: ?rv=a|b|c in the address, else the last one picked here */
-function firstVariant(): Variant['key'] {
-  const q = new URLSearchParams(location.search).get('rv');
-  if (q === 'a' || q === 'b' || q === 'c') return q;
-  try { const v = localStorage.getItem('ld-rv'); if (v === 'a' || v === 'b' || v === 'c') return v; } catch { /* no storage */ }
-  return 'a';
-}
+/**
+ * The chat, read as steps. Readiness is tied to messages, not to time: every customer line that moves it opens a new
+ * step (like a heading in a Notion page), and the messages of that step sit under it. The step heading says where
+ * readiness went (0.12 → 0.46, +0.34) and where it stands against the offer line; it sticks to the top while its
+ * messages scroll. Above the chat, an outline of the steps (click to jump; the step in view is marked) and one
+ * number: readiness now. No chart.
+ */
+interface Step { k: number; start: number; end: number; first: Line }
 
-function LeadView({ story }: { story: Story }) {
+function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
   const scope = useRef<HTMLDivElement>(null);
+  // TEST: which decision turn the side panel explains (null = panel closed, the facts show)
+  const [why, setWhy] = useState<number | null>(null);
+  const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.by === 'agent' && l.turn === why);
+  const answering = whyLine > 0 ? [...story.lines.slice(0, whyLine)].reverse().find((l) => l.by === 'customer') : undefined;
   const feedRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(feedRef);
-  const [vk, setVk] = useState<Variant['key']>(firstVariant);
-  const V = VARIANTS[vk];
   const rv = useMemo(() => readinessModel(story), [story]);
-  const pick = (k: Variant['key']) => { setVk(k); try { localStorage.setItem('ld-rv', k); } catch { /* no storage */ } };
+  const steps = useMemo(() => {
+    const out: Step[] = [];
+    story.lines.forEach((l, i) => {
+      if (i === 0 || rv.moved[i]) out.push({ k: out.length, start: i, end: i + 1, first: l });
+      else out[out.length - 1].end = i + 1;
+    });
+    return out;
+  }, [story, rv]);
+  const [cur, setCur] = useState(steps.length - 1);
+
+  // which step is in view: the last one whose heading has reached the top of the chat
+  useLayoutEffect(() => {
+    const feed = feedRef.current;
+    if (!feed) return;
+    let raf = 0;
+    const spy = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const secs = Array.from(feed.querySelectorAll<HTMLElement>('.ld-step'));
+        const top = feed.scrollTop + 24;
+        let k = 0;
+        secs.forEach((el, i) => { if (el.offsetTop <= top) k = i; });
+        if (feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 4) k = secs.length - 1;
+        setCur(k);
+      });
+    };
+    feed.addEventListener('scroll', spy, { passive: true });
+    spy();
+    return () => { feed.removeEventListener('scroll', spy); cancelAnimationFrame(raf); };
+  }, [steps]);
+  const jump = (k: number) => {
+    const feed = feedRef.current, el = feed?.querySelector<HTMLElement>(`.ld-step[data-step="${k}"]`);
+    if (feed && el) feed.scrollTo({ top: el.offsetTop - 8, behavior: 'smooth' });
+  };
 
   useScene(`lead/${story.key}`, scope, (tl) => {
     if (!fw) return;
@@ -62,10 +93,14 @@ function LeadView({ story }: { story: Story }) {
     if (factsEl) factsEl.dataset.overflow = factsEl.scrollHeight > factsEl.clientHeight + 2 ? '1' : '0';
     rise(tl, q('.ld-head > *'), 0);
     rise(tl, q('.ld-strip > *'), 0.1, { stagger: 0.06 });
+    rise(tl, q('.ld-chat-bar > *'), 0.15, { stagger: 0.06 });
     rise(tl, q('.ld-right-head'), 0.25);
     let t = 0.7;
     story.lines.forEach((l, i) => {
       const el = q(`.ld-line[data-id="${l.id}"]`)[0] as HTMLElement;
+      // a new step: its heading comes first
+      const head = q(`.ld-step-head[data-at="${l.id}"]`)[0] as HTMLElement | undefined;
+      if (head) { tl.fromTo(head, { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: D.medium, ease: 'out' }, t); t += 0.3; }
       const div = q(`.ld-divider[data-before="${l.id}"]`)[0];
       if (div) { tl.fromTo(div, { autoAlpha: 0 }, { autoAlpha: 1, duration: D.small }, t); t += 0.25; }
       if (l.ghost) {
@@ -84,11 +119,13 @@ function LeadView({ story }: { story: Story }) {
       }
       const stamps = q(`.ld-line[data-id="${l.id}"] .ld-stamp`);
       if (stamps.length) tl.fromTo(stamps, { scale: 1.06, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.16, stagger: 0.22, ease: 'out' }, t + 0.35);
-      // readiness, wherever the variant shows it (see readiness/types.ts)
+      // readiness marks that belong to this line (outline chips, offer marker) and the number above the chat
       const rvEls = q(`[data-rv-at="${l.id}"]`);
       if (rvEls.length) tl.fromTo(rvEls, { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: D.medium, stagger: 0.05, ease: 'out' }, t + 0.3);
-      tl.set(q('[data-rv-now]'), { textContent: rv.series[i].toFixed(2) }, t + 0.35);
-      tl.set(q('[data-rv-state]'), { textContent: rv.statusAt[i] }, t + 0.35);
+      // set as text with call(): GSAP would read "1.00" as the number 1
+      const nowEls = q('[data-rv-now]'), stateEls = q('[data-rv-state]');
+      const v = rv.series[i].toFixed(2), st = rv.statusAt[i];
+      tl.call(() => { nowEls.forEach((e: Element) => { e.textContent = v; }); stateEls.forEach((e: Element) => { e.textContent = st; }); }, [], t + 0.35);
       const facts = q(`.ld-fact[data-at="${l.id}"]`);
       if (facts.length) tl.fromTo(facts, { autoAlpha: 0, x: 10 }, { autoAlpha: 1, x: 0, duration: D.medium, stagger: 0.12 }, t + 0.25);
       const flips = q(`.ld-chans [data-flip="${l.id}"]`);
@@ -98,22 +135,18 @@ function LeadView({ story }: { story: Story }) {
       t += 0.85 + stamps.length * 0.22 + (l.text.length > 140 ? 0.35 : 0);
     });
     tl.fromTo(q('.ld-verdict'), { autoAlpha: 0, scale: 0.94 }, { autoAlpha: 1, scale: 1, duration: D.medium, ease: 'out' }, t);
-  }, [fw, story, vk]);
+  }, [fw, story]);
 
   const consentFlip = story.key === 'optout' ? 'o5' : undefined;
   const stages = stageList(story);
-  // with a gutter, every chat row is [gutter | content]
-  const row = (key: string, i: number, kind: 'line' | 'pass', node: React.ReactNode) => (V.Gutter
-    ? <div key={key} className="ld-row" style={{ gridTemplateColumns: `${V.gutterWidth ?? 56}px minmax(0, 1fr)` }}><div className="ld-gutter">{V.Gutter({ rv, i, kind })}</div><div className="ld-cell">{node}</div></div>
-    : <Fragment key={key}>{node}</Fragment>);
+  const last = rv.series.length - 1;
 
   return (
-    <div className="ld" ref={scope} data-rv={vk}>
+    <div className={`ld${panel ? ' is-panel' : ''}`} ref={scope}>
       <header className="ld-head">
         <div className="fs-title">
           <h1>{story.title}</h1>
         </div>
-        <Segmented label="Readiness layout" size="sm" options={VARIANT_OPTS} value={vk} onChange={pick} />
       </header>
 
       <div className="ld-body">
@@ -142,26 +175,61 @@ function LeadView({ story }: { story: Story }) {
             <ol className="ld-crm" aria-label="CRM stage">
               {stages.map((s) => <li key={s.name} data-at={s.at} data-done={s.at ? '0' : '1'}><span className="ld-crm-dot" />{s.name}</li>)}
             </ol>
-            {V.Head && <div className="ld-rv-head">{V.Head({ rv })}</div>}
           </div>
 
-          <div className="ld-feed panel" data-clip-ok ref={feedRef}>
-            <div className="ld-list">
-              {story.lines.map((l, i) => {
-                const prev = story.lines[i - 1];
-                return (
-                  <Fragment key={l.id}>
-                    {prev && prev.ch !== l.ch && row(`d-${l.id}`, i, 'pass', <Divider ch={l.ch} id={l.id} />)}
-                    {i === 0 && row(`d0-${l.id}`, i, 'pass', <Divider ch={l.ch} id={l.id} first />)}
-                    {l.ghost && row(`g-${l.id}`, i, 'pass', <Ghost line={l} />)}
-                    {row(`l-${l.id}`, i, 'line', <Bubble line={l} lens={story.lens} storyKey={story.key} addon={V.Addon ? V.Addon({ rv, i }) : null} />)}
-                  </Fragment>
-                );
-              })}
+          <div className="ld-chat panel">
+            {/* readiness now, and the outline of the steps */}
+            <div className="ld-chat-bar">
+              <div className="ld-now">
+                <span className="ld-now-label">Readiness</span>
+                <b className="ld-now-v mono" data-rv-now>{rv.series[last].toFixed(2)}</b>
+                <span className="ld-now-state" data-rv-state>{rv.statusAt[last]}</span>
+              </div>
+              <ol className="ld-outline" aria-label="Steps">
+                {steps.map((st) => {
+                  const after = rv.series[st.end - 1];
+                  const d = rv.series[st.start] - rv.before[st.start];
+                  const offer = rv.offerIdx >= st.start && rv.offerIdx < st.end;
+                  return (
+                    <li key={st.k} data-rv-at={st.first.id}>
+                      <button className={`ld-out${cur === st.k ? ' is-cur' : ''}${rv.moved[st.start] && d < -0.005 ? ' is-down' : ''}`} onClick={() => jump(st.k)} aria-current={cur === st.k ? 'step' : undefined}
+                        title={rv.moved[st.start] ? `Step ${st.k + 1}: ${rv.before[st.start].toFixed(2)} → ${rv.series[st.start].toFixed(2)}` : `Step ${st.k + 1}: opening`}>
+                        <span className="ld-out-n">{st.k + 1}</span>
+                        <span className="mono">{after.toFixed(2)}</span>
+                        {offer && <span className="ld-coin-s" aria-label="offer made">$</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+
+            <div className="ld-feed" data-clip-ok ref={feedRef}>
+              <div className="ld-list">
+                {steps.map((st) => (
+                  <section key={st.k} className="ld-step" data-step={st.k}>
+                    <StepHead rv={rv} st={st} />
+                    {story.lines.slice(st.start, st.end).map((l, j) => {
+                      const i = st.start + j;
+                      const prev = story.lines[i - 1];
+                      return (
+                        <Fragment key={l.id}>
+                          {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
+                          {i === 0 && <Divider ch={l.ch} id={l.id} first />}
+                          {l.ghost && <Ghost line={l} />}
+                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? setWhy : undefined}
+                            addon={i === rv.offerIdx ? <span className="ld-offer-mark" data-rv-at={l.id}><span className="ld-coin-s" aria-hidden>$</span>The one offer · readiness {rv.series[i].toFixed(2)}, line {rv.thr[i].toFixed(2)}</span> : null} />
+                        </Fragment>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
             </div>
           </div>
         </section>
 
+        {panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
         <aside className="ld-right panel">
           <div className="ld-right-head">
             <span className="label">Known at decision time</span>
@@ -183,6 +251,7 @@ function LeadView({ story }: { story: Story }) {
             </div>
           </div>
         </aside>
+        )}
       </div>
     </div>
   );
@@ -197,6 +266,34 @@ function stageList(story: Story) {
   const pending = order?.stamps?.find((s) => s.kind === 'order')?.detail?.includes('pending');
   out.push({ name: pending ? 'Pending approval' : 'Booked (set by server)', at: order?.id });
   return out.map((s) => ({ ...s, at: s.at ?? (s.name === 'New' ? undefined : 'never') }));
+}
+
+/** a step heading: where readiness went on the customer line that opens the step, and where it stands now */
+function StepHead({ rv, st }: { rv: RV; st: Step }) {
+  const i = st.start;
+  const moved = rv.moved[i];
+  const from = rv.before[i], to = rv.series[i], d = to - from;
+  const endI = st.end - 1;
+  const offer = rv.offerIdx >= st.start && rv.offerIdx <= endI;
+  const above = rv.series[endI] >= rv.thr[endI];
+  const dir = !moved ? 'flat' : d > 0.005 ? 'up' : d < -0.005 ? 'down' : 'flat';
+  return (
+    <header className={`ld-step-head ${dir}`} data-at={st.first.id}>
+      <span className="ld-step-n">{st.k + 1}</span>
+      <span className="ld-step-main">
+        {moved ? (
+          <>
+            <span className="ld-step-move mono">{from.toFixed(2)} → <b>{to.toFixed(2)}</b></span>
+            <span className={`ld-step-delta ${dir}`}>{fmtDelta(d)}</span>
+          </>
+        ) : <span className="ld-step-move">Opening <b className="mono">{to.toFixed(2)}</b></span>}
+        {st.first.ghost && <span className="ld-step-why">predicted “{st.first.ghost.intent}”{st.first.ghost.hit ? ' ✓' : ' ✗'}</span>}
+      </span>
+      <span className={`ld-step-line${offer ? ' offer' : above ? ' above' : ''}`}>
+        {offer ? <><span className="ld-coin-s" aria-hidden>$</span>offer made</> : above ? `above the offer line ${rv.thr[endI].toFixed(2)}` : `below the offer line ${rv.thr[endI].toFixed(2)}`}
+      </span>
+    </header>
+  );
 }
 
 function Divider({ ch, id, first }: { ch: Line['ch']; id: string; first?: boolean }) {
@@ -219,7 +316,7 @@ function Ghost({ line }: { line: Line }) {
   );
 }
 
-function Bubble({ line, lens, storyKey, addon }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode }) {
+function Bubble({ line, lens, storyKey, addon, onWhy }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (turn: number) => void }) {
   const lang = langOf(line.text);
   const turn = line.by === 'agent' && typeof line.turn === 'number' ? TURNS[line.turn] : null;
   const blocked = turn?.foresight.candidates.find((c) => c.blocked);
@@ -243,7 +340,7 @@ function Bubble({ line, lens, storyKey, addon }: { line: Line; lens?: 'language'
           {line.ghost.hit ? <><Check size={12} strokeWidth={3} aria-hidden /> predicted: “{line.ghost.intent}”</> : <><X size={12} strokeWidth={3} aria-hidden /> prediction missed</>}
         </span>
       )}
-      {turn && <button className="why-btn" onClick={() => go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer')}>Why this reply? <span className="why-n">{turn.foresight.n_futures} futures</span></button>}
+      {turn && <button className="why-btn" onClick={() => (onWhy ? onWhy(line.turn!) : go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer'))}>Why this reply? <span className="why-n">{turn.foresight.n_futures} futures</span></button>}
       {stopped && <button className="why-btn" onClick={() => go('customer', storyKey, 'silent')}>Why silence?</button>}
       {line.stamps && (
         <div className="ld-stamps">

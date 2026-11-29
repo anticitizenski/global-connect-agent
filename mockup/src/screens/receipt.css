@@ -6,7 +6,7 @@
   display: grid; grid-template-columns: minmax(0, calc(var(--pw) + 40px)) minmax(300px, 400px);
   justify-content: center; column-gap: clamp(32px, 4.4vw, 96px); min-height: 0;
 }
-.rc-stage { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 0; min-width: 0; }
+.rc-stage { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: 24px; overscroll-behavior: contain; }
 
 /* ---------- printer + paper ---------- */
 .rc-printer {
