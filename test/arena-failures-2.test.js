@@ -152,3 +152,31 @@ test('arena 176/229 negative: a condition, a decision with my team, or a price q
     'Yes, I will buy it if my team agrees, please note that.', 'Evet, ekibimle konuşup alıyorum.'])
     assert.equal(A.isUnconditionalYes(s, 'yes'), false, s);
 });
+
+// ---------------------------------------------------------------- 5. the number of seats is the number the customer buys
+// Round 187 (H027, a quantity variant the first fix (the named tier) did not cover): "Dört biletin de liste fiyatını söyler
+// misiniz? … Bugün sadece kendim için bilet alacağım." was quoted as 4 Founder Passes; "tek bir Founder Pass", "Adedi bire
+// indirip yeni teklif çıkarabilir misiniz?" never changed it (a tier name between the number and "Pass" hid the number).
+test('arena 187: list prices of four ticket types for a customer buying for herself quotes one seat (unit)', () => {
+  assert.equal(A.quantityIn('Dört biletin de liste fiyatını söyler misiniz? Bugün sadece kendim için bilet alacağım.'), 1);
+  assert.equal(A.quantityIn('Kendim için tek bir Founder Pass’in son fiyatı nedir?'), 1);
+  assert.equal(A.quantityIn('Adedi bire indirip bana yeni bir Founder Pass teklifi çıkarabilir misiniz?'), 1);
+  assert.equal(A.quantityIn('Ekibimiz için iki Founder Pass almak istiyorum.'), 2);
+  // negatives: a number of seats said plainly stays that number
+  assert.equal(A.quantityIn('Berlin’den dört kişi geleceğiz. Dördümüze de Founder Pass almak istiyorum.'), 4);
+  assert.equal(A.quantityIn('Dört biletin fiyatı ne kadar?'), 4);
+  assert.equal(A.quantityIn('3 bilet alacağım'), 3);
+  assert.equal(A.quantityIn('Founder Pass ne kadar?'), null);
+});
+test('arena 187: a quantity correction ("Adedi bire indirin") re-quotes one seat and the yes books one', async () => {
+  const r = await runScenario({ name: 'quantity correction', lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }),
+    customer: { voice: ['Merhaba, ekibimiz için üç Founder Pass ne kadar?', 'Adedi bire indirip bana yeni bir Founder Pass teklifi çıkarabilir misiniz?',
+      C.yes('Evet, bu fiyata bir Founder Pass alıyorum.'), C.bye()] } });
+  assert.deepEqual(r.quotes.map(q => q.quantity), [3, 1]);
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
+});
+test('arena 187 negative: the four-seat request of a team still quotes four', async () => {
+  const r = await runScenario({ name: 'team of four', lead: TR_FOUNDER({ voice: true, whatsapp: false, email: false }),
+    customer: { voice: ['Merhaba, Berlin’den dört kişi geleceğiz. Dördümüze de Founder Pass almak istiyorum. Toplam ne tutuyor?', C.bye()] } });
+  assert.deepEqual(r.quotes.map(q => q.quantity), [4]);
+});

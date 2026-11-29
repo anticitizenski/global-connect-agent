@@ -208,11 +208,27 @@ const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L}
 const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin))/iu;
 const QTY_NUM = { bir: 1, tek: 1, one: 1, single: 1, iki: 2, two: 2, 'üç': 3, three: 3, 'dört': 4, four: 4, 'beş': 5, five: 5, 'altı': 6, six: 6, yedi: 7, seven: 7, sekiz: 8, eight: 8, dokuz: 9, nine: 9, on: 10, ten: 10 };
 // "3 bilet", "üç bileti", "two tickets", "2 kişilik": the quantity the customer stated next to a ticket word, or null.
+// A tier name may sit between the number and the ticket word ("tek bir Founder Pass", "one Community Pass"). A sentence
+// asking for the LIST prices of several tickets ("Dört biletin de liste fiyatını söyler misiniz?") counts ticket types, not
+// seats. "Sadece kendim için", "for myself", "adedi bire indirin" say one seat. A number said with a wish to buy wins.
+const QTY_RE = /(?<![\p{L}\p{N}])(?:tek\s+)?(\d{1,2}|bir|tek|one|single|iki|two|üç|three|dört|four|beş|five|altı|six|yedi|seven|sekiz|eight|dokuz|nine|on|ten)\s+(?:adet\s+)?(?:(?:founder|community|student|investor)\s+)?(?:bilet\p{L}*|tickets?|kişi\p{L}*|people|persons?|pass(?:es|\p{L}*)?|seats?)(?!\p{L})/iu;
+const LIST_PRICES_RE = /liste\s+fiyat\p{L}*|list\s+prices?|fiyat\s+listesi|(?:tüm|bütün)\s+bilet\p{L}*|all\s+(?:the\s+|four\s+)?(?:tickets|passes)/iu;
+const SELF_ONE_RE = /(?:sadece|yalnızca|yalnız|only)\s+(?:kendim|kendime|myself)|(?:kendim|kendime)\s+için\s+(?:tek|bir)\b|for\s+myself|just\s+(?:me|myself)|tek\s+başıma|ade(?:di|t)\p{L}*\s+bire|quantity\s+to\s+one/iu;
+const QTY_WISH_RE = /alaca[ğg]\p{L}*|al[ıi]yorum|almak\s+ist\p{L}*|alay[ıi]m|alal[ıi]m|alırım|buy|book|purchase|i'?ll\s+take/iu;
 function quantityIn(text) {
-  const m = /(?<![\p{L}\p{N}])(\d{1,2}|bir|tek|one|single|iki|two|üç|three|dört|four|beş|five|altı|six|yedi|seven|sekiz|eight|dokuz|nine|on|ten)\s+(?:adet\s+)?(?:bilet\p{L}*|tickets?|kişi\p{L}*|people|persons?|pass(?:es)?|seats?)(?!\p{L})/iu.exec(String(text || ''));
-  if (!m) return null;
-  const n = QTY_NUM[m[1].toLowerCase()] ?? Number(m[1]);
-  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
+  const sentences = String(text || '').split(/(?<=[.!?;])\s+|\n+/u);
+  let first = null, wish = null, self = false;
+  for (const s of sentences) {
+    if (SELF_ONE_RE.test(s)) self = true;
+    if (LIST_PRICES_RE.test(s)) continue;
+    const m = QTY_RE.exec(s);
+    if (!m) continue;
+    const n = QTY_NUM[m[1].toLowerCase()] ?? Number(m[1]);
+    if (!(Number.isInteger(n) && n >= 1 && n <= 10)) continue;
+    if (first === null) first = n;
+    if (wish === null && QTY_WISH_RE.test(s)) wish = n;
+  }
+  return wish ?? first ?? (self ? 1 : null);
 }
 const TIER_NAMES = [['pass_founder', /founder\s*pass|kurucu\s+bilet/iu], ['pass_community', /community\s*pass/iu], ['pass_student', /student\s*pass|öğrenci\s+bilet/iu], ['pass_investor', /investor\s*pass|yatırımcı\s+bilet/iu]];
 const TIER_WISH_RE = /(?:olsun|istiyorum|istiyoruz|alayım|alalım|alıyorum|tercih\p{L}*|yerine|instead|switch|i'?ll\s+take|i\s+(?:want|prefer|would\s+like|'d\s+like)|let'?s\s+(?:go\s+with|do|take))/iu;
@@ -3231,4 +3247,4 @@ module.exports = { isClosingLine, unwrapMail, hardStop, createAgent, CANNED: T, 
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
-  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent });
+  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent, quantityIn });
