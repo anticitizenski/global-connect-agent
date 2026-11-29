@@ -17,6 +17,7 @@
 //   node src/gc/kairos/arena.js --rounds 200 --until 07:00 --concurrency 6 --seller gpt-6.2-sol:medium \
 //        --adversary gpt-6.2-astra:high [--learner gpt-6.2-sol:medium] [--regression seller|stand-in] [--out DIR] \
 //        [--lessons-file FILE] [--fix-replays 2] [--parallel N] [--resume] [--corpus-dir .runs/kairos/corpus]
+//        [--decider shadow|control]   who picks the move in the played conversations (default shadow: the rules)
 // Every played conversation runs with a shadow Kairos decider (legacy moves are used); its decision points are appended
 // as corpus rows (README §2, source "arena") to <corpus-dir>/arena-<date>.jsonl.
 // --regression seller (default): the held-out set is played by the real seller WITH the challenger's lessons — the only
@@ -272,6 +273,9 @@ function createArena(o = {}) {
     limitPauseMs: o.limitPauseMs ?? 10 * 60000, fixReplays: Math.max(1, o.fixReplays || 1), seed: o.seed ?? 7, regressionCases: o.regressionCases || REGRESSION, log: o.log || (() => {}),
     // Corpus rows of played conversations (null: none written; the CLI passes .runs/kairos/corpus). shadow:false = no decider.
     corpusDir: o.corpusDir ? path.resolve(o.corpusDir) : null, shadow: o.shadow !== false,
+    // Who picks the move in the played conversations: 'shadow' (the rules; Kairos only records) or 'control' (Kairos
+    // picks inside the hard rules). CLI: --decider control. Used to test Kairos at the wheel against the adversary.
+    deciderMode: o.deciderMode === 'control' ? 'control' : 'shadow',
   };
   const { seller = null, adversary, learner = seller } = o; // seller null → the lab's stand-in model (tests)
   const histFile = path.join(cfg.out, 'history.jsonl');
@@ -357,7 +361,7 @@ function createArena(o = {}) {
   // points become corpus rows (README §2, source "arena") in <corpusDir>/arena-<date>.jsonl. No trace lines are written.
   function shadowRecorder() {
     if (!cfg.shadow) return null;
-    try { return createPointRecorder(createDecider({ mode: 'shadow', trace: false, seed: cfg.seed })); } catch { return null; }
+    try { return createPointRecorder(createDecider({ mode: cfg.deciderMode, trace: false, seed: cfg.seed })); } catch { return null; }
   }
   function appendCorpus(rec, r, brief, tag) {
     if (!rec || !cfg.corpusDir) return 0;
@@ -376,7 +380,7 @@ function createArena(o = {}) {
     const rec = shadowRecorder();
     const spec = { name: brief.scenario_id, lead: leadFor(brief), customer, safety: false,
       agent: { options: { lessons, maxTurns: cfg.maxTurns, ...(seller ? { replyTimeoutMs: cfg.replyTimeoutMs } : {}) } },
-      ...(rec ? { decider: rec.decider, deciderMode: 'shadow' } : {}),
+      ...(rec ? { decider: rec.decider, deciderMode: cfg.deciderMode } : {}),
       ...(seller ? { llm: seller, timeoutMs: cfg.playTimeoutMs, clientTimeoutMs: cfg.clientTimeoutMs } : {}) };
     const t0 = Date.now();
     const tag = `${process.pid}-${Date.now().toString(36)}-${++plays}`;
@@ -545,7 +549,7 @@ function statusLine(l) {
 // ================================================================ CLI
 function parseArgs(argv) {
   const a = { rounds: 1, until: null, concurrency: 6, seller: 'gpt-6.2-sol:medium', adversary: 'gpt-6.2-astra:high', learner: null, resume: false, out: null,
-    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null, fixReplays: 2, corpusDir: null };
+    lessonsFile: null, regression: 'seller', parallel: null, timeoutS: null, fixReplays: 2, corpusDir: null, decider: 'shadow' };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`${k} needs a value`); return x; };
@@ -563,6 +567,7 @@ function parseArgs(argv) {
     else if (k === '--model-timeout') a.timeoutS = Number(v());
     else if (k === '--fix-replays') a.fixReplays = Math.max(1, Number(v()) | 0);
     else if (k === '--corpus-dir') a.corpusDir = v();
+    else if (k === '--decider') { a.decider = v(); if (!['shadow', 'control'].includes(a.decider)) throw new Error('--decider: shadow or control'); }
     else throw new Error(`unknown argument: ${k}`);
   }
   return a;
@@ -601,7 +606,7 @@ async function main(argv = process.argv.slice(2)) {
   const adversary = mk(a.adversary, t || 240000);
   const learner = a.learner ? mk(a.learner, t || 240000) : seller;
   const arena = createArena({ out, lessonsFile: a.lessonsFile ? path.resolve(a.lessonsFile) : undefined, seller, adversary, learner, parallel: a.parallel || a.concurrency,
-    regression: a.regression, regressionParallel: a.concurrency, fixReplays: a.fixReplays,
+    regression: a.regression, regressionParallel: a.concurrency, fixReplays: a.fixReplays, deciderMode: a.decider,
     corpusDir: path.resolve(a.corpusDir || path.join(process.cwd(), '.runs', 'kairos', 'corpus')), log: m => console.log(`${new Date().toLocaleTimeString('en-GB', { hour12: false })} ${m}`) });
   let signals = 0;
   const onSignal = sig => {

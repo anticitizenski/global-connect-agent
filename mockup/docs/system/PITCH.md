@@ -46,7 +46,7 @@ task in the organizers' CRM."
 **5. Как оно улучшается (25 с) — экран Arena.**
 "All night a second model invented hard customers and our agent played them: about 770 rounds. Each failure was
 replayed; more than twenty were real faults in our code, and each is now a test. The pass rate went from 77 percent
-in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,247
+in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,251
 tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
@@ -54,10 +54,10 @@ tests, all offline, in under a minute."
 moves chosen by a coin. In this sandbox the customer decides the outcome, not the timing of the ask: who the
 customer is explains 54 percent, the move less than 1. So our decision core had to earn its place: held-out
 simulations, one failure turned into a hard rule, then live runs both ways on the same customers, and overnight it
-steered. This morning the organizers changed the customer. We refitted the core and it passed offline again, but live,
-in shadow, it agreed with our rules in 6 of 60 decisions: when a customer said 'this is above my budget', the rules
-quoted a cheaper pass that fits, and customers buy; the core would only have answered. So on the judged run the rules
-decide, the core runs in shadow, and every decision is on record. We ship what we measured."
+steered. This morning the organizers changed the customer. We refitted the core; live, in shadow, it split from our rules in two situations,
+and we fixed the core, not a switch: one became a hard rule, the other a fix in the core. Offline it now beats the
+rules. A clean live run with it at the wheel would have meant wiping a run with 303 orders, so on the judged run the
+rules decide, the core runs in shadow, and every decision is on record. We ship what we measured."
 
 ## Вставки, если времени больше
 
@@ -108,9 +108,12 @@ decide, the core runs in shadow, and every decision is on record. We ship what w
 - **«Зачем новое ядро, если выигрыш так мал?»** Потому что решение «когда спросить» теперь считается по формуле и
   записывается с причиной, а не прячется в ветках кода. Ночью мы включили его только после трёх проверок: отложенные
   прогоны, сбой, превращённый в жёсткое правило, и живые замеры в двух режимах на одних и тех же клиентах. После смены
-  клиента 29.11 ядро в тени совпало с правилами в 6 решениях из 60: на «дороже моего бюджета» правила дают котировку
-  подходящего билета, и клиенты покупают, а ядро предлагало только ответить. Поэтому на судействе ход выбирают правила,
-  ядро считает в тени. Переключить — одна переменная `GC_DECIDER=control`, без изменения кода.
+  клиента 29.11 ядро в тени совпало с правилами в 81 решении из 229. Расхождения — две ситуации: «цена выше моего
+  бюджета», когда оффера сервера в памяти нет (139 раз: правила называли условия сервера, ядро только отвечало; продать
+  нельзя было ни так, ни так, разница — в обязанности назвать цену с сервера и проверить остатки), и прощание клиента
+  (8 раз). Обе исправлены в 13:14 (жёсткое правило H10 и правка ядра), после этого 10 из 11; офлайн +0,63 ± 0,11 заказа
+  на 100 клиентов. Живой прогон у руля требует сброса прогона с 303 заказами, поэтому на судействе ход выбирают
+  правила, ядро считает в тени. Переключить — одна переменная `GC_DECIDER=control`, без изменения кода.
 - **«Чем вы лучше команды с большим числом продаж?»** Продажи в песочнице в основном решает персона клиента, это
   наше измерение. Отличаемся тем, что не нарушаем: заказ только после «да», одно касание после «стоп» — ноль.
 - **«Что будет на настоящих людях?»** Копия клиента перестанет быть точной, и предвидение надо будет строить на

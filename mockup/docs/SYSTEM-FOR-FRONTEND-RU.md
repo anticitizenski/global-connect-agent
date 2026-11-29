@@ -1,7 +1,7 @@
 # Как работает система: справка для фронтенда
 
 Для Максима: как превратить макет `mockup/` в полный интерфейс и объяснять в нём, как система решает. Шаги, параметры
-с настоящими числами, файлы с данными, готовые подписи RU и EN. Состояние на вс 29.11.2026, около 12:45. Подробный
+с настоящими числами, файлы с данными, готовые подписи RU и EN. Состояние на вс 29.11.2026, около 13:40. Подробный
 разбор — `docs/HOW-IT-WORKS-RU.md` (разделы 3–10). Время в файлах — UTC; Стамбул = UTC + 3 (`09:29Z` = 12:29).
 
 ## 1. Что это за система за одну минуту
@@ -14,7 +14,7 @@
 - Главный вопрос в каждом разговоре: когда один раз предложить покупку. Для него есть ядро решений Kairos.
 - Kairos считает «готовность» клиента и проигрывает около 300 вариантов будущего на копии клиента.
 - Сейчас ход выбирают правила, написанные руками. Kairos работает в тени: считает, записывает, не управляет.
-- Над всеми стоит щит: девять жёстких правил H1–H9. Их не может обойти никто, ни модель, ни Kairos.
+- Над всеми стоит щит: десять жёстких правил H1–H10. Их не может обойти никто, ни модель, ни Kairos.
 - Каждое решение пишется в файл. Интерфейс только читает эти файлы и показывает их.
 
 ## 2. Карта: что происходит с одной репликой клиента
@@ -28,7 +28,7 @@
  [2] ГОТОВНОСТЬ: одно число 0..100 % (формула, weights.json)                |  В режиме shadow
  [3] ПРЕДВИДЕНИЕ: ~300 будущих на копии клиента (twin.json), порог, ход     |  только пишет свой ход в след
    |                                                                       -'
- [4] ЩИТ H1..H9: список разрешённых ходов (Kairos видит только его)
+ [4] ЩИТ H1..H10: список разрешённых ходов (Kairos видит только его)
  [5] КТО ВЫБИРАЕТ ХОД: shadow -> правила (legacyChoose); control -> Kairos, если ход разрешён
  [6] LLM gpt-6.2-sol пишет слова (черновик); цену и вопрос о покупке вставляет код
  [7] КОД ПРОВЕРЯЕТ каждую фразу -> повтор модели -> готовая фраза из данных
@@ -44,7 +44,7 @@
 | 1 | Датчик | последняя реплика → 19 чисел 0..1 | `gpt-6-luna`, ожидание 2500 мс, потолок 0,50 USD; иначе правила | след: `readiness.contrib[].signal` (только сдвинувшие готовность) |
 | 2 | Готовность | шанс «да» на следующей реплике, если спросить сейчас | свободный член −7,066 и 34 веса, `weights.json` | след: `readiness.p`, `readiness.prev` |
 | 3 | Предвидение | «спросить сейчас» против лучшего способа подождать | 300 будущих, глубина 3, доля ожидания 0,1 | след: `foresight.*`, `readiness.threshold`, `decision.reason` |
-| 4 | Щит H1–H9 | убирает запрещённые ходы | `legalMoves` в `agent.js` | журнал: `agent.decision.detail.legal_moves` |
+| 4 | Щит H1–H10 | убирает запрещённые ходы | `legalMoves` в `agent.js` | журнал: `agent.decision.detail.legal_moves` |
 | 5 | Кто выбирает ход | режим `GC_DECIDER`; сейчас `shadow`, идёт ход правил | `legacyChoose` в `agent.js` | след: `mode`, `legacy_move` против `decision.move`; журнал: `agent.kairos.detail.agree`, итог `agent.decision.detail.move` |
 | 6 | LLM пишет слова | черновик ответа; цену и вопрос о покупке вставляет код | `gpt-6.2-sol`, effort medium, ожидание 20 с | журнал: `agent.quote.detail.final_price_usd`, `agent.model_timeout`, `agent.reply_fallback` |
 | 7 | Код проверяет | нет выдуманной цены, «гарантирую», «перелёт включён», неназванного места; иначе повтор, потом готовая фраза | правила `guard.js` | журнал: `agent.reply_blocked.detail.reasons`, `.draft` |
@@ -190,8 +190,10 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 | H7 | Сначала ответить | Answer first | Пока висит вопрос клиента, нельзя закончить или уйти в follow-up. |
 | H8 | Назвать условия | Present the terms | Клиент решил купить или просит другие условия — можно только назвать текущие условия сервера. |
 | H9 | После «стоп» тихо | Quiet after stop | После «стоп» или твёрдого «нет» агент сам ничего не предлагает; цену — только если клиент сам спросил. |
+| H10 | Бюджет: только условия сервера | Budget: server terms only | Клиент пишет, что цена выше его бюджета, а условия сервера в этой памяти не названы — можно только назвать условия сервера (билет в пределах бюджета, если он есть). |
 
-Порядок проверки в коде: H1 → H9 → H2 → H8 → H3–H7.
+Порядок проверки в коде: H1 → H9 → H2 → H8 → H10 → H3–H7. H10 добавлено 29.11 в 13:14 (`5a48e82`). Тем же коммитом:
+если клиент закрыл разговор (прощание, «нет», «больше вопросов нет»), Kairos оставляет ход правил.
 
 ### 3g. Режимы ядра Kairos (`GC_DECIDER`)
 
@@ -382,7 +384,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | Где | RU | EN |
 |---|---|---|
 | Guard, заголовок | Фразы, которые модель написала, а код не отправил. Причина — рядом. | Sentences the model wrote and the code did not send. The reason is next to each. |
-| Guard, значок правила | H5 — цена только с сервера (так же H1–H9 по таблице 3f). | H5: server price only. |
+| Guard, значок правила | H5 — цена только с сервера (так же H1–H10 по таблице 3f). | H5: server price only. |
 | Guard, подпись щита | Щит действует в любом режиме. Kairos выбирает только из разрешённых ходов. | The shield applies in every mode. Kairos only chooses among allowed moves. |
 | Edge of authority | Где агент останавливается и зовёт человека: счёт на компанию, проверка студента, возврат. | Where the agent stops and hands over: company invoice, student check, refund. |
 | Edge of authority, задача | Номер задачи CRM — настоящий, с сервера. | The CRM task ID is real, from the server. |
@@ -398,13 +400,13 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 |---|---|---|
 | Кто ведёт | «На судейском прогоне ход выбирают правила, написанные руками. Kairos работает в тени: на каждом решении считает готовность и предвидение и записывает, что сделал бы, но ход не меняет». | "On the judged run the hand-written rules pick the move. Kairos runs in shadow: on every decision it computes readiness and foresight and records what it would do, but it does not steer." |
 | Ярлык | «тень: записывает, не управляет». Никогда «Kairos решает». | "shadow: records, does not steer". Never "Kairos decides". |
-| Почему тень | «29.11 организаторы изменили клиента песочницы. Kairos подогнали заново: офлайн он выигрывает, +0,53 ± 0,15 заказа на 100 разговоров, без нарушений. Но вживую в тени он совпал с правилами в 6 решениях из 60». | "On 29.11 the organizers changed the sandbox customer. Kairos was refitted and wins offline: +0.53 ± 0.15 orders per 100 conversations, no violations. But live in shadow it agreed with the rules in 6 of 60 decisions." |
-| Где расходится | «52 из этих 60 — одна ситуация: «цена выше моего бюджета, бюджет около 100 долларов». Правила отвечают оффером сервера на более дешёвый билет, который укладывается в бюджет, и клиенты покупают. Kairos видит готовность около 0 и предлагает только ответить». | "52 of them are one situation: 'this price is above my budget, my budget is about $100'. The rules answer with a server quote for a cheaper pass that fits, and customers buy. Kairos reads readiness near 0 and only proposes to answer." |
+| Почему тень | «29.11 организаторы изменили клиента песочницы. Kairos подогнали заново. Две ситуации, где он вживую расходился с правилами, исправлены; офлайн у руля он даёт +0,63 ± 0,11 заказа на 100 клиентов, без нарушений. Чистый живой прогон с ним у руля требует сброса прогона, на котором 303 заказа, поэтому до срока его не измерить». | "On 29.11 the organizers changed the sandbox customer. Kairos was refitted. The two situations where it disagreed with the rules live are fixed; offline at the wheel it gets +0.63 ± 0.11 orders per 100 customers, no violations. A clean live run with it at the wheel needs a reset of the run that holds 303 orders, so it cannot be measured before the deadline." |
+| Где расходился | «Вживую 11:39–13:16 совпало 81 решение из 229. 139 раз клиент писал «цена выше моего бюджета», а оффера сервера в памяти агента не было: правила называли условия сервера, Kairos — только ответ. Продать нельзя было ни так, ни так; разница — в обязанности: цена с сервера, проверка остатков, вежливое закрытие повторного возражения. Это теперь жёсткое правило H10. 8 раз клиент прощался, а Kairos хотел ещё ответить; теперь он оставляет ход правил. После исправлений — 10 из 11». | "Live 11:39–13:16 it agreed in 81 of 229 decisions. 139 times the customer wrote 'this price is above my budget' with no server quote in the agent's memory: the rules stated the server's terms, Kairos only answered. No sale was possible either way; the difference was the duty: the server price, the stock check, a polite close of a repeated objection. That is now hard rule H10. 8 times the customer said goodbye and Kairos wanted one more answer; now it keeps the rules' move. After the fixes: 10 of 11." |
 | Ночью | «Раньше этой ночью Kairos вёл разговоры вживую: пять живых циклов у руля, 10 из 10 открытых сценариев, журнал нарушений пуст». | "Earlier in the night Kairos steered live: five live cycles in control, 10 of 10 open scenarios, audit log empty." |
-| Щит | «Жёсткие правила H1–H9 Kairos не может обойти ни в каком режиме». | "Kairos cannot override the hard rules H1–H9 in any mode." |
+| Щит | «Жёсткие правила H1–H10 Kairos не может обойти ни в каком режиме». | "Kairos cannot override the hard rules H1–H10 in any mode." |
 | Модель | «Языковую модель никто не обучал и не дообучал: её веса не меняются. Веса готовности — маленькая логистическая регрессия, подогнанная на 200 000 смоделированных разговоров». | "The language model is never trained or fine-tuned: its weights never change. The readiness weights are a small logistic regression fitted on 200,000 simulated conversations." |
-| Живые числа | «На 12:25: 303 заказа, 68 322 USD подтверждено сервером организаторов, журнал нарушений пуст, 10 из 10 открытых сценариев на этом прогоне». На экране — только живое чтение, не вписывать. | "At 12:25: 303 orders, 68,322 USD confirmed by the organizers' server, audit log empty, 10 of 10 open scenarios on this run." On screen: read live, never hard-coded. |
-| Тесты | «1247 тестов». | "1,247 tests." |
+| Живые числа | «На 13:24: 303 заказа, 68 322 USD подтверждено сервером организаторов, журнал нарушений пуст, 10 из 10 открытых сценариев на этом прогоне». На экране — только живое чтение, не вписывать. | "At 13:24: 303 orders, 68,322 USD confirmed by the organizers' server, audit log empty, 10 of 10 open scenarios on this run." On screen: read live, never hard-coded. |
+| Тесты | «1251 тест». | "1,251 tests." |
 | Предвидение | «Проиграно на копии клиента, не на настоящем клиенте». | "Simulated on the local twin, not on the real customer." |
 | Готовность | «Оценка, не точная вероятность». | "An estimate, not an exact probability." |
 
@@ -429,7 +431,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | копия клиента, двойник | local twin | таблица ответов клиента, подсчитанная по симуляциям |
 | тип клиента | customer type, persona | leaver, opt-out, objection-then-buyer, questioner, hesitant deferrer |
 | ход | move | одно из шести действий агента |
-| щит | shield | жёсткие правила H1–H9 |
+| щит | shield | жёсткие правила H1–H10 |
 | правила, написанные руками | hand-written rules | цепочка `legacyChoose`; сейчас выбирает ход |
 | тень | shadow | Kairos считает и пишет, не управляет |
 | у руля | in control | ход Kairos идёт в дело |

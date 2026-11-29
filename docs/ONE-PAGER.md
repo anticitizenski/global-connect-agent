@@ -29,7 +29,7 @@ and records what it would do (see the last limitation). Every decision is writte
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,247 offline tests against a local twin of the
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,251 offline tests against a local twin of the
   sandbox, a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
   rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), a rules audit (every organizer rule checked
   against the code by two reviewers; 8 findings reproduced and fixed with tests), and a measuring cycle on the live dev run
@@ -65,10 +65,13 @@ orders per 100 conversations offline (refit of 29.11) and nothing measurable liv
   status line counts late answers. The repo sits on an external disk that dropped out twice; the watcher now stops
   and restarts itself when that happens.
 - **The decision core's customer model has a shelf life.** After the customer change of 29.11 the hand-written
-  rules pick the move on the judged run (`GC_DECIDER=shadow`). The refit on the new customer passed the same offline
-  comparison (+0.53 ± 0.15 orders per 100, no violation); live in shadow it agreed with the rules in 6 of 60 decisions:
-  in 52 the customer said the price was above a budget of about $100, the rules quoted a cheaper pass that fits
-  (customers buy), and the core, reading readiness ≈ 0, would only have answered.
+  rules pick the move on the judged run (`GC_DECIDER=shadow`). The refit on the new customer agreed with the
+  rules live in 81 of 229 decisions; the disagreements were two situations, both fixed in the core on 29.11 13:14:
+  "this price is above my budget" with no server quote in memory (139: the rules stated the server's terms, the core
+  would have answered; no sale was possible either way, the difference was the duty, now hard rule H10) and a goodbye
+  (8: the core wanted one more answer). After the fix: 10 of 11 live, +0.63 ± 0.11 orders per 100 customers offline,
+  no violation. A clean live run with the core deciding needs a reset of the run that holds the sales, so it was not
+  measured before the deadline.
 - **Not for real people as is.** Real outreach needs consent records, jurisdiction and telemarketing rules that this
   sandbox does not model.
 

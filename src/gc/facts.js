@@ -281,7 +281,7 @@ function statedRole(text) {
   return hits.length === 1 ? hits[0] : null;
 }
 const CHEAPER_RE = /(?:daha\s+ucuz|ucuz\s+bir|daha\s+uygun\s+(?:fiyatlı|bir)|başka\s+(?:bir\s+)?(?:seçenek|bilet)|cheaper|less expensive|more affordable|lower[- ]priced|budget option|another option)/iu;
-const REVIEW_REQ_RE = /(?:submit|send|put)\s+(?:my\s+)?(?:profile|application|request|details)\s+(?:in\s+)?(?:for|to)\s+(?:review|approval|eligibility)|(?:apply|ask)\s+for\s+(?:the\s+)?(?:review|eligibility|approval)|review\s+(?:my\s+profile|first)|incelemeye\s+gönder\p{L}*|uygunluk\s+(?:başvuru|kontrol)\p{L}*|onaya\s+gönder\p{L}*|başvuru(?:mu|yu)\s+(?:yap|gönder|ilet)(?:[ıi]n|[ıi]r\s+m[ıi]\p{L}*|ar\s+m[ıi]\p{L}*|[ea]bilir\s+m[ıi]\p{L}*|elim|alım|eyim|ayım)|submit\s+my\s+application/iu;
+const REVIEW_REQ_RE = /(?:submit|send|put)\s+(?:my\s+)?(?:profile|application|request|details)\s+(?:in\s+)?(?:for|to)\s+(?:review|approval|eligibility)|(?:apply|ask)\s+for\s+(?:the\s+)?(?:review|eligibility|approval)|review\s+(?:my\s+profile|first)|inceleme(?:ye|sine)\s+(?:gönder|ilet|sun)\p{L}*|uygunluk\s+(?:başvuru|kontrol)\p{L}*|onaya\s+gönder\p{L}*|başvuru(?:mu|yu)\s+(?:yap|gönder|ilet)(?:[ıi]n|[ıi]r\s+m[ıi]\p{L}*|ar\s+m[ıi]\p{L}*|[ea]bilir\s+m[ıi]\p{L}*|elim|alım|eyim|ayım)|submit\s+my\s+application/iu;
 const CONDITION_RE = /(?:I(?:'ll| will)\s+only\s+buy\s+if|only\s+if\s+(?:the|it|I|my)|sadece\s+[^.?!]{0,40}(?:olursa|ise)\s+alırım|ancak\s+[^.?!]{0,40}olursa\s+alırım|[^.?!]{0,40}olursa\s+alırım)[^.?!]*/iu;
 function purchaseCondition(text) { const m = CONDITION_RE.exec(String(text || '')); return m ? m[0].trim().slice(0, 160) : null; }
 const INVOICE_RE = /(?<!\p{L})(?:fatura\p{L}*|invoice\p{L}*|KDV\p{L}*|VAT)(?!\p{L})/iu;

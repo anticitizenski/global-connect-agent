@@ -20,8 +20,9 @@ fi
 # GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
 # GC_DECIDER: who picks the move. shadow (the default, and the setting for the judged run, decided 29.11) = the
 # hand-written rules decide while the Kairos decision core only records what it would do; control = Kairos decides
-# inside the hard rules. Live on 29.11 Kairos read "this is above my budget" as "not ready" and would only answer where
-# the rules send a server quote for a pass that fits the budget, so it stays in shadow.
+# inside the hard rules. The two situations where Kairos disagreed with the rules live on 29.11 were fixed in 5a48e82
+# (hard rule H10, the closed conversation). It stays in shadow because a clean live run with the refitted Kairos
+# deciding could not be measured without resetting the dev run that holds the sales.
 CONC="${GC_CONCURRENCY:-3}"
 DECIDER="${GC_DECIDER:-shadow}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"

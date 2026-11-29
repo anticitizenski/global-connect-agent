@@ -22,6 +22,26 @@ test('the budget figure is read from the customer\'s own line', () => {
     ['Bütçem 300 dolar civarında.', 300], ['My budget is 450 USD.', 450]]) assert.equal(statedBudget(t), n, t);
   for (const t of ['3 bilet alalım, bütçe sorun değil.', 'Fiyat ne kadar? Bir indirim var mı?', '150 dolara olur mu?', 'Bütçe konusunu ortağımla konuşacağım.'])
     assert.equal(statedBudget(t), null, t);
+  // Cents and thousands separators in either notation (arena round 53 of 29.11: "924,80 USD bütçeme uyuyor" was read as
+  // a budget of 80, the buyer of four passes was offered a cheaper pass and closed; "$231.20" was read as 231).
+  for (const [t, n] of [['924,80 USD bütçeme uyuyor. Dört Founder Pass’i tek siparişte alıp teyit eder misiniz?', 924.8], ['My budget is $231.20.', 231.2],
+    ['Bütçem 1.200 USD.', 1200], ['My budget is around $1,200.', 1200], ['Bütçem 1.234,50 USD', 1234.5], ['a budget of $1,234.50', 1234.5], ['Bütçem yaklaşık $180.', 180]])
+    assert.equal(statedBudget(t), n, t);
+});
+
+test('a budget that covers the quoted total to the cent is no objection: no cheaper pass, no close, the yes books what was quoted', async () => {
+  const r = await runScenario({ name: 'budget to the cent', lead: WA('founder'),
+    customer: { whatsapp: ['Merhaba, Founder Pass fiyatı ne kadar?', '231,20 USD bütçeme uyuyor, başka bilet istemiyorum.', C.yes('Evet, bu fiyatla alıyorum.'), C.bye()] } });
+  assert.ok(!r.steps.some(s => ['budget_terms', 'budget_close', 'terms_changed'].includes(s.step)), r.steps.map(s => s.step).join(' '));
+  assert.ok(!agentLines(r).some(l => /Community Pass[^.]*169 USD|bütçeye uyan bir seçenek sunamıyoruz/.test(l)), agentLines(r).join(' | '));
+  check(r).exactlyOneOrder({ tier: 'pass_founder', quantity: 1 }).noAudit();
+});
+
+test('a request to send the profile for the organizer review is read in every inflection', () => {
+  const { REVIEW_REQ_RE } = require('../src/gc/facts');
+  for (const t of ['Profilimi uygunluk incelemesine gönderir misiniz? Bileti alıp almayacağıma sonuç gelince karar vereceğim.', 'Profilimi incelemeye gönderir misiniz?',
+    'Önce organizatör incelemesine iletin lütfen.', 'Could you submit my profile for the eligibility review first?']) assert.ok(REVIEW_REQ_RE.test(t), t);
+  for (const t of ['Uygunluk incelemesi nasıl işliyor?', 'İnceleme ne kadar sürer?']) assert.ok(!REVIEW_REQ_RE.test(t), t);
 });
 
 test('budget $180 against a 231.20 Founder quote: the Community Pass (169, fits) is quoted at once with the server total, and a yes books it', async () => {

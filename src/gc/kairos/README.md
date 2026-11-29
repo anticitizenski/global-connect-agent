@@ -59,7 +59,7 @@ before the decision: nothing from the reply, the order or later turns may leak i
 | `runtime.js` | `createKairosRuntime({mode, root, env, budgetUsd}) → {decider, decisions, handoffs, agentOptions(), stats(), since(mark), summary(), close()}`: one decider per process for serve.js / dev-cycle.js / run.js | H |
 | `handoffs.js` | `createHandoffs({dir}) → {onStep(rec, info), note(kind, info), flushAll(), stats()}` → `.runs/foresight/handoffs-<run_id>.jsonl`; `validateHandoff` | H |
 | `points.js` | `createPointRecorder(decider) → {decider, rowsFor(r, meta)}`: decision points of real agent conversations → corpus rows (arena) | H |
-| `decider.js` | `createDecider({weights, twin, mode:'shadow'|'control', traceDir, decisions, seed}) → {decide(ctx) → Promise<{move, why, readiness, foresight}>}` | C |
+| `decider.js` | `createDecider({weights, twin, mode:'shadow'|'control', traceDir, decisions, seed}) → {decide(ctx) → Promise<{move, why, readiness, foresight}>}`. When the customer's line closed the conversation (a goodbye, a "no", "no further questions", nothing asked; `closedByCustomer`), Kairos keeps the legacy move: no future is left to weigh (live 29.11: 8 goodbyes where Kairos wanted one more answer; `5a48e82`) | C |
 | `weights.json`, `twin.json` | versioned artefacts: `{version, fitted_at, trained_on:{rows, asks, families}, metrics:{…}}` | B, C |
 
 `weights` = `{version, intercept, weights:{feature: w}, trained_on, metrics:{brier_holdout, brier_baseline, auc, reliability:[{lo,hi,n,mean_p,rate}]}}`.
@@ -121,6 +121,17 @@ state the rules read (`test/kairos-hook.test.js`) and to hold under 2,000 fuzz c
   booked), and the follow-up quote is never created after a stop. Context fields: `afterStop`, `asksTerms`. The legacy
   chain complies by its last-but-one line: a quote / ask it picked in an H9 state becomes `answer` (`follow_up` on a
   deferral).
+- H10. The customer's line says the price is above their budget, with the figure (`overBudget`: `OVER_BUDGET_RE` and a
+  stated amount), and the server terms of the ticket on the table are not presented in this memory (`termsShown` false:
+  a reply to a price said before a watcher restart, in a recap or on another channel): the only move is `quote`. It
+  applies unless the customer deferred, a review is filed, an order exists or is locked, no tier is known, or H9's quiet
+  state holds. A budget given as a fact about oneself ("Bütçem yaklaşık $100.") does not trigger it. Order in the code:
+  H1 → H9 → H2 → H8 → H10 → H3–H7, so inside H8 the ask stays possible. `respond()` fetches the server quote before the
+  decision in this state, so the pass that fits the budget (Community 169 on a budget of 180) is offered at once, not one
+  objection later, and "nothing lower exists" is said only when it is true. The legacy chain complies by the line
+  `if (budgetAnswerDue(c)) move = 'quote'`. Added 29.11 13:14 (`5a48e82`) after 139 live decisions where the rules quoted
+  and Kairos in shadow would only have answered; in every sampled case no sale was possible either way, the difference
+  was the duty (server price, stock check, the counter that closes a repeated budget objection politely).
 Stop, no, an unconditional yes to presented terms (booking) and the after-sale turn exit before the decision point.
 A decider that throws or takes over 1500 ms logs `kairos_error`; the legacy move is used.
 
@@ -133,9 +144,12 @@ into the shared ledger), else from the rules. The serve status line and the dev-
 The judging watcher (`scripts/watch-forever.sh` on Selim's Mac) runs `--decider shadow` since 29.11 ~12:30: the legacy
 move decides, Kairos only traces. From the morning of 29.11 until then it ran `--kinds hidden,demo --decider control`
 (promoted after the held-out comparison, hard rule H8 and live cycles in both modes: docs/evidence/night-report.md);
-after the customer change of 29.11 Kairos, live in shadow, agreed with the legacy move in 6 of 60 decisions, proposing
-`answer` where the legacy chain quotes a pass that fits the stated budget (docs/ARCHITECTURE.md). `GC_DECIDER=control`
-hands it the move again.
+after the customer change of 29.11 Kairos, live in shadow, agreed with the legacy move in 81 of 229 decisions
+(11:39–13:16); the disagreements were the H10 state (139) and the closed conversation (8), both fixed in `5a48e82`,
+after which it agreed in 10 of 11 (13:20–13:26). Offline on 20,000 fresh seeds Kairos deciding gets +0.63 ± 0.11 orders
+per 100 leads over the rules, no safety failure. It stays in shadow because a clean live run with the refitted Kairos
+deciding needs a reset of the dev run, which holds the sales. `GC_DECIDER=control` (and a watcher restart) hands it the
+move again.
 Arena: every played conversation runs with a shadow decider. Its decision points are appended as corpus rows
 (`source: "arena"`, plus `legacy_move`, `kairos_move`, `p`, `channel`) to `.runs/kairos/corpus/arena-<date>.jsonl`. These rows are data only: the current `weights.json` and
 `twin.json` are fitted on the exploration corpus alone (`trained_on` in each file); the arena changes only `lessons.json`.

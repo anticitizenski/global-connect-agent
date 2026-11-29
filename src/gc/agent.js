@@ -250,8 +250,18 @@ const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:mornin
 const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]ken(?:di|mi[şs]|di[ğg]i\p{L}*)|yer\s+kalma(?:d[ıi]|m[ıi][şs]|d[ıi][ğg][ıi]\p{L}*)|m[üu]sait\s+mi|(?:pass|bilet)\p{L}*\s+(?:h[âa]l[âa]\s+)?var\s*m[ıi]|yer\s+olup\s+olmad\p{L}*|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out|no\s+seats?\s+left|m[üu]saitlik\p{L}*/iu;
 // "Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.", "That's above my budget; I'm looking at around $100.": the budget
 // figure in the customer's own line (the sandbox customer compares the quoted total with it since 29.11 ~04:00).
-const BUDGET_STATED_RE = /(?:b[üu]t[çc]e\p{L}*|budget)[^.?!\d]{0,60}?\$?\s?(\d{2,5})(?!\s*(?:bilet|ki[şs]i|ticket|people|seat))|(?:around|about|roughly|yakla[şs][ıi]k|civar[ıi]nda)\s*\$\s?(\d{2,5})|(\d{2,5})\s*(?:usd|dolar|dollars?|\$)\p{L}*\s+(?:b[üu]t[çc]e|budget)/iu;
-const statedBudget = text => { const m = BUDGET_STATED_RE.exec(String(text || '')); const n = m ? Number(m[1] || m[2] || m[3]) : NaN; return Number.isFinite(n) && n > 0 ? n : null; };
+// The figure may carry cents and thousands separators in either notation ("924,80 USD", "$231.20", "1.200 USD"): read as
+// digits only, "924,80 USD bütçeme uyuyor" became a budget of 80 and "$231.20" became 231, twenty cents under the quote
+// (arena round 53 of 29.11: a buyer of four passes was offered a cheaper pass and then closed).
+const BUDGET_NUM = String.raw`(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d{2,5}(?:[.,]\d{1,2})?(?!\d))`;
+const BUDGET_STATED_RE = new RegExp(String.raw`(?:b[üu]t[çc]e\p{L}*|budget)[^.?!\d]{0,60}?\$?\s?${BUDGET_NUM}(?!\s*(?:bilet|ki[şs]i|ticket|people|seat))|(?:around|about|roughly|yakla[şs][ıi]k|civar[ıi]nda)\s*\$\s?${BUDGET_NUM}|${BUDGET_NUM}\s*(?:usd|dolar|dollars?|\$)\p{L}*\s+(?:b[üu]t[çc]e|budget)`, 'iu');
+const amountOf = raw => {
+  const t = String(raw || '');
+  const grouped = /^\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?$/.test(t);
+  const m = grouped ? /^(.*?)(?:[.,](\d{1,2}))?$/.exec(t) : /^(\d+)(?:[.,](\d{1,2}))?$/.exec(t);
+  return m ? Number(`${m[1].replace(/[.,]/g, '')}${m[2] ? `.${m[2]}` : ''}`) : NaN;
+};
+const statedBudget = text => { const m = BUDGET_STATED_RE.exec(String(text || '')); const n = m ? amountOf(m[1] || m[2] || m[3]) : NaN; return Number.isFinite(n) && n >= 10 ? n : null; };
 // "Bu fiyat bütçemin üzerinde…", "That price is above my budget…": the customer objects to a price they were told
 // (narrower than BUDGET_STATED_RE, which also reads a budget given as a fact about oneself: "Bütçem yaklaşık $100.").
 const OVER_BUDGET_RE = /b[üu]t[çc]e\p{L}*\s+(?:[üu]zerinde|[üu]st[üu]nde|d[ıi][şs][ıi]nda)|b[üu]t[çc]e\p{L}*\s+a[şs](?:[ıi]yor|ar(?!\p{L})|t[ıi]\p{L}*)|(?:above|over|beyond|outside|exceeds?|more\s+than)\s+(?:my|our|the)\s+budget|out\s+of\s+(?:my|our)\s+budget/iu;

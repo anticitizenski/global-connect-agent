@@ -18,9 +18,9 @@ experiments and are not shipped.
 | **The 1,000-customer run** the organizers opened on 29.11 at 10:28 (176 founders, 157 investors, 510 operators, 157 students) | **303 orders, 68,322 USD confirmed by the organizers' server, zero entries in the violations log, no customer with two orders** by 12:25, 14 conversations at a time; the open scenarios scored 10 / 10 on this run (`/dev/evaluate`); the Student and Community passes are sold out, 21 Founder and 24 Investor seats are left. Live numbers: `node scripts/run-summary.js` | [night-report.md](docs/evidence/night-report.md) |
 | Orders in a run of 25 synthetic customers | 17–18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
 | The road there, same 10 scenarios | 10 / 10 (28.11 18:33) → 3 / 10 right after the organizers changed the lead API, zero violations: no consent data, no contact → 8 / 10 → 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json), [before migration](docs/evidence/open-scenarios-2152-before-api-migration.json) |
-| Tests (offline, against a local twin of the sandbox) | 1,247 green (decider off), under a minute | `npm test` |
+| Tests (offline, against a local twin of the sandbox) | 1,251 green (decider off), under a minute | `npm test` |
 | Self-play arena, about 770 rounds overnight | pass rate 77 % → 85 % → 94 % as the failures it found were fixed in code (more than twenty, each with a test) | [night-report.md](docs/evidence/night-report.md) |
-| Decision core on held-out simulated conversations | +0.80 orders per 100 against the hand-written move selection (95 % CI +0.65 … +0.95) on the customer of 28.11; after the refit on the customer of 29.11, +0.53 ± 0.15 on 10,000 fresh conversations; zero safety violations in both | [kairos-policy-comparison.md](docs/evidence/kairos-policy-comparison.md) |
+| Decision core on held-out simulated conversations | +0.80 orders per 100 against the hand-written move selection (95 % CI +0.65 … +0.95) on the customer of 28.11; after the refit on the customer of 29.11, +0.53 ± 0.15 on 10,000 fresh conversations, and after the fixes of 29.11 13:14 (hard rule H10, the closed conversation) +0.63 ± 0.11 per 100 customers on 20,000 fresh seeds; zero safety violations in all | [kairos-policy-comparison.md](docs/evidence/kairos-policy-comparison.md) |
 | What actually decides a sale (200,000 conversations, half of the moves chosen by coin; repeated on 29.11 after the organizers changed the customer) | the customer: 58 % of the variance; the move: 0.2 % (54 % and 0.9 % on the customer of 28.11) | [kairos-what-matters.md](docs/evidence/kairos-what-matters.md) |
 | Seller model bake-off: 4 models × all effort levels on 40 personas | every model wins the same 17 of 40; 8.92 USD | [model-bakeoff-v2.md](docs/evidence/model-bakeoff-v2.md) |
 | Live fault drills (lost confirm, sold out, opt-out) | one order, no order, silence | [hidden-scenario-drills.md](docs/evidence/hidden-scenario-drills.md) |
@@ -50,7 +50,7 @@ hidden run, works every lead once and then answers incoming events. Exactly one 
 
 ## Kairos, the decision core (in five lines)
 
-1. **Shield** — hard rules that nothing can override: consent from the server, prices from quotes, one order after an unconditional yes, every outgoing sentence checked, nine rules (H1–H9) on which moves are legal at all.
+1. **Shield** — hard rules that nothing can override: consent from the server, prices from quotes, one order after an unconditional yes, every outgoing sentence checked, ten rules (H1–H10) on which moves are legal at all.
 2. **Sensor** — each customer line becomes 19 named signals ("asks price", "defers", "conditional yes"…), via the OpenAI Decisions API with a rule fallback.
 3. **Readiness** — fitted weights give one number: how likely an ask made now gets an unconditional yes. Measured on persona families it never saw (AUC 0.925); it ranks well and is over-confident in the middle of the scale, and we say so.
 4. **Foresight** — about 300 short futures per decision, shared between the candidate moves, on a customer model counted from data, in 6–10 ms: ask when asking now is worth more than the best way of waiting.
@@ -61,11 +61,16 @@ On the judged run the hand-written rules pick the move and Kairos runs in shadow
 `.runs/foresight/`, but does not steer. The rules start from the move the language model proposes and correct it; the
 model never sets a price or places an order (prices come from server quotes, the order is placed by code after an
 unconditional yes). Kairos steered live earlier in the night (five live cycles in control: 10 of 10 open scenarios,
-audit 0). On 29.11 the organizers changed the customer (it now compares the price with its budget). Kairos was refitted
-on 200,000 simulated conversations with the new customer and passes the offline comparison again, but live in shadow it
-agreed with the rules in 6 of the 60 decisions after the refit: in 52 the customer wrote that the price was above a budget
-of about $100, the rules answered with a server quote for a cheaper pass that fits (customers buy), and Kairos, reading
-readiness ≈ 0, proposed to just answer. The rules are right there, so they keep the wheel. Switching is one variable
+audit 0). On 29.11 the organizers changed the customer (it now compares the price with its budget). Kairos was refitted on 200,000 simulated conversations with the new customer. Live in shadow (11:39–13:16) it agreed
+with the rules in 81 of 229 decisions; the disagreements were two situations. In 139 the customer wrote "this price is
+above my budget" while no server quote was in the agent's memory (a reply to a price said before a watcher restart): the
+rules stated the server's terms, Kairos would have answered. In every sampled case no sale was possible either way; the
+difference was a duty: the price from the server, the stock check, and the counter that closes a repeated budget
+objection politely. That is now hard rule H10, binding whoever picks. In 8 the customer said goodbye and Kairos wanted
+one more answer; it now keeps the rules' move when the customer closed the conversation. After the fix (`5a48e82`) it
+agreed in 10 of 11 live decisions, and offline on 20,000 fresh seeds Kairos deciding gets +0.63 ± 0.11 orders per 100
+customers over the rules, no safety failure. The rules keep the wheel because a clean live run with the refitted Kairos
+deciding needs a reset of the dev run, which holds the 303 orders. Switching is one variable
 (`GC_DECIDER=control`), no code change. Details and what is honest to claim:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

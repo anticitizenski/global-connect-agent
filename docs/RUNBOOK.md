@@ -77,11 +77,11 @@ echo $! > .runs/serve/watch.pid
 ```
 
 This was the judging command until 29.11 ~12:30: `--kinds hidden,demo --decider control`. Control means Kairos picks the
-move at every decision point, inside the hard rules (H1–H9), and writes its trace; it was promoted on 29.11 after held-out
+move at every decision point, inside the hard rules (H1–H10), and writes its trace; it was promoted on 29.11 after held-out
 simulations and live cycles in both modes (docs/evidence/night-report.md), and replaced by shadow after the customer
-change of 29.11 (step 2 above). `--decider shadow` puts the hand-written
-move selection back in charge with the same trace; `--decider off` switches Kairos off. Never run `shadow` or
-`control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
+change of 29.11 (step 2 above). The current judging setting is shadow: the rules pick the move, Kairos only records.
+`--decider shadow` puts the hand-written move selection back in charge with the same trace; `--decider off` switches
+Kairos off. Never run `shadow` or `control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
 
 You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 

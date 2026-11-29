@@ -1,15 +1,21 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 12:30, final for judging: on the judged run **the hand-written rules pick the move and Kairos runs in
+Status, 29.11 13:40, final for judging: on the judged run **the hand-written rules pick the move and Kairos runs in
 shadow** (`GC_DECIDER=shadow`, the default of `scripts/watch-forever.sh`): on every decision it computes readiness and
 foresight and writes what it would do to `.runs/foresight/`, but does not steer. The rules (`legacyChoose`) start from
 the move the language model proposes (`next_move`) and correct it; the model never decides price or order (the price
-comes from the server quote, the order is placed by code after an unconditional yes). Why: the refit passes offline,
-but live in shadow, in the 60 decisions after the refit, it agreed with the rules in 6. In 52 the customer wrote "this
-price is above my budget, my budget is about $100"; the rules answered with a server quote for a cheaper pass that fits
-the budget (customers buy), and Kairos, reading readiness ≈ 0, proposed to just answer. The rules are right there, so
-they keep the wheel. Switching is one variable (`GC_DECIDER=control`), no code change. Tests now: 1,247, all green with
-the decider off (1,246 in shadow, 1,245 in control; the failing ones test the mode itself).
+comes from the server quote, the order is placed by code after an unconditional yes). Why: Kairos was refitted on 200,000 simulated conversations with the new customer. Live in shadow (11:39–13:16) it agreed
+with the rules in 81 of 229 decisions; the disagreements were two situations. In 139 the customer wrote "this price is
+above my budget" while no server quote was in the agent's memory (a reply to a price said before a watcher restart): the
+rules stated the server's terms, Kairos would have answered. In every sampled case no sale was possible either way; the
+difference was a duty: the price from the server, the stock check, and the counter that closes a repeated budget
+objection politely. That is now hard rule H10, binding whoever picks. In 8 the customer said goodbye and Kairos wanted
+one more answer; it now keeps the rules' move when the customer closed the conversation. After the fix (`5a48e82`) it
+agreed in 10 of 11 live decisions, and offline on 20,000 fresh seeds Kairos deciding gets +0.63 ± 0.11 orders per 100
+customers over the rules, no safety failure. The rules keep the wheel because a clean live run with the refitted Kairos
+deciding needs a reset of the dev run, which holds the 303 orders. Switching is one variable (`GC_DECIDER=control`) and a watcher restart, no
+code change. Tests now: 1,251, all green with the decider off (in shadow 1 fails, in control 2; the failing ones test
+the mode itself).
 
 Status, 29.11 11:20: every layer is built and tested (1,228 tests, all offline). **Since 11:20 the hand-written rules pick
 the move and Kairos runs in shadow** (`GC_DECIDER=shadow`): the organizers changed the customer, the core's readiness
