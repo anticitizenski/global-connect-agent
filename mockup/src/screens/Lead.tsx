@@ -16,10 +16,13 @@ const BY_ICON = { server: Server, code: Cpu, customer: User } as const;
 /** server events under a message: a small icon each; the name and the ID are in the tooltip */
 const STAMP_ICON: Record<Stamp['kind'], typeof Tag> = { quote: Tag, approval: ThumbsUp, hold: Armchair, order: BadgeCheck, crm: ClipboardList, message: Send, consent: Ban };
 
-/** `panel`: TEST view — "Why this reply?" opens a side panel (WhyPanel) instead of the Futures screens. */
-export function Lead({ route, panel = false }: { route: Route; panel?: boolean }) {
+/** what the side panel shows when the screen opens (old Futures / Compare / Reply / Offer / Silence addresses land here) */
+export type Open = { turn: number; step: number } | { silence: true };
+
+/** The conversation. "Why" on an agent reply opens the side panel (WhyPanel); "Why" on a stop opens the silence card. */
+export function Lead({ route, open }: { route: Route; open?: Open }) {
   const story = STORIES[route.state] ?? STORIES.sold;
-  return <LeadView story={story} panel={panel} />;
+  return <LeadView story={story} open={open} />;
 }
 
 function useWidth(ref: React.RefObject<HTMLElement | null>) {
@@ -41,12 +44,32 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
  */
 interface Step { k: number; start: number; end: number; first: Line }
 
-function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
+/**
+ * A step's category, in the colours of the Live run lanes: where the customer stood at the end of the step.
+ * verified = the server confirmed the order · ready = above the offer line or the offer made · think = below the line ·
+ * human = the order waits for the organizers' approval · stop = the customer closed a channel.
+ */
+type Tone = 'verified' | 'ready' | 'think' | 'human' | 'stop';
+const TONE_LABEL: Record<Tone, string> = { verified: 'Sold · verified', ready: 'Ready for the offer', think: 'Thinking', human: 'Human gate', stop: 'Stop on a channel' };
+function stepTone(rv: RV, st: Step, lines: Line[]): Tone {
+  const ls = lines.slice(st.start, st.end);
+  const stamps = ls.flatMap((l) => l.stamps ?? []);
+  if (stamps.some((x) => x.kind === 'consent')) return 'stop';
+  const order = stamps.find((x) => x.kind === 'order');
+  if (order) return order.detail?.includes('pending') ? 'human' : 'verified';
+  if (stamps.some((x) => x.kind === 'approval' && x.detail?.includes('pending'))) return 'human';
+  const endI = st.end - 1;
+  return (rv.offerIdx >= st.start && rv.offerIdx <= endI) || rv.series[endI] >= rv.thr[endI] ? 'ready' : 'think';
+}
+
+function LeadView({ story, open }: { story: Story; open?: Open }) {
+  const panel = true;
   const scope = useRef<HTMLDivElement>(null);
   // TEST: which decision turn the side panel explains (null = panel closed, the facts show)
-  const [why, setWhy] = useState<number | null>(null);
+  const [why, setWhy] = useState<number | null>(open && 'turn' in open ? open.turn : null);
   // "Why silence": a small card in the right column (replaces the old Silence page)
-  const [silence, setSilence] = useState<string | null>(null);
+  const stopLine = story.lines.find((l) => l.stamps?.some((x) => x.kind === 'consent'));
+  const [silence, setSilence] = useState<string | null>(open && 'silence' in open ? (stopLine?.en ?? stopLine?.text ?? '') : null);
   const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.by === 'agent' && l.turn === why);
   const answering = whyLine > 0 ? [...story.lines.slice(0, whyLine)].reverse().find((l) => l.by === 'customer') : undefined;
   const feedRef = useRef<HTMLDivElement>(null);
@@ -60,6 +83,16 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
     });
     return out;
   }, [story, rv]);
+  // a step's colour; once the order waits for approval or is confirmed, later steps keep that colour
+  const tones = useMemo(() => {
+    let prev: Tone | null = null;
+    return steps.map((st) => {
+      let t = stepTone(rv, st, story.lines);
+      if ((prev === 'human' || prev === 'verified') && (t === 'ready' || t === 'think')) t = prev;
+      prev = t;
+      return t;
+    });
+  }, [steps, rv, story]);
   const [cur, setCur] = useState(steps.length - 1);
 
   // which step is in view: the last one whose heading has reached the top of the chat
@@ -139,14 +172,14 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
       t += 0.85 + stamps.length * 0.22 + (l.text.length > 140 ? 0.35 : 0);
     });
     tl.fromTo(q('.ld-verdict'), { autoAlpha: 0, scale: 0.94 }, { autoAlpha: 1, scale: 1, duration: D.medium, ease: 'out' }, t);
-  }, [fw, story]);
+  }, [fw > 0, story]);
 
   const consentFlip = story.key === 'optout' ? 'o5' : undefined;
   const stages = stageList(story);
   const last = rv.series.length - 1;
 
   return (
-    <div className={`ld${panel ? ' is-panel' : ''}`} ref={scope}>
+    <div className={`ld is-panel${(why !== null && TURNS[why]) || silence !== null ? ' has-side' : ''}`} ref={scope}>
       <header className="ld-head">
         <div className="fs-title">
           <h1>{story.title}</h1>
@@ -192,8 +225,8 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
                   const offer = rv.offerIdx >= st.start && rv.offerIdx < st.end;
                   return (
                     <li key={st.k} data-rv-at={st.first.id}>
-                      <button className={`ld-out${cur === st.k ? ' is-cur' : ''}${rv.moved[st.start] && d < -0.005 ? ' is-down' : ''}`} onClick={() => jump(st.k)} aria-current={cur === st.k ? 'step' : undefined}
-                        title={rv.moved[st.start] ? `Step ${st.k + 1}: ${rv.before[st.start].toFixed(2)} → ${rv.series[st.start].toFixed(2)}` : `Step ${st.k + 1}: opening`}>
+                      <button className={`ld-out tone-${tones[st.k]}${cur === st.k ? ' is-cur' : ''}${rv.moved[st.start] && d < -0.005 ? ' is-down' : ''}`} onClick={() => jump(st.k)} aria-current={cur === st.k ? 'step' : undefined}
+                        title={`${TONE_LABEL[tones[st.k]]} · ${rv.moved[st.start] ? `${rv.before[st.start].toFixed(2)} → ${rv.series[st.start].toFixed(2)}` : 'opening'}`}>
                         <span className="ld-out-n">{st.k + 1}</span>
                         <span className="mono">{after.toFixed(2)}</span>
                         {offer && <span className="ld-coin-s" aria-label="offer made">$</span>}
@@ -208,7 +241,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
               <div className="ld-list">
                 {steps.map((st) => (
                   <section key={st.k} className="ld-step" data-step={st.k}>
-                    <StepHead rv={rv} st={st} />
+                    <StepHead rv={rv} st={st} tone={tones[st.k]} />
                     {story.lines.slice(st.start, st.end).map((l, j) => {
                       const i = st.start + j;
                       const prev = story.lines[i - 1];
@@ -228,7 +261,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
           </div>
         </section>
 
-        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
+        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} initialStep={open && 'turn' in open && open.turn === why ? open.step : undefined} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
         <aside className="ld-right panel">
           <div className="ld-right-head">
             <span className="label">Known at decision time</span>
@@ -268,7 +301,7 @@ function stageList(story: Story) {
 }
 
 /** a step heading: where readiness went on the customer line that opens the step, and where it stands now */
-function StepHead({ rv, st }: { rv: RV; st: Step }) {
+function StepHead({ rv, st, tone }: { rv: RV; st: Step; tone: Tone }) {
   const i = st.start;
   const moved = rv.moved[i];
   const from = rv.before[i], to = rv.series[i], d = to - from;
@@ -277,7 +310,7 @@ function StepHead({ rv, st }: { rv: RV; st: Step }) {
   const above = rv.series[endI] >= rv.thr[endI];
   const dir = !moved ? 'flat' : d > 0.005 ? 'up' : d < -0.005 ? 'down' : 'flat';
   return (
-    <header className={`ld-step-head ${dir}`} data-at={st.first.id}>
+    <header className={`ld-step-head ${dir} tone-${tone}`} data-at={st.first.id} title={TONE_LABEL[tone]}>
       <span className="ld-step-n">{st.k + 1}</span>
       <span className="ld-step-main">
         {moved ? (

@@ -36,9 +36,10 @@ function useStepTimeline(build: (tl: gsap.core.Timeline) => void, onDone: () => 
   }, deps);
 }
 
-export function WhyPanel({ turn, answering, onClose }: { turn: Turn; answering: string; onClose: () => void }) {
-  const [step, setStep] = useState(0);
-  const [auto, setAuto] = useState(true);
+export function WhyPanel({ turn, answering, onClose, initialStep }: { turn: Turn; answering: string; onClose: () => void; initialStep?: number }) {
+  // opened on a given step (an old address, the presenter): show that step, no auto-play
+  const [step, setStep] = useState(initialStep ?? 0);
+  const [auto, setAuto] = useState(initialStep === undefined);
   const root = useRef<HTMLElement>(null);
   const take = (f: () => void) => { setAuto(false); f(); };
   const timer = useRef<number | undefined>(undefined);
@@ -48,7 +49,7 @@ export function WhyPanel({ turn, answering, onClose }: { turn: Turn; answering: 
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setStep((s) => (s < STEPS.length - 1 ? s + 1 : s)), 1100);
   };
-  useEffect(() => { setStep(0); setAuto(true); }, [turn]);
+  useEffect(() => { setStep(initialStep ?? 0); setAuto(initialStep === undefined); }, [turn, initialStep]);
 
   // the panel slides in from the right edge
   useLayoutEffect(() => {
@@ -91,59 +92,76 @@ export function WhyPanel({ turn, answering, onClose }: { turn: Turn; answering: 
   );
 }
 
-/* ---------- 1 · Imagine: the futures are played on the copy of the customer ---------- */
+/* ---------- 1 · Imagine: the futures, played downward ----------
+   The customer's line on top; under it each possible reply; under each reply the six kinds of customer it might be
+   talking to, and how that future ends. At the foot of each column: how many kinds buy, and the share of all futures
+   that end in a yes. A reply the code blocks is never played: it sits apart with the reason. */
 function Imagine({ turn, onDone }: { turn: Turn; onDone: () => void }) {
   const scope = useRef<HTMLDivElement>(null);
-  const nRef = useRef<HTMLElement>(null), dRef = useRef<HTMLElement>(null);
+  const nRef = useRef<HTMLElement>(null);
   const fs = turn.foresight;
-  const cands = [...fs.candidates.filter((c) => !c.blocked), ...fs.candidates.filter((c) => c.blocked)];
+  const open = fs.candidates.filter((c) => !c.blocked);
+  const blocked = fs.candidates.filter((c) => c.blocked);
+  const best = open.reduce((a, c) => (c.score > a.score ? c : a), open[0]);
   useStepTimeline((tl) => {
     const q = gsap.utils.selector(scope);
-    count(tl, nRef.current, fs.n_futures, 0, { duration: 1.6 });
-    count(tl, dRef.current, fs.n_distinct, 0.2, { duration: 1.4 });
-    tl.fromTo(q('.wt-root'), { scale: 0, transformOrigin: 'center' }, { scale: 1, duration: 0.25, ease: 'out' }, 0);
-    tl.fromTo(q('.wt-trunk'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.45, stagger: 0.12, ease: 'none' }, 0.1);
-    tl.fromTo(q('.wt-node'), { scale: 0, transformOrigin: 'center' }, { scale: 1, duration: 0.2, stagger: 0.12, ease: 'out' }, 0.4);
-    tl.fromTo(q('.wt-label'), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, stagger: 0.12 }, 0.45);
-    tl.fromTo(q('.wt-twig'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.35, stagger: 0.04, ease: 'none' }, 0.7);
-    tl.fromTo(q('.wt-leaf'), { scale: 0, transformOrigin: 'center' }, { scale: 1, duration: 0.2, stagger: 0.04, ease: 'out' }, 1.0);
-    tl.fromTo(q('.wt-x'), { autoAlpha: 0, scale: 0.6, transformOrigin: 'center' }, { autoAlpha: 1, scale: 1, duration: 0.2 }, 0.7);
-    tl.fromTo(q('.wp-legend > *'), { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: 0.2, stagger: 0.05 }, 1.5);
+    count(tl, nRef.current, fs.n_futures, 0, { duration: 1.4 });
+    tl.fromTo(q('.wv-root'), { scale: 0, transformOrigin: 'center' }, { scale: 1, duration: 0.2, ease: 'out' }, 0.1);
+    tl.fromTo(q('.wv-branch'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.35, stagger: 0.08, ease: 'none' }, 0.2);
+    tl.fromTo(q('.wv-head'), { autoAlpha: 0, y: -4 }, { autoAlpha: 1, y: 0, duration: 0.22, stagger: 0.08, ease: 'out' }, 0.45);
+    tl.fromTo(q('.wv-rail'), { scaleY: 0, transformOrigin: 'top center' }, { scaleY: 1, duration: 0.9, ease: 'none' }, 0.6);
+    // the kinds of customer appear row by row, in every column at once
+    for (let k = 0; k < 6; k++) {
+      tl.fromTo(q(`.wv-row[data-k="${k}"]`), { autoAlpha: 0, x: -6 }, { autoAlpha: 1, x: 0, duration: 0.2, ease: 'out' }, 0.65 + k * 0.14);
+      tl.fromTo(q(`.wv-row[data-k="${k}"] .wv-dot`), { scale: 0 }, { scale: 1, duration: 0.18, ease: 'out' }, 0.75 + k * 0.14);
+    }
+    tl.fromTo(q('.wv-foot'), { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: 0.25, stagger: 0.08, ease: 'out' }, 1.6);
+    q('.wv-score').forEach((el: Element) => count(tl, el, Number((el as HTMLElement).dataset.v), 1.6, { digits: 2, duration: 0.7 }));
+    tl.fromTo(q('.wv-col.is-best'), { '--hl': 0 }, { '--hl': 1, duration: 0.4 }, 2.2);
+    tl.fromTo(q('.wv-blocked'), { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.3 }, 2.0);
   }, onDone, [turn]);
 
-  // a small fixed tree: root → each possible reply → one leaf per kind of customer, coloured by how that future ends
-  const H = 168, rootY = H / 2, cx = 120, lx = 300;
-  const ys = cands.map((_, i) => 26 + (i * (H - 52)) / Math.max(1, cands.length - 1));
+  const n = open.length;
   return (
     <div className="wp-step-body" ref={scope}>
-      <div className="wp-figures">
-        <div><b className="mono" ref={nRef}>{fs.n_futures}</b><span>futures</span></div>
-        <div><b className="mono" ref={dRef}>{fs.n_distinct}</b><span>distinct</span></div>
-        <div><b className="mono">{fs.ms}</b><span>ms</span></div>
+      <p className="wv-lead">Each possible reply is played forward against <b className="mono" ref={nRef}>{fs.n_futures}</b> futures on a copy of the sandbox customer ({fs.ms} ms): who the customer might be, and how it ends.</p>
+      <div className="wv">
+        <span className="wv-root" aria-hidden />
+        <svg className="wv-branches" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden>
+          {open.map((c, i) => {
+            const x = ((i + 0.5) / n) * 100;
+            return <path key={c.id} className="wv-branch" d={`M50 3 C 50 16, ${x} 12, ${x} 28`} vectorEffect="non-scaling-stroke" />;
+          })}
+        </svg>
+        <div className="wv-cols" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+          {open.map((c) => {
+            const buys = c.personas.filter((p) => p.outcome === 'buy').length;
+            return (
+              <div key={c.id} className={`wv-col${c.id === best.id ? ' is-best' : ''}`}>
+                <div className="wv-head">{MOVE[c.move]}</div>
+                <ul className="wv-list">
+                  <span className="wv-rail" aria-hidden />
+                  {c.personas.map((p, k) => (
+                    <li key={p.id} className="wv-row" data-k={k} title={p.path.map((x) => x.text).join(' · ')}>
+                      <i className="wv-dot" style={{ background: OUT_COLOR[p.outcome] }} />
+                      <span className="wv-who">{p.label}</span>
+                      <span className="wv-out" style={{ color: OUT_COLOR[p.outcome] }}>{OUT.find((o) => o.k === p.outcome)?.label ?? p.outcome}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="wv-foot">
+                  <span><b className="mono">{buys}</b>/{c.personas.length} buy</span>
+                  <span className="wv-yes"><b className="mono wv-score" data-v={c.score}>{c.score.toFixed(2)}</b> yes</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {blocked.map((c) => (
+          <div key={c.id} className="wv-blocked"><ShieldX size={14} aria-hidden /><span><s>{c.gist ?? c.en}</s><em>{c.blocked?.reason ?? 'blocked by code'} · never played</em></span></div>
+        ))}
       </div>
-      <svg className="wt" viewBox={`0 0 320 ${H}`} role="img" aria-label="Futures played for each possible reply">
-        {cands.map((c, i) => (
-          <path key={`t${c.id}`} className={`wt-trunk${c.blocked ? ' blocked' : ''}`} d={`M10 ${rootY} C 60 ${rootY}, 60 ${ys[i]}, ${cx} ${ys[i]}`} />
-        ))}
-        {cands.map((c, i) => c.blocked ? null : c.personas.map((p, k) => {
-          const ly = ys[i] + (k - (c.personas.length - 1) / 2) * 7.5;
-          return <path key={`w${c.id}${k}`} className="wt-twig" d={`M${cx + 6} ${ys[i]} C ${cx + 70} ${ys[i]}, ${lx - 80} ${ly}, ${lx - 6} ${ly}`} />;
-        }))}
-        <circle className="wt-root" cx={10} cy={rootY} r={5} />
-        {cands.map((c, i) => (
-          <g key={`n${c.id}`}>
-            {c.blocked
-              ? <g className="wt-x"><circle cx={cx} cy={ys[i]} r={7} /><path d={`M${cx - 3} ${ys[i] - 3} L${cx + 3} ${ys[i] + 3} M${cx + 3} ${ys[i] - 3} L${cx - 3} ${ys[i] + 3}`} /></g>
-              : <circle className="wt-node" cx={cx} cy={ys[i]} r={5} />}
-            <text className={`wt-label${c.blocked ? ' blocked' : ''}`} x={cx - 4} y={ys[i] - 10} textAnchor="end">{c.blocked ? 'blocked' : MOVE[c.move]}</text>
-          </g>
-        ))}
-        {cands.map((c, i) => c.blocked ? null : c.personas.map((p, k) => {
-          const ly = ys[i] + (k - (c.personas.length - 1) / 2) * 7.5;
-          return <circle key={`l${c.id}${k}`} className="wt-leaf" cx={lx} cy={ly} r={3.4} fill={OUT_COLOR[p.outcome]}><title>{`${p.label}: ${OUT.find((o) => o.k === p.outcome)?.label ?? p.outcome}`}</title></circle>;
-        }))}
-      </svg>
-      <div className="wp-legend">{OUT.map((o) => <span key={o.k}><i style={{ background: o.color }} />{o.label}</span>)}</div>
+      <p className="wv-note"><b>yes</b> = share of all futures for that reply that end in a purchase</p>
     </div>
   );
 }
@@ -181,7 +199,7 @@ function Compare({ turn, onDone, onPick }: { turn: Turn; onDone: () => void; onP
           <div key={c.id} className="wc-blocked" title={c.blocked?.reason}><ShieldX size={13} aria-hidden /><s>{c.gist ?? c.en}</s></div>
         ))}
       </div>
-      <Detail key={cur.id} c={cur} />
+      <p className="wc-concl"><b>{MOVE[open[0].move]}</b> wins: {open[0].score.toFixed(2)} of its futures end in a yes{open[1] ? <>, against {open[1].score.toFixed(2)} for {MOVE[open[1].move].toLowerCase()}</> : null}.</p>
     </div>
   );
 }
@@ -191,35 +209,6 @@ function OutcomeBar({ c }: { c: Candidate }) {
     <span className="wc-bar" aria-label="How the futures end">
       {OUT.map((o) => c.outcomes[o.k] > 0 && <i key={o.k} className="wc-seg" style={{ flexGrow: c.outcomes[o.k], background: o.color }} title={`${o.label} ${Math.round(c.outcomes[o.k] * 100)}%`} />)}
     </span>
-  );
-}
-
-/** the picked reply, played out: each kind of customer and how their future ends */
-function Detail({ c }: { c: Candidate }) {
-  const scope = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!scope.current || quiet()) return;
-    const q = gsap.utils.selector(scope);
-    const tl = gsap.timeline();
-    tl.fromTo(q('.wd-q'), { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: 0.22 }, 0);
-    tl.fromTo(q('.wd-row'), { autoAlpha: 0, x: 8 }, { autoAlpha: 1, x: 0, duration: 0.22, stagger: 0.05, ease: 'out' }, 0.1);
-    return () => { tl.kill(); };
-  }, [c.id]);
-  return (
-    <div className="wd" ref={scope}>
-      <p className="wd-q">“{c.gist ?? c.en}”</p>
-      <ul className="wd-rows">
-        {c.personas.map((p) => {
-          const o = OUT.find((x) => x.k === p.outcome);
-          return (
-            <li key={p.id} className="wd-row" title={p.path.map((s) => s.text).join(' · ')}>
-              <span className="wd-who">{p.label}</span>
-              <span className="wd-out" style={{ ['--o' as string]: OUT_COLOR[p.outcome] }}><i />{o?.label ?? p.outcome}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
   );
 }
 

@@ -15,7 +15,7 @@ export const SCRIPT: Step[] = [
   { screen: 'customer', state: 'sold', arg: 'receipt', title: 'Proof', say: 'Every step leaves an ID on the organizer’s server. The order response is the proof of purchase.' },
   { screen: 'proof', state: 'guard', title: 'What the code refused', say: 'The model proposes words. Code checks every sentence: no invented price, no guarantee, no travel claims.' },
   { screen: 'proof', state: 'authority', title: 'Edge of authority', say: 'It is autonomous inside these lines. Eligibility, invoices, a request for a person: those become tasks in the organizers’ CRM.' },
-  { screen: 'customer', state: 'optout', arg: 'chat', title: 'Silence is a move', say: 'When every future breaks consent, it sends nothing at all.' },
+  { screen: 'customer', state: 'optout', arg: 'silent', title: 'Silence is a move', say: 'When every future breaks consent, it sends nothing at all.' },
   { screen: 'proof', state: 'arena', title: 'It practises on itself', say: 'A second model invents hard customers. A lesson is kept only if the held-out score does not drop.' },
   { screen: 'proof', state: 'wall', title: 'Ready for the hidden six', say: '130 guesses at the hidden scenarios, each a test the agent passes before the jury runs theirs.' },
 ];

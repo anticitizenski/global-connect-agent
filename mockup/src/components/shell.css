@@ -3,14 +3,14 @@
   height: 100vh;
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  grid-template-rows: var(--top-h) auto minmax(0, 1fr);
-  grid-template-areas: 'rail top' 'rail bar' 'rail stage';
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: 'rail bar' 'rail stage';
   background: var(--color-page);
 }
 .shell[data-presenting='1'] {
   --rail-w: 68px;
-  grid-template-rows: var(--top-h) minmax(0, 1fr) auto;
-  grid-template-areas: 'rail top' 'rail stage' 'rail cap';
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'rail stage' 'rail cap';
 }
 
 /* ── sidebar ── */
@@ -85,8 +85,8 @@
 
 /* narrow windows (600–900 px): the sidebar becomes a top strip with the three sections */
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px var(--top-h) auto minmax(0, 1fr); grid-template-areas: 'rail' 'top' 'bar' 'stage'; }
-  .shell[data-presenting='1'] { --rail-w: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px var(--top-h) minmax(0, 1fr) auto; grid-template-areas: 'rail' 'top' 'stage' 'cap'; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px auto minmax(0, 1fr); grid-template-areas: 'rail' 'bar' 'stage'; }
+  .shell[data-presenting='1'] { --rail-w: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr) auto; grid-template-areas: 'rail' 'stage' 'cap'; }
   .rail { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--color-line); }
   .rail-head { height: 100%; border-bottom: 0; padding: 0 12px 0 16px; }
   .brand-name { display: none; }
@@ -104,4 +104,20 @@
 @media (max-width: 700px) {
   .data-toggle { display: none; }
   .top-stats .pill { padding: 0 8px; }
+}
+
+/* 29.11: no top bar (the badges and channel chips went); the sidebar is a slim rail of icons with short labels */
+.shell { --rail-w: 76px; }
+.shell .brand-name, .shell .kbd { display: none; }
+.shell .rail-head { justify-content: center; padding: 0; }
+.shell .rail-nav, .shell .rail-foot { padding-left: 8px; padding-right: 8px; }
+.shell .nav-item { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 0; font-size: 12px; line-height: 16px; }
+.shell .nav-item svg { width: 18px; height: 18px; }
+.shell .nav-title { display: block; }
+.shell[data-presenting='1'] .nav-title { display: none; }
+.secbar-extra { margin-left: auto; flex: none; }
+@media (max-width: 900px) {
+  .shell { --rail-w: auto; }
+  .shell .rail-head { padding: 0 12px 0 16px; }
+  .shell .nav-item { flex-direction: row; gap: 8px; padding: 6px 10px; font-size: var(--type-body); }
 }

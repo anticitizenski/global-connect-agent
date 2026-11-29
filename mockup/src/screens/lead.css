@@ -157,8 +157,10 @@
 .ld-step-line.offer { color: var(--color-ink); font-weight: 600; }
 .ld-offer-mark { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 4px; border-radius: 999px; background: var(--color-row); font-size: var(--type-metadata); font-weight: 500; color: var(--color-ink); }
 
-/* TEST view "Panel (test)": the right column is wider and holds either the facts or the Why panel */
-.ld.is-panel .ld-body { grid-template-columns: minmax(0, 1fr) 360px; }
+/* the right column holds the facts; "Why" widens it into the side panel while the chat and the strip ease left */
+.ld-body { transition: grid-template-columns 380ms var(--ease-out); }
+.ld.is-panel .ld-body { grid-template-columns: minmax(0, 1fr) 300px; }
+.ld.is-panel.has-side .ld-body { grid-template-columns: minmax(0, 1fr) 440px; }
 
 /* compact pass (29.11, Max): less text, smaller marks */
 .ld-chat-bar { padding: 6px 12px; gap: 12px; }
@@ -180,3 +182,35 @@
 .ld-foot .ld-stamp.by-server svg { color: var(--by-server); }
 .ld-foot .ld-stamp.by-code svg { color: var(--by-code); }
 .ld-foot .ld-stamp.by-customer svg { color: var(--by-customer); }
+
+/* step colours = the Live run lanes (Sold · verified / Thinking / Human gate / Not contacted) */
+.ld-out { --t: var(--color-muted); --t-soft: var(--color-row); }
+.ld-out.tone-verified { --t: var(--sold); --t-soft: var(--sold-soft); }
+.ld-out.tone-ready { --t: var(--sold); --t-soft: var(--sold-soft); }
+.ld-out.tone-think { --t: var(--think); --t-soft: var(--think-soft); }
+.ld-out.tone-human { --t: var(--human); --t-soft: var(--human-soft); }
+.ld-out.tone-stop { --t: var(--untouched); --t-soft: var(--untouched-soft); }
+.ld-out { background: var(--t-soft); border-color: transparent; color: var(--t); }
+.ld-out .ld-out-n, .ld-out .mono { color: var(--t); }
+.ld-out.is-down .mono { color: var(--t); }
+.ld-out.tone-verified { background: var(--sold); }
+.ld-out.tone-verified .ld-out-n, .ld-out.tone-verified .mono { color: var(--color-card); }
+.ld-out:hover { background: var(--t-soft); filter: brightness(0.97); }
+.ld-out.tone-verified:hover { background: var(--sold); }
+.ld-out.is-cur, .ld-out.is-cur.tone-verified { box-shadow: none; outline: 2px solid var(--color-ink); outline-offset: 1px; background: var(--t-soft); }
+.ld-out.is-cur.tone-verified { background: var(--sold); }
+.ld-out.is-cur .ld-out-n, .ld-out.is-cur .mono { color: var(--t); }
+.ld-out.is-cur.tone-verified .ld-out-n, .ld-out.is-cur.tone-verified .mono { color: var(--color-card); }
+.ld-step-head.tone-verified .ld-step-n { background: var(--sold); color: var(--color-card); }
+.ld-step-head.tone-ready .ld-step-n { background: var(--sold-soft); color: var(--sold); }
+.ld-step-head.tone-think .ld-step-n { background: var(--think-soft); color: var(--think); }
+.ld-step-head.tone-human .ld-step-n { background: var(--human-soft); color: var(--human); }
+.ld-step-head.tone-stop .ld-step-n { background: var(--untouched-soft); color: var(--untouched); }
+
+/* step chips: the current one gets an inner ink border (no outline that sticks out and gets clipped); hover darkens the tint */
+.ld-outline { padding: 2px; }
+.ld-out { border: 1.5px solid transparent; transition: background var(--duration-quick) var(--ease-out), border-color var(--duration-enter) var(--ease-out), color var(--duration-quick) var(--ease-out); }
+.ld-out:hover { filter: none; background: color-mix(in srgb, var(--t) 18%, var(--t-soft)); }
+.ld-out.tone-verified:hover { background: color-mix(in srgb, var(--color-ink) 12%, var(--sold)); }
+.ld-out.is-cur, .ld-out.is-cur.tone-verified { outline: none; border-color: var(--color-ink); }
+.ld-out.is-cur { font-weight: 600; }

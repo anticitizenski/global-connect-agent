@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { loadLiveTrace } from '../data/live';
-import { Radar, MessagesSquare, ShieldCheck, Phone, MessageCircle, Mail, Presentation, X, Check } from 'lucide-react';
+import { Radar, MessagesSquare, ShieldCheck, Presentation, X } from 'lucide-react';
 import { SCREENS, go, type Route, type ScreenId, usePresenting, setPresenting, useData, setDataMode, setLive } from '../lib/store';
 import { SectionBar } from './SectionBar';
 import { Segmented } from './Segmented';
@@ -28,7 +28,6 @@ export function Shell({ route, children, footer }: { route: Route; children: Rea
     const id = window.setInterval(poll, 15000);
     return () => { alive = false; window.clearInterval(id); };
   }, []);
-  const apiChange = route.screen === 'run' && route.state === 'apichange';
   return (
     <div className="shell" data-presenting={presenting ? '1' : '0'}>
       <aside className="rail" aria-label="Sections">
@@ -56,26 +55,12 @@ export function Shell({ route, children, footer }: { route: Route; children: Rea
         </div>
       </aside>
 
-      <header className="top">
-        <div className="top-run">
-          <span className="live"><span className="live-dot" />Sandbox run</span>
-          <span className="top-meta">Istanbul 00:41</span>
-        </div>
-        <div className="top-stats">
-          {data.live && (
-            <Segmented size="sm" className="data-toggle" label="Data source" value={data.mode} onChange={(v) => setDataMode(v)}
-              options={[{ value: 'sample', label: 'Sample' }, { value: 'live', label: 'Live trace' }] as const} />
-          )}
-          <span className={`pill ${apiChange ? 'pill-warning' : 'pill-success'}`}><Check size={14} strokeWidth={2.4} aria-hidden /><b className="num">{apiChange ? '3/10' : '10/10'}</b> sandbox</span>
-          <span className="pill pill-success"><b className="num">0</b> violations</span>
-          <span className="channels" aria-label="Channels live">
-            <span className="chip" title="AI-to-AI call"><Phone size={14} aria-hidden />Call</span>
-            <span className="chip" title="WhatsApp"><MessageCircle size={14} aria-hidden />WhatsApp</span>
-            <span className="chip" title="E-mail"><Mail size={14} aria-hidden />E-mail</span>
-          </span>
-        </div>
-      </header>
-      {!presenting && <SectionBar route={route} />}
+      {!presenting && (
+        <SectionBar route={route} extra={data.live ? (
+          <Segmented size="sm" className="data-toggle" label="Data source" value={data.mode} onChange={(v) => setDataMode(v)}
+            options={[{ value: 'sample', label: 'Sample' }, { value: 'live', label: 'Live trace' }] as const} />
+        ) : null} />
+      )}
       <main className="stage">{children}</main>
       {footer}
     </div>
