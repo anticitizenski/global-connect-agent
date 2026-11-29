@@ -85,7 +85,7 @@ const pretty = (l: string) => { const t = l.replace(/[-_]+/g, ' ').trim(); retur
 export function toTurn(r: RawTurn): Turn {
   const cands: Candidate[] = r.foresight.candidates.slice(0, 4).map((c) => ({
     id: c.id,
-    move: moveOf(c.text)?.[0] ?? asMove(r.decision.chosen === c.id ? r.decision.move : 'answer'),
+    move: (c as { move?: string }).move ? asMove((c as { move?: string }).move!) : moveOf(c.text)?.[0] ?? asMove(r.decision.chosen === c.id ? r.decision.move : 'answer'),
     text: c.text,
     en: c.text_en ?? moveOf(c.text)?.[1] ?? c.text,
     gist: moveOf(c.text)?.[1],
@@ -99,10 +99,11 @@ export function toTurn(r: RawTurn): Turn {
   }));
   return {
     turn: r.turn, lead_id: r.lead_id, channel: r.channel, mode: r.mode ?? 'control',
-    readiness: { p: r.readiness.p, prev: r.readiness.prev, threshold: r.readiness.threshold, contrib: r.readiness.contrib.slice(0, 3).map((c) => ({ quote: c.quote, en: c.quote_en ?? c.quote, delta: c.delta, signal: c.signal })) },
+    readiness: { p: r.readiness.p, prev: r.readiness.prev, threshold: r.readiness.threshold, contrib: r.readiness.contrib.slice(-3).map((c) => ({ quote: c.quote, en: c.quote_en ?? c.quote, delta: c.delta, signal: c.signal })) },
     offer: r.offer,
     decision: { move: asMove(r.decision.move), chosen: r.decision.chosen, reason: r.decision.reason },
-    foresight: { engine: 'local_twin', n_futures: r.foresight.n_futures, n_distinct: r.foresight.n_distinct ?? Math.round(r.foresight.n_futures / 7), n_messages: r.foresight.n_messages, ms: r.foresight.ms, horizon: r.foresight.horizon ?? 3, candidates: cands },
+    legacy_move: r.legacy_move ? asMove(r.legacy_move) : undefined,
+    foresight: { engine: 'local_twin', n_futures: r.foresight.n_futures, n_distinct: r.foresight.n_distinct ?? 0, n_messages: r.foresight.n_messages, ms: r.foresight.ms, horizon: r.foresight.horizon ?? 3, candidates: cands },
     prediction: { next: r.prediction?.next_customer ?? '', en: r.prediction?.next_customer_en ?? r.prediction?.next_customer ?? '', intent: '' },
   };
 }

@@ -4,7 +4,7 @@ import { go, type Route } from '../lib/store';
 import { gsap, D, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import { STORIES, langOf, type Story } from '../data/stories';
-import { TURNS, type Line, type Stamp } from '../data/story';
+import { TURNS as SAMPLE_TURNS, type Line, type Stamp, type Turn } from '../data/story';
 import { Monogram } from '../components/ui';
 import { WhyPanel, WhySilence } from './WhyPanel';
 import { readinessModel, fmtDelta, type RV } from './readiness/model';
@@ -63,8 +63,9 @@ function stepTone(rv: RV, st: Step, lines: Line[]): Tone {
   return (rv.offerIdx >= st.start && rv.offerIdx <= endI) || rv.series[endI] >= rv.thr[endI] ? 'ready' : 'think';
 }
 
-function LeadView({ story, open }: { story: Story; open?: Open }) {
+export function LeadView({ story, open }: { story: Story; open?: Open }) {
   const panel = true;
+  const TURNS = story.turns ?? SAMPLE_TURNS;
   const scope = useRef<HTMLDivElement>(null);
   // TEST: which decision turn the side panel explains (null = panel closed, the facts show)
   // which agent reply the side panel explains (its line id); null = panel closed, the facts show
@@ -79,7 +80,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
   const fw = useWidth(feedRef);
   const rv = useMemo(() => readinessModel(story), [story]);
   // the recorded decision for this reply, or a sample built from the story (labelled "sample" in the panel)
-  const whyTurn = useMemo(() => (whyLine < 0 ? null : typeof story.lines[whyLine].turn === 'number' ? TURNS[story.lines[whyLine].turn!] : sampleTurn(rv, whyLine)), [whyLine, story, rv]);
+  const whyTurn = useMemo(() => (whyLine < 0 ? null : typeof story.lines[whyLine].turn === 'number' ? TURNS[story.lines[whyLine].turn!] : story.turns ? null : sampleTurn(rv, whyLine)), [whyLine, story, rv]);
   const whySample = whyLine >= 0 && typeof story.lines[whyLine].turn !== 'number';
   const steps = useMemo(() => {
     const out: Step[] = [];
@@ -256,7 +257,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
                           {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
                           {i === 0 && <Divider ch={l.ch} id={l.id} first />}
                           {l.ghost && <Ghost line={l} />}
-                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? (id) => { setSilence(null); setWhy(id); } : undefined} onSilence={(q) => { setWhy(null); setSilence(q); }} />
+                          <Bubble line={l} turns={TURNS} lens={story.lens} storyKey={story.key} onWhy={panel ? (id) => { setSilence(null); setWhy(id); } : undefined} onSilence={(q) => { setWhy(null); setSilence(q); }} />
                         </Fragment>
                       );
                     })}
@@ -355,10 +356,11 @@ function Ghost({ line }: { line: Line }) {
   );
 }
 
-function Bubble({ line, lens, storyKey, addon, onWhy, onSilence }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (lineId: string) => void; onSilence?: (quote: string) => void }) {
+function Bubble({ line, turns: TURNS, lens, storyKey, addon, onWhy, onSilence }: { line: Line; turns: Turn[]; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (lineId: string) => void; onSilence?: (quote: string) => void }) {
   const lang = langOf(line.text);
   const turn = line.by === 'agent' && typeof line.turn === 'number' ? TURNS[line.turn] : null;
-  const canWhy = line.by === 'agent' && !!onWhy;
+  // a live story explains only replies with a recorded decision; the sample stories keep their sample turns
+  const canWhy = line.by === 'agent' && !!onWhy && (!!turn || TURNS === SAMPLE_TURNS);
   const blocked = turn?.foresight.candidates.find((c) => c.blocked);
   const stopped = line.stamps?.some((s) => s.kind === 'consent');
   return (

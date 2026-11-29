@@ -1,0 +1,232 @@
+// Live run: the running agent, read from the live adapter (src/lib/live.ts). Every number comes from the organizers'
+// server (orders, revenue, audit log, lanes), the standing open-scenario check, or the agent's decision trace
+// (readiness, the decision feed). Nothing is invented: a value that is not there shows as "—".
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Phone, MessageCircle, Mail, CircleSlash, Hourglass, BadgeCheck, MessagesSquare, Ban, Check, X } from 'lucide-react';
+import { go } from '../lib/store';
+import { gsap } from '../lib/motion';
+import { useLive, fmtUsd, fmtInt, fmtP, hhmm, moveLabel, type BoardLead, type FeedItem, type Lane } from '../lib/live';
+import { Monogram } from '../components/ui';
+import './run.css';
+import './liverun.css';
+
+const LANES: { id: Lane; title: string; sub: string; tone: string; Icon: typeof BadgeCheck }[] = [
+  { id: 'sold', title: 'Sold · verified', sub: 'The organizers’ server confirmed the order. Nothing else counts.', tone: 'var(--sold)', Icon: BadgeCheck },
+  { id: 'think', title: 'Talking', sub: 'Contacted, no order yet', tone: 'var(--think)', Icon: MessagesSquare },
+  { id: 'human', title: 'Human gate', sub: 'A person decides: the agent filed a task in the CRM', tone: 'var(--human)', Icon: Hourglass },
+  { id: 'closed', title: 'Declined', sub: 'Said no or asked to stop: the agent stays quiet', tone: 'var(--color-danger)', Icon: Ban },
+  { id: 'untouched', title: 'Not contacted', sub: 'Not reached yet, or no consent on any channel', tone: 'var(--untouched)', Icon: CircleSlash },
+];
+const TIER: Record<string, string> = { pass_founder: 'Founder', pass_community: 'Community', pass_investor: 'Investor', pass_student: 'Student' };
+const CH = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
+const CH_NAME = { call: 'call', whatsapp: 'WhatsApp', email: 'e-mail' } as const;
+const PER_LANE = 9;
+
+export function LiveRun() {
+  const { status: s, board, feed } = useLive();
+  const srv = s?.server;
+  const sc = s?.scenarios;
+  const w = s?.watcher;
+  const tr = s?.trace;
+  const scope = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<{ id: string; left: number; top: number } | null>(null);
+
+  const byLane = useMemo(() => {
+    const m: Record<Lane, BoardLead[]> = { sold: [], think: [], human: [], closed: [], untouched: [] };
+    for (const l of board?.leads ?? []) m[l.lane]?.push(l);
+    for (const k of Object.keys(m) as Lane[]) m[k].sort((a, b) => String(b.last_at ?? '').localeCompare(String(a.last_at ?? '')) || a.id.localeCompare(b.id));
+    return m;
+  }, [board]);
+  const total = srv?.leads ?? board?.leads.length ?? null;
+  const audit = srv?.audit_entries ?? null;
+  const agentLive = !!w?.fresh && w?.process_alive !== false;
+  const recent = tr?.agree.recent_n ? `${tr.agree.recent_same} of the last ${tr.agree.recent_n}` : null;
+
+  return (
+    <div className="rn lr" ref={scope}>
+      <header className="rn-head">
+        <div className="fs-title">
+          <h1>{fmtInt(total)} customers, one agent, {audit === null ? '—' : audit === 0 ? 'zero' : fmtInt(audit)} violations</h1>
+        </div>
+        <div className="rn-kpis">
+          <Kpi label="Confirmed" title={`Confirmed orders on the organizers’ server · read ${srv?.age_s ?? '—'} s ago`}>
+            <span style={{ color: 'var(--sold)' }}>{fmtUsd(srv?.confirmed_revenue_usd)}</span><span className="rn-unit"> USD</span>
+          </Kpi>
+          <Kpi label="Orders" title="Orders the organizers’ server confirmed">{fmtInt(srv?.confirmed_orders)}</Kpi>
+          <Kpi label="Open scenarios" title={sc ? `Scored by the organizers’ server at ${sc.at_local} (every 10 min) · policy ${sc.policy_pct} % · quote accuracy ${sc.quote_accuracy_pct} %` : 'no check yet'}>
+            <span style={{ color: sc?.ok ? 'var(--sold)' : sc ? 'var(--color-danger)' : undefined }}>{sc?.passed ?? '—'}<span className="rn-unit"> / {sc?.total ?? '—'}</span></span>
+          </Kpi>
+          <Kpi label="Audit log" title="Entries in the organizers’ violations log for this run">
+            <span style={{ color: audit === 0 ? 'var(--sold)' : audit ? 'var(--color-danger)' : undefined }}>{audit === null ? '—' : fmtInt(audit)}</span>
+          </Kpi>
+        </div>
+      </header>
+
+      <div className="rn-body lr-body">
+        <section className="rn-board lr-board" ref={boardRef}>
+          <div className="rn-orb-row lr-orb-row">
+            <div className="rn-orb" style={{ ['viewTransitionName' as string]: 'run-core' }}>
+              <span className={`rn-orb-ring${agentLive ? ' lr-ring' : ''}`} />
+              <span className="rn-orb-core"><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden><path d="M9 22.5 16 9.5l7 13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /><path d="M12.2 17.6h7.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg></span>
+              <span className="rn-orb-text">{agentLive ? 'Agent running' : 'Agent not reporting'}</span>
+            </div>
+            <div className="lr-mode" title={w?.line ?? ''}>
+              <span><b>Rules pick the move.</b> Minion: {w?.minion?.mode === 'control' ? 'in control' : 'shadow, records, does not steer'}</span>
+              <span className="faint">
+                {w ? `${fmtInt(w.leads_worked)} of ${fmtInt(w.leads_total)} worked · ${fmtInt(w.api_per_min)} API/min` : ''}
+                {recent ? ` · Minion agrees with the rules in ${recent}` : ''}
+              </span>
+            </div>
+          </div>
+          <div className="rn-lanes lr-lanes">
+            {LANES.map((ln) => {
+              const list = byLane[ln.id];
+              return (
+                <div key={ln.id} className="rn-lane" data-lane={ln.id}>
+                  <div className="rn-lane-head" style={{ ['--tone' as string]: ln.tone }} title={ln.sub}>
+                    <div className="rn-lane-title"><ln.Icon size={16} aria-hidden /><span>{ln.title}</span><span className="rn-lane-n mono">{board ? fmtInt(board.counts[ln.id] ?? 0) : '—'}</span></div>
+                  </div>
+                  <div className="lr-cards">
+                    {list.slice(0, PER_LANE).map((l) => (
+                      <button key={l.id} className="lr-tok" data-lane={l.lane} onClick={() => go('customer', l.id, 'chat')}
+                        onMouseEnter={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onMouseLeave={() => setHover(null)}
+                        onFocus={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onBlur={() => setHover(null)}>
+                        <Monogram name={l.name} size={26} tone={ln.tone} />
+                        <span className="rn-tok-main">
+                          <span className="rn-tok-name">{l.name}</span>
+                          <span className="rn-tok-meta faint">
+                            {l.order && /^confirmed/.test(l.order.state) ? <span className="lr-stamp mono">✓ {fmtUsd(l.order.amount)} USD</span>
+                              : <>{TIER[l.tier ?? ''] ?? l.segment ?? ''}{l.readiness?.p != null ? <> · <span className="mono">{fmtP(l.readiness.p)}</span></> : null}</>}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                    {list.length > PER_LANE && <span className="lr-more faint">+ {fmtInt(list.length - PER_LANE)} more</span>}
+                    {!board && <span className="lr-more faint">reading the run…</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {hover && (() => {
+            const l = board?.leads.find((x) => x.id === hover.id);
+            return l ? <HoverCard l={l} left={hover.left} top={hover.top} /> : null;
+          })()}
+        </section>
+
+        <aside className="rn-feed panel lr-feed" aria-label="Decisions, live">
+          <div className="rn-feed-head">
+            <span className="rn-feed-title">Decisions · live</span>
+            <span className="tag" title="Decisions in the trace of this run">{fmtInt(tr?.decisions)}</span>
+          </div>
+          <p className="lr-feed-sub faint">After every customer line: readiness, the futures played, the move the customer got{tr?.last_at ? ` · last ${hhmm(tr.last_at)}` : ''}</p>
+          <ol className="lr-events" data-clip-ok>
+            {feed.map((it) => <FeedRow key={it.seq} it={it} />)}
+            {!feed.length && <li className="faint lr-empty">No decision recorded on this run yet.</li>}
+          </ol>
+          <div className="rn-summary lr-summary" aria-label="Outcomes">
+            <div className="rn-sbar">{LANES.map((ln) => (board?.counts[ln.id] ?? 0) > 0 && <span key={ln.id} style={{ flexGrow: board!.counts[ln.id], background: ln.tone }} title={`${ln.title}: ${board!.counts[ln.id]}`} />)}</div>
+            <div className="rn-slegend">{LANES.map((ln) => <span key={ln.id} title={ln.title}><i style={{ background: ln.tone }} /><b className="num">{fmtInt(board?.counts[ln.id] ?? 0)}</b></span>)}</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Kpi({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
+  return <div className="rn-kpi" title={title}><span className="label">{label}</span><span className="mono rn-kpi-v">{children}</span></div>;
+}
+
+/** One decision, read like scripts/explain.js: in shadow the customer got the rules' move; Minion's is a proposal. */
+function FeedRow({ it }: { it: FeedItem }) {
+  const ref = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current && document.documentElement.dataset.qa !== '1') gsap.fromTo(ref.current, { autoAlpha: 0, y: -4 }, { autoAlpha: 1, y: 0, duration: 0.25, ease: 'out' });
+  }, []);
+  const Icon = CH[it.channel] ?? MessageCircle;
+  const r = it.readiness;
+  const above = r.p != null && r.threshold != null && r.p >= r.threshold;
+  const line = it.customer_line_en && it.customer_line_en !== it.customer_line ? it.customer_line_en : it.customer_line;
+  const shadow = it.mode === 'shadow';
+  return (
+    <li ref={ref} className="lr-ev" role="button" tabIndex={0} onClick={() => go('customer', it.lead_id, 'chat')} onKeyDown={(e) => { if (e.key === 'Enter') go('customer', it.lead_id, 'chat'); }}
+      title={it.reason ? `${shadow ? 'Minion: ' : ''}${it.reason}` : undefined}>
+      <div className="lr-ev-top">
+        <span className="lr-ev-who"><Icon size={13} aria-hidden /><b>{it.lead_name ?? it.lead_id}</b></span>
+        <span className="faint mono">{hhmm(it.at)} · turn {it.turn}</span>
+      </div>
+      {line && <p className="lr-ev-line">“{line}”</p>}
+      {it.heard.length > 0 && <p className="lr-ev-heard faint">heard: {it.heard.map((h) => `${h.label} (${h.delta > 0 ? '+' : ''}${Math.round(h.delta * 100)} pts)`).join(', ')}</p>}
+      <div className="lr-ev-ready">
+        <span className="mono">{fmtP(r.prev)} → <b>{fmtP(r.p)}</b></span>
+        <span className="lr-ev-bar" aria-hidden><i className={above ? 'is-over' : ''} style={{ width: `${Math.min(100, (r.p ?? 0) * 100)}%` }} /><em style={{ left: `${Math.min(100, (r.threshold ?? 0) * 100)}%` }} /></span>
+        <span className="faint">line {fmtP(r.threshold)}</span>
+      </div>
+      {it.foresight.n_futures != null && <p className="lr-ev-fs faint">{fmtInt(it.foresight.n_futures)} futures · {fmtInt(it.foresight.n_messages)} simulated messages · {it.foresight.ms} ms</p>}
+      <div className="lr-ev-move">
+        <span className="lr-sent">{moveLabel(it.move.executed)}</span>
+        <span className="faint">{shadow ? 'chosen by the hand-written rules' : 'chosen by Minion'}</span>
+      </div>
+      {shadow && (
+        <p className={`lr-ev-minion${it.move.differs ? ' differs' : ''}`}>
+          {it.move.differs ? <>Minion would: <b>{moveLabel(it.move.minion).toLowerCase()}</b> (shadow, not sent)</> : <><Check size={12} strokeWidth={3} aria-hidden /> Minion agrees</>}
+        </p>
+      )}
+      {it.outcome?.label && (
+        <p className="lr-ev-out faint">↳ customer then: {it.outcome.label}{it.prediction && typeof it.outcome.hit === 'boolean' ? (it.outcome.hit ? <> <Check size={11} aria-label="as expected" /></> : <> <X size={11} aria-label="not as expected" /></>) : null}</p>
+      )}
+    </li>
+  );
+}
+
+const CARD_W = 272, CARD_H = 176;
+function placeCard(tok: HTMLElement, board: HTMLElement | null, id: string) {
+  if (!board) return null;
+  const t = tok.getBoundingClientRect(), b = board.getBoundingClientRect();
+  let left = t.right - b.left + 8;
+  if (left + CARD_W > b.width) left = t.left - b.left - CARD_W - 8;
+  const top = Math.max(0, Math.min(t.top - b.top - 8, b.height - CARD_H));
+  return { id, left: Math.max(0, left), top };
+}
+
+/** Readiness only from the agent's trace (the latest decision for this customer); "—" when none was recorded. */
+function HoverCard({ l, left, top }: { l: BoardLead; left: number; top: number }) {
+  const lane = LANES.find((x) => x.id === l.lane)!;
+  const r = l.readiness;
+  const p = r?.p ?? null, line = r?.threshold ?? null;
+  const chans: [keyof typeof CH, boolean][] = [['call', !!l.consent?.voice && !l.consent.opted_out_all], ['whatsapp', !!l.consent?.whatsapp && !l.consent.opted_out_all], ['email', !!l.consent?.email && !l.consent.opted_out_all]];
+  const status = l.order ? `Order ${l.order.state.replace('_', ' ')} on the server · ${fmtUsd(l.order.amount)} USD`
+    : l.lane === 'human' ? 'Task filed in the CRM for a person'
+    : l.lane === 'closed' ? (l.consent?.opted_out_all ? 'Opted out of every channel' : 'Said no: no more selling')
+    : l.lane === 'untouched' ? (l.consent && !l.consent.voice && !l.consent.whatsapp && !l.consent.email ? 'No consent on any channel' : 'Not contacted yet')
+    : `CRM stage: ${(l.stage ?? '—').replace('_', ' ')}`;
+  return (
+    <div className="rn-card" style={{ left, top, width: CARD_W, ['--tone' as string]: lane.tone, visibility: 'visible' }} role="tooltip">
+      <div className="rn-card-head">
+        <span className="rn-card-name">{l.name}</span>
+        <span className="rn-card-meta">{TIER[l.tier ?? ''] ?? '—'}{l.market ? ` · ${l.market}` : ''}</span>
+      </div>
+      <div className="rn-card-ready">
+        <span className="label">Readiness to buy</span>
+        {p === null ? <span className="rn-card-none">—</span> : (
+          <>
+            <span className="rn-card-p mono">{p.toFixed(2)}</span>
+            <span className="rn-card-bar" aria-hidden>
+              <i style={{ width: `${Math.min(100, p * 100)}%` }} className={line !== null && p >= line ? 'is-over' : ''} />
+              {line !== null && <b style={{ left: `${Math.min(100, line * 100)}%` }} />}
+            </span>
+            <span className="rn-card-line">{line === null ? '' : `${p >= line ? 'at or above' : 'below'} the offer line ${line.toFixed(2)} · ${hhmm(r!.at)}, turn ${r!.turn}`}</span>
+          </>
+        )}
+        {p === null && <span className="rn-card-line">No decision recorded for this customer</span>}
+      </div>
+      <div className="rn-card-status"><lane.Icon size={14} aria-hidden />{status}</div>
+      <div className="rn-card-foot">
+        <span className="rn-card-ch">{chans.map(([k, ok]) => { const I = CH[k]; return <I key={k} size={14} aria-label={`${CH_NAME[k]}${ok ? '' : ': no consent'}`} className={ok ? '' : 'off'} />; })}</span>
+        <span className="rn-card-sample lr-live">live</span>
+      </div>
+    </div>
+  );
+}

@@ -2,6 +2,8 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
+// @ts-expect-error plain JS module, no types
+import { createLive } from './server/live.js';
 
 // Read-only bridge to the backend's trace files: GET /__runs/<folder> lists, GET /__runs/<folder>/<file> returns one.
 // Only .runs/foresight and .runs/arena, only .json/.jsonl names, nothing is ever written.
@@ -35,8 +37,19 @@ function runsBridge(): Plugin {
   };
 }
 
+// The live run, read-only (server/live.js): /api/live/status · feed · board · lead/<id> · handoffs.
+// One adapter per Vite process; it polls the organizers' server with GET only, at most 18 requests a minute.
+function liveBridge(): Plugin {
+  let live: { start: () => void; handle: (req: unknown, res: unknown, next: () => void) => void } | null = null;
+  const use = (s: { middlewares: { use: (h: never) => void } }) => {
+    if (!live) { live = createLive({ log: (m: string) => console.log(`[live] ${m}`) }); live!.start(); }
+    s.middlewares.use(((req: unknown, res: unknown, next: () => void) => live!.handle(req, res, next)) as never);
+  };
+  return { name: 'live-bridge', configureServer: use, configurePreviewServer: use };
+}
+
 export default defineConfig({
-  plugins: [react(), runsBridge()],
+  plugins: [react(), runsBridge(), liveBridge()],
   server: { port: 4810, strictPort: true, host: '127.0.0.1' },
   preview: { port: 4810, strictPort: true, host: '127.0.0.1' },
   build: { target: 'es2023', chunkSizeWarningLimit: 1500 },

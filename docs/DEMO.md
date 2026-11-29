@@ -43,7 +43,8 @@
 | Тесты | `npm test` | 0 падений |
 | Числа ночи | `node scripts/night-report.js` | таблица замеров |
 | Запись решений есть | `node scripts/explain.js --list` | клиенты с последним ходом |
-| Макет (если показываем) | `cd mockup && PATH=/opt/homebrew/opt/node@22/bin:$PATH npx vite --port 4810 --strictPort --host 127.0.0.1` | http://127.0.0.1:4810 |
+| Консоль жюри muztahtasi (живая) | `cd /Volumes/KIOXIA/Projects/openai-hackathon/mockup && npm run dev` | http://127.0.0.1:4810: справа вверху зелёная плашка «Live · run … · agent running»; на Run — заказы и выручка с сервера, открытые сценарии N/10, журнал нарушений, лента решений как в `node scripts/explain.js --follow`. Плашка «Sample data · live link offline» = данные образца, живое чтение не отвечает. Порт 4810 должен быть свободен: старый vite из этой папки остановить (`lsof -ti :4810`). Только чтение: GET к API организаторов не больше 18 в минуту, `/dev/*` и запись — никогда |
+| Публичная копия | https://muztahtasi.muzdolabi.com | тот же экран с этого Mac через SSH-туннель на VPS (см. `mockup/HANDOFF.md`, «Живые данные») |
 
 ## Если что-то сломалось на сцене
 

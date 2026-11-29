@@ -137,3 +137,6 @@
 .wc-concl b { color: var(--color-ink); }
 
 .wp-sample { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--color-selected); font-size: 12px; font-weight: 500; color: var(--color-muted); vertical-align: 2px; }
+/* shadow mode (the judged configuration): what was sent, and Minion's proposal */
+.wp-shadow { margin: 0; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-ink); background: var(--color-row); border-radius: var(--radius-entity); padding: 8px 10px; }
+.wc-pick.wc-sent { background: var(--sold); margin-left: 4px; }

@@ -42,6 +42,42 @@ npx vite --port 4810 --strictPort --host 127.0.0.1
 
 Вкладка Proof → «New (test)» (`#/proof/test`): `src/screens/proof-test/` — `RulesTest` (один отклонённый черновик за раз: модель → правило → что получил клиент; данные `src/data/guard.ts`), `AuthorityTest` (сам / человек, примеры передач с номером задачи CRM; `src/data/handoffs.ts`), `ArenaTest` (четыре шага раунда, данные `src/data/arena.ts`). Старая Proof не тронута; кнопки состояний на Proof убраны.
 
+## Живые данные и название muztahtasi (29.11, 15:00–16:00)
+
+Консоль показывает работающего агента, а не образец. Проект называется **muztahtasi**, знак — `src/assets/muztahtasi-mark.svg`
+(из `tahtasi/assets/brand/tahtasi-mark.svg`).
+
+**Запуск для сцены (одна команда, Vite + живое чтение на 127.0.0.1:4810):**
+
+```
+cd /Volumes/KIOXIA/Projects/openai-hackathon/mockup && npm run dev
+```
+
+- **Живое чтение** — `server/live.js` (простой Node, без зависимостей), подключено в `vite.config.ts` как `/api/live/*`:
+  `status` (строка сторожа, открытые сценарии из `.runs/night/evaluate-watch.log`, заказы/выручка/журнал нарушений с
+  сервера, сводка следа), `feed` (последние решения, прочитанные как `scripts/explain.js`), `board` (все клиенты по
+  колонкам: sold / talking / human / declined / not contacted; готовность только из следа), `lead/<id>` (переписка с
+  сервера: `/messages` и звонки `/simulations`, плюс решения из следа), `handoffs`, `campaign` (`/event`,
+  `/tickets`, `/campaigns`).
+- **Только чтение.** След читается с хвоста по смещению. К API организаторов — только GET, по одному запросу за раз,
+  не больше 18 в минуту (лимит 600 общий со сторожем); `/dev/*` отклоняется кодом. Ключ из `.env` остаётся в процессе
+  и в браузер не попадает. Файлы берутся из главной папки (`.runs/` рядом с `.env`; в рабочем дереве — через
+  `git --git-common-dir`; можно задать `GC_LIVE_ROOT`).
+- **Новый прогон судей подхватывается сам.** `/runs/current` спрашивается каждый цикл (45 с), а при смене прогона в
+  строке сторожа — сразу. Тогда сбрасываются клиенты, заказы и переписка, след и передачи берутся по новому `run_id`.
+  Пока на новом прогоне нет решений, лента пустая: след старого прогона не показывается.
+- **Фронтенд:** `src/lib/live.ts` (опрос: status 4 с, feed 2 с, board 10 с; `useMode()`), `src/screens/LiveRun.tsx`
+  (доска и лента решений), `src/screens/LiveLead.tsx` (клиент: `#/customer/lead_715/chat`, «Why» — дерево будущих из
+  следа), `src/lib/launch-live.ts` (Launch: кампания, билеты, коды, база клиентов из API). В тени (судейская
+  конфигурация) «Sent» — ход правил, Minion — предложение, как в `explain.js`. Образец (`Sample`) остался только
+  запасным вариантом: переключатель справа вверху и плашка «Sample data · live link offline», когда чтение не отвечает.
+- **Публичная копия** https://muztahtasi.muzdolabi.com: `npm run build && npm run site` (статический сайт + `/api/live`
+  на 127.0.0.1:4812), SSH-туннель на VPS Netcup (`-R 127.0.0.1:4812:127.0.0.1:4812`, ключ `~/.ssh/muzdolabi_vps_ed25519`),
+  на VPS — `/etc/caddy/Caddyfile.d/zz-muztahtasi.active.caddy` (`reverse_proxy 127.0.0.1:4812`), DNS — A-запись
+  `muztahtasi` → 159.195.249.12 (Proxied) в Cloudflare. Сайт и туннель запущены задачами диспетчера. Убрать: удалить
+  файл Caddy и перезагрузить Caddy, остановить задачи, удалить DNS-запись.
+- Проверка: `node --test test/mockup-live.test.js` (разбор строк, тень, выбор следа, GET/`/dev`/лимит).
+
 ## Экраны и состояния
 
 | Экран | Файл | Состояния | Кто делал |

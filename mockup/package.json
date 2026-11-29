@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4810 --strictPort --host 127.0.0.1",
     "fixtures": "node scripts/fixtures.mjs",
-    "qa": "node tools/qa.mjs"
+    "qa": "node tools/qa.mjs",
+    "site": "node server/live.js --static dist --port 4812"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

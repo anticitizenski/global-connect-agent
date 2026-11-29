@@ -1,0 +1,57 @@
+/* Live run (LiveRun.tsx): Max's board (run.css) with five live lanes and a decision feed. No scene timeline here,
+   so the parts run.css reveals with GSAP are simply visible. */
+.lr .rn-lane-head, .lr .rn-feed-head, .lr .rn-orb, .lr .rn-summary { visibility: visible; }
+.lr-body { grid-template-columns: minmax(0, 1fr) 360px; }
+.lr-board { grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+.lr-orb-row { justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.lr-mode { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); text-align: right; min-width: 0; }
+.lr-ring { animation: lr-ring 2.4s var(--ease-out) infinite; }
+@keyframes lr-ring { 0% { transform: scale(1); opacity: 0.5; } 70%, 100% { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lr-ring { animation: none; } }
+
+.lr-lanes { grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+.lr .rn-lane { min-height: 0; overflow: hidden; }
+.lr-cards { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; }
+.lr-tok {
+  flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; text-align: left; width: 100%;
+  border-radius: var(--radius-entity); background: var(--color-card); border: 1px solid var(--color-line); cursor: pointer;
+  color: inherit; font: inherit; transition: border-color var(--duration-quick) var(--ease-out);
+}
+.lr-tok:hover, .lr-tok:focus-visible { border-color: var(--color-band); outline: none; }
+.lr-stamp { font-weight: 500; color: var(--sold); }
+.lr-more { font-size: var(--type-metadata); padding: 2px 4px; }
+.lr-live { color: var(--sold); font-weight: 600; }
+
+.lr-feed { gap: 8px; }
+.lr-feed-sub { font-size: var(--type-metadata); line-height: var(--type-metadata-lh); margin: 0; }
+.lr-events { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; flex: 1; margin: 0; padding: 0; list-style: none; scrollbar-width: thin; }
+.lr-empty { font-size: var(--type-metadata); padding: 8px 0; }
+.lr-ev { display: flex; flex-direction: column; gap: 4px; padding: 10px 2px; border-bottom: 1px solid var(--color-row); cursor: pointer; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); }
+.lr-ev:hover { background: var(--color-row); }
+.lr-ev p { margin: 0; }
+.lr-ev-top { display: flex; justify-content: space-between; gap: 8px; }
+.lr-ev-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-ev-who b { font-weight: 600; font-size: var(--type-body); }
+.lr-ev-line { color: var(--color-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lr-ev-heard { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-ev-ready { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.lr-ev-bar { position: relative; height: 6px; border-radius: 999px; background: var(--color-selected); }
+.lr-ev-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--color-band); min-width: 2px; }
+.lr-ev-bar i.is-over { background: var(--color-ink); }
+.lr-ev-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--color-ink); transform: translateX(-1px); }
+.lr-ev-move { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lr-sent { font-weight: 600; color: var(--color-ink); text-transform: uppercase; letter-spacing: 0.02em; }
+.lr-ev-minion { display: inline-flex; align-items: center; gap: 4px; color: var(--color-muted); }
+.lr-ev-minion.differs { color: var(--think); }
+.lr-ev-out { display: inline-flex; align-items: center; gap: 4px; }
+.lr-summary { flex: none; }
+
+@container stage (max-width: 1130px) {
+  .lr-body { grid-template-columns: minmax(0, 1fr) 300px; }
+  .lr-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container stage (max-width: 860px) {
+  .lr-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); }
+  .lr-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.lr .rn-lane-title svg { display: none; }

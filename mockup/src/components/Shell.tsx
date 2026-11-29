@@ -1,39 +1,49 @@
 import { useEffect, type ReactNode } from 'react';
-import { loadLiveTrace } from '../data/live';
+import { startLive, useLive } from '../lib/live';
+import markUrl from '../assets/muztahtasi-mark.svg';
 import { Radar, MessagesSquare, ShieldCheck, Presentation, X } from 'lucide-react';
-import { SCREENS, go, type Route, type ScreenId, usePresenting, setPresenting, useData, setDataMode, setLive } from '../lib/store';
+import { SCREENS, go, type Route, type ScreenId, usePresenting, setPresenting, useData, setDataMode } from '../lib/store';
 import { SectionBar } from './SectionBar';
 import { Segmented } from './Segmented';
 import './shell.css';
 
 const ICONS: Record<ScreenId, typeof Radar> = { run: Radar, customer: MessagesSquare, proof: ShieldCheck };
 
+/** the muztahtasi mark (assets/brand/tahtasi-mark.svg of the tahtasi project) */
 export function Mark({ size = 28 }: { size?: number }) {
+  return <img src={markUrl} width={size} height={size} alt="muztahtasi" className="mark" />;
+}
+
+/** Live or sample, always said on screen: the run, how fresh, and the switch (only while the live link answers). */
+function DataBadge() {
+  const data = useData();
+  const l = useLive();
+  if (l.up !== true) {
+    return <span className="pill pill-warning data-badge" title={l.error ?? ''}>{l.up === null ? 'Connecting to the live run…' : 'Sample data · live link offline'}</span>;
+  }
+  const s = l.status;
+  const w = s?.watcher;
+  const agent = !w ? 'agent status unknown' : w.fresh && w.process_alive !== false ? 'agent running' : 'agent not reporting';
   return (
-    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden className="mark">
-      <rect x="0.5" y="0.5" width="31" height="31" rx="8" fill="var(--color-accent)" stroke="var(--color-accent-line)" />
-      <path d="M9 22.5 16 9.5l7 13" fill="none" stroke="var(--color-accent-ink)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M12.2 17.6h7.6" stroke="var(--color-accent-ink)" strokeWidth="2" strokeLinecap="round" />
-    </svg>
+    <span className="data-badges">
+      {data.mode === 'live'
+        ? <span className="pill pill-success data-badge" title={w?.line ?? ''}><i className="live-dot" aria-hidden />Live · run {s?.run.run_id?.slice(0, 8) ?? '—'} · {s?.run.kind ?? ''}{w?.hidden ? ' (hidden)' : ''} · {agent}</span>
+        : <span className="pill pill-warning data-badge">Sample data</span>}
+      <Segmented size="sm" className="data-toggle" label="Data source" value={data.mode} onChange={(v) => setDataMode(v)}
+        options={[{ value: 'live', label: 'Live' }, { value: 'sample', label: 'Sample' }] as const} />
+    </span>
   );
 }
 
 export function Shell({ route, children, footer }: { route: Route; children: ReactNode; footer?: ReactNode }) {
   const presenting = usePresenting();
-  const data = useData();
-  useEffect(() => {
-    let alive = true;
-    const poll = async () => { const t = await loadLiveTrace(); if (alive) setLive(t); };
-    poll();
-    const id = window.setInterval(poll, 15000);
-    return () => { alive = false; window.clearInterval(id); };
-  }, []);
+  useEffect(() => { startLive(); }, []);
   return (
     <div className="shell" data-presenting={presenting ? '1' : '0'}>
       <aside className="rail" aria-label="Sections">
         <div className="rail-head">
           <Mark />
-          <span className="brand-name">Foresight</span>
+          <span className="brand-name">muztahtasi</span>
         </div>
         <nav className="rail-nav">
           {SCREENS.map((s) => {
@@ -56,10 +66,7 @@ export function Shell({ route, children, footer }: { route: Route; children: Rea
       </aside>
 
       {!presenting && (
-        <SectionBar route={route} extra={data.live ? (
-          <Segmented size="sm" className="data-toggle" label="Data source" value={data.mode} onChange={(v) => setDataMode(v)}
-            options={[{ value: 'sample', label: 'Sample' }, { value: 'live', label: 'Live trace' }] as const} />
-        ) : null} />
+        <SectionBar route={route} extra={<DataBadge />} />
       )}
       <main className="stage">{children}</main>
       {footer}

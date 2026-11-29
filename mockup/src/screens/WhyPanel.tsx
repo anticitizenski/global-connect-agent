@@ -63,6 +63,14 @@ export function WhyPanel({ turn, answering, onClose, initialStep, sample = false
         <button className="wp-x" onClick={onClose} aria-label="Close"><X size={16} aria-hidden /></button>
       </header>
       <p className="wp-answering" title={answering}>“{answering}”</p>
+      {turn.mode === 'shadow' && (
+        <p className="wp-shadow">
+          Sent: <b>{MOVE[turn.legacy_move ?? turn.decision.move]}</b>, chosen by the hand-written rules.{' '}
+          {turn.legacy_move && turn.legacy_move !== turn.decision.move
+            ? <>Minion, in shadow, would have chosen <b>{MOVE[turn.decision.move].toLowerCase()}</b>: recorded, not sent.</>
+            : <>Minion, in shadow, chose the same.</>}
+        </p>
+      )}
 
       <ol className="wp-steps" aria-label="Steps">
         {STEPS.map((s, i) => (
@@ -189,7 +197,7 @@ function Compare({ turn, onDone, onPick }: { turn: Turn; onDone: () => void; onP
         {open.map((c) => (
           <button key={c.id} className={`wc-card${c.id === cur.id ? ' is-sel' : ''}${c.id === turn.decision.chosen ? ' is-chosen' : ''}`} onClick={() => { onPick(); setSel(c.id); }} aria-pressed={c.id === cur.id}>
             <span className="wc-top">
-              <span className="wc-move">{MOVE[c.move]}{c.id === turn.decision.chosen && <span className="wc-pick">chosen</span>}</span>
+              <span className="wc-move">{MOVE[c.move]}{c.id === turn.decision.chosen && <span className="wc-pick">{turn.mode === 'shadow' ? 'Minion' : 'chosen'}</span>}{turn.mode === 'shadow' && turn.legacy_move && c.move === turn.legacy_move && c.id !== turn.decision.chosen && <span className="wc-pick wc-sent">sent</span>}</span>
               <b className="wc-score mono" data-v={c.score}>{c.score.toFixed(2)}</b>
             </span>
             <OutcomeBar c={c} />
@@ -249,7 +257,7 @@ function Choose({ turn, onDone }: { turn: Turn; onDone: () => void }) {
           </div>
         ))}
       </div>
-      <p className="wg-reason">{turn.decision.reason}</p>
+      <p className="wg-reason">{turn.mode === 'shadow' ? 'Minion (shadow): ' : ''}{turn.decision.reason}</p>
     </div>
   );
 }

@@ -37,7 +37,8 @@ function translate(screen: string, state?: string, arg?: string): Route {
 
 function normal(r: Route): Route {
   const def = SCREENS.find((s) => s.id === r.screen) ?? SCREENS[0];
-  const state = def.states.includes(r.state) ? r.state : def.states[0];
+  // a live customer opens by its lead id (#/customer/lead_715/chat)
+  const state = def.states.includes(r.state) || (def.id === 'customer' && /^lead_[\w-]+$/.test(r.state)) ? r.state : def.states[0];
   let arg = r.arg || undefined;
   if (def.id === 'customer' && (!arg || !CUSTOMER_VIEWS.includes(arg))) arg = 'chat';
   return { screen: def.id, state, arg };
@@ -87,12 +88,13 @@ export function usePresenting() {
 
 // sample data vs the backend's live trace (mockup/CONTRACT.md)
 import type { LiveTrace } from '../data/live';
-let dataMode: 'sample' | 'live' = 'sample';
+// live by default: src/lib/live.ts falls back to the sample (and says so) while the live adapter does not answer
+let dataMode: 'sample' | 'live' = 'live';
 let live: LiveTrace | null = null;
 const dsubs = new Set<() => void>();
 const demit = () => dsubs.forEach((f) => f());
 export function setDataMode(m: 'sample' | 'live') { dataMode = m; demit(); }
-export function setLive(t: LiveTrace | null) { live = t; if (!t) dataMode = 'sample'; demit(); }
+export function setLive(t: LiveTrace | null) { live = t; demit(); }
 let snap: { mode: 'sample' | 'live'; live: LiveTrace | null } = { mode: dataMode, live };
 export function useData() {
   return useSyncExternalStore((f) => { dsubs.add(f); return () => dsubs.delete(f); }, () => {

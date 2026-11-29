@@ -18,8 +18,10 @@ export interface Line {
   stamps?: Stamp[];
   /** shown as a ghost before this customer line arrives */
   ghost?: { text: string; en: string; intent: string; hit: boolean };
-  /** decision turn index in TURNS that produced this agent line */
+  /** decision turn index in TURNS (or story.turns) that produced this agent line */
   turn?: number;
+  /** the offer line (threshold) after this line, from the live trace; carried forward like p */
+  thr?: number;
 }
 
 export interface Stamp {
@@ -53,6 +55,8 @@ export interface Turn {
   readiness: { p: number; prev: number; threshold: number; contrib: { quote: string; en: string; delta: number; signal: string }[] };
   offer: { tokens_left: number; fired: boolean; quote_id: string | null };
   decision: { move: Move; chosen: string; reason: string };
+  /** the hand-written rules' move; in shadow mode it is the one the customer got (Minion's move is a proposal) */
+  legacy_move?: Move;
   foresight: { engine: 'local_twin'; n_futures: number; n_distinct: number; n_messages: number; ms: number; horizon: number; candidates: Candidate[] };
   prediction: { next: string; en: string; intent: string };
 }

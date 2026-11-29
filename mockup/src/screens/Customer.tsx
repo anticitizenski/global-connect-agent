@@ -1,6 +1,7 @@
 import { go, type Route } from '../lib/store';
 import { Lead, type Open } from './Lead';
 import { Receipt } from './Receipt';
+import { LiveLead } from './LiveLead';
 
 /**
  * One customer: the conversation (with the "Why" side panel) and the receipt.
@@ -13,6 +14,8 @@ const OPEN: Record<string, Open> = {
 export function Customer({ route }: { route: Route }) {
   const story = route.state;
   const view = route.arg ?? 'chat';
+  // a live customer (opened from the live board or the decision feed) is addressed by its lead id
+  if (/^lead_/.test(story)) return <LiveLead id={story} />;
   const back = () => go('customer', story, 'chat');
   if (view === 'receipt') {
     const r = story === 'human' ? 'human' : story === 'optout' ? 'untouched' : 'sold';

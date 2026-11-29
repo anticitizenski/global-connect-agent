@@ -6,6 +6,8 @@ import { gsap, D, rise, count } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import { rng } from '../lib/rand';
 import leadsData from '../data/leads.json';
+import { useMode } from '../lib/live';
+import { LiveRun } from './LiveRun';
 import { Monogram } from '../components/ui';
 import './run.css';
 
@@ -22,19 +24,14 @@ const LANES: { id: Outcome; title: string; sub: string; tone: string; Icon: type
 ];
 
 /**
- * Readiness on the hover card: SAMPLE values on the backend's 0–1 scale (like the Conversation stories);
- * Cem matches his story (0.83 against the line 0.68). A contacted customer's value sits in a band that fits
- * where the run left them; no value for someone never contacted.
+ * Readiness on the SAMPLE hover card: only customers with a sample story carry a value (Cem: 0.83 against the line
+ * 0.68, as in his story). Nothing is derived from the outcome or the lead id; the live board (LiveRun.tsx) reads
+ * readiness from the agent's trace.
  */
 const LINE = 0.68;
 const READY_FIXED: Record<string, number> = { lead_014: 0.83 };
-const READY_BAND: Record<Outcome, [number, number] | null> = { sold: [0.72, 0.94], human: [0.7, 0.9], think: [0.3, 0.62], untouched: null };
 function readinessOf(l: { id: string; lane: Outcome }) {
-  const band = READY_BAND[l.lane];
-  if (!band) return null;
-  if (READY_FIXED[l.id] != null) return READY_FIXED[l.id];
-  const r = rng(Number(l.id.replace(/\D/g, '')) * 7919)();
-  return Math.round((band[0] + r * (band[1] - band[0])) * 100) / 100;
+  return READY_FIXED[l.id] ?? null;
 }
 const STATUS: Record<Outcome, (l: LeadRow) => string> = {
   sold: (l) => `Order confirmed by the server · ${(l.order?.amount ?? PRICE[l.tier]).toFixed(2)} USD`,
@@ -53,7 +50,9 @@ const STORY_OF: Record<string, string> = { lead_014: 'sold', lead_002: 'think', 
 const storyFor = (l: { id: string; lane: string }) => STORY_OF[l.id] ?? ({ sold: 'sold', think: 'think', human: 'human', untouched: 'optout' } as Record<string, string>)[l.lane] ?? 'sold';
 
 export function Run({ route }: { route: Route }) {
+  const mode = useMode();
   if (LAUNCH.includes(route.state)) return <Launch route={{ screen: 'run', state: route.state }} />;
+  if (mode === 'live') return <LiveRun />;
   return <RunView state={route.state as 'running' | 'done' | 'ratelimit' | 'apichange'} />;
 }
 

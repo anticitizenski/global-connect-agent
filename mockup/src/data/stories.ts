@@ -1,7 +1,7 @@
 // Conversation screen stories. Customer lines are real lines of the sandbox's scripted customer (rehearsal run,
 // .runs/rehearsal/full); agent lines are what our agent sent there. Names follow the lead's CRM record.
 // Readiness values are SAMPLE numbers in the backend's trace shape.
-import { CONVERSATION, LEAD, type Line } from './story';
+import { CONVERSATION, LEAD, type Line, type Turn } from './story';
 
 export interface Fact { at: string; k: string; v: string; tone?: 'ok' | 'open' | 'warn' | 'server' }
 export interface Story {
@@ -14,6 +14,10 @@ export interface Story {
   threshold: number;
   offerAt?: string; // line id where the one offer was spent
   lens?: 'language';
+  /** live stories: the decision turns their agent lines point at (sample stories use TURNS) */
+  turns?: Turn[];
+  /** live stories: readiness before the first line, from the trace */
+  startP?: number;
 }
 
 export const STORIES: Record<string, Story> = {

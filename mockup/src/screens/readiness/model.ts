@@ -25,11 +25,14 @@ export interface RV {
 
 export function readinessModel(story: Story): RV {
   const lines = story.lines;
-  let p = START_P;
+  let p = story.startP ?? START_P;
   const series = lines.map((l) => { if (typeof l.p === 'number') p = l.p; return p; });
-  const before = series.map((_, i) => (i > 0 ? series[i - 1] : START_P));
+  const before = series.map((_, i) => (i > 0 ? series[i - 1] : story.startP ?? START_P));
   const n = Math.max(1, lines.length - 1);
-  const thr = lines.map((_, i) => story.threshold + 0.08 - 0.16 * (i / n));
+  // live stories carry the real offer line from the trace on their lines; the samples draw a falling line
+  const live = lines.some((l) => typeof l.thr === 'number');
+  let t = story.threshold;
+  const thr = lines.map((l, i) => { if (typeof l.thr === 'number') t = l.thr; return live ? t : story.threshold + 0.08 - 0.16 * (i / n); });
   const offerIdx = story.offerAt ? lines.findIndex((l) => l.id === story.offerAt) : -1;
   const statusAt = series.map((v, i) => (offerIdx >= 0 && i >= offerIdx ? `Offer made at ${series[offerIdx].toFixed(2)}` : v >= thr[i] ? 'Above the offer line' : 'Below the offer line'));
   const moved = lines.map((l) => l.by === 'customer' && typeof l.p === 'number');

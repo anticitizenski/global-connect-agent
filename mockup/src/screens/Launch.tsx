@@ -6,6 +6,7 @@ import { gsap, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import event from '../data/event.json';
 import leadsData from '../data/leads.json';
+import { useLaunchData } from '../lib/launch-live';
 import './launch.css';
 
 interface LeadRow { id: string; name: string; market: string; segment: string; outcome: string; consent: { voice: boolean; whatsapp: boolean; email: boolean; all: boolean } }
@@ -54,6 +55,9 @@ function LaunchView({ state }: { state: State }) {
   const [baseFiles, setBaseFiles] = useState<Picked[]>([]);
   const nOn = Object.values(on).filter(Boolean).length;
   const ready = campDone && baseDone;
+  // the campaign and the lead base: live from the organizers' API, or the sample (src/lib/launch-live.ts)
+  const D = useLaunchData();
+  const event = D.event, CODES = D.codes, LEADS = { length: D.leads.n }, none = D.leads.none, markets = D.leads.markets;
 
   useScene(`launch/${state}`, scope, (tl) => {
     const q = gsap.utils.selector(scope);
@@ -88,7 +92,7 @@ function LaunchView({ state }: { state: State }) {
               <StepBadge n={1} done={campDone} />
               <span className="la-step-text">
                 <span className="la-step-title"><Ticket size={15} aria-hidden />Campaign</span>
-                <span className="la-step-sum">{camp ? `${event.name} · ${event.tiers.length} passes · ${nOn} channels` : 'Choose a campaign and its channels'}</span>
+                <span className="la-step-sum">{camp ? `${event.name} · ${D.tiers.length} passes · ${nOn} channels` : 'Choose a campaign and its channels'}</span>
               </span>
               <ChevronDown size={18} aria-hidden className="la-chev" />
             </button>
@@ -109,7 +113,7 @@ function LaunchView({ state }: { state: State }) {
                   <div className="la-sec">
                     <span className="label rv">Products</span>
                     <div className="la-prods">
-                      {event.tiers.map((t) => (
+                      {D.tiers.map((t) => (
                         <div key={t.id} className="la-prod rv">
                           <span className="la-prod-name">{t.name.replace(' Pass', '')}</span>
                           <span className="la-prod-price mono">{t.price} <span className="faint">USD</span></span>
@@ -155,7 +159,7 @@ function LaunchView({ state }: { state: State }) {
                 <button className={`la-item${base ? ' is-on' : ''}`} onClick={pickBase} aria-pressed={base}>
                   <span className="la-item-text">
                     <span className="la-item-name">Sandbox leads</span>
-                    <span className="la-item-meta">{LEADS.length} synthetic leads · organizers’ API</span>
+                    <span className="la-item-meta">{LEADS.length.toLocaleString('en-US')} synthetic leads · organizers’ API{D.live ? ' · live' : ' · sample'}</span>
                   </span>
                   <span className="la-radio">{base && <Check size={14} strokeWidth={3} aria-hidden />}</span>
                 </button>

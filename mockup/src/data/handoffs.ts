@@ -34,6 +34,18 @@ export const KIND_LABEL: Record<string, string> = {
 
 /** Real handoffs written by the backend (.runs/foresight/handoffs-<run>.jsonl); one card per kind, newest file first. */
 export async function loadHandoffs(): Promise<{ file: string; rows: Handoff[] } | null> {
+  // the live adapter (server/live.js): this run's handoffs, newest first; one card per kind, up to four
+  try {
+    const j = (await (await fetch('/api/live/handoffs?limit=200', { cache: 'no-store' })).json()) as { items: Record<string, string>[] };
+    const seen = new Set<string>();
+    const rows: Handoff[] = [];
+    for (const r of j.items ?? []) {
+      if (seen.has(r.kind)) continue;
+      seen.add(r.kind);
+      rows.push({ lead: r.lead_id, name: r.lead_name ?? r.lead_id, at: new Date(r.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' }), kind: r.kind, ch: (r.channel as Handoff['ch']) ?? 'call', quote: r.customer_quote ?? '', en: r.customer_quote_en ?? '', did: r.what_agent_did ?? '', crm: r.crm_activity_id ?? '' });
+    }
+    if (rows.length) return { file: 'this run', rows: rows.slice(0, 4) };
+  } catch { /* the older read-only file bridge below */ }
   try {
     const list = (await (await fetch('/__runs/foresight')).json()) as { name: string }[];
     let best: { file: string; rows: Handoff[] } | null = null;
