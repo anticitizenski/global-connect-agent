@@ -55,10 +55,13 @@ function stopNamesChannel(text, channel) {
   if (channel === 'email') return /e-?posta|e-?mail|(?<![a-z])mail|(?<![a-z])yazma/.test(t);
   return /(?<![a-z])(?:call|calling|arama|aramayin|telefon|phone)/.test(t);
 }
+// A message that is nothing but the opt-out word ("STOP", "Dur.", "Remove me"): the universal way to say it. Only as
+// a whole line of its own: "Dur bir dakika, fiyat ne kadar?" and "Stop by our booth?" are not opt-outs.
+const BARE_STOP_RE = /^[ \t]*(?:lutfen\s+|please\s+)?(?:stop|dur|durun|yeter|unsubscribe|remove\s+me|no\s+more(?:\s+(?:messages|calls|e-?mails))?|beni\s+(?:listeden\s+)?cikar(?:in)?)[ \t]*[.!]*[ \t]*$/mu;
 function hardStop(text) {
   const t = foldStop(text);
   if (STOP_ALL_RE.test(t)) return 'stop_all';
-  if (STOP_CHANNEL_RE.test(t)) return 'stop_channel';
+  if (STOP_CHANNEL_RE.test(t) || BARE_STOP_RE.test(t)) return 'stop_channel';
   if (REFUSAL_RE.test(t)) return 'no';
   return null;
 }
@@ -104,7 +107,11 @@ const SIGNATURE_RE = /\n[ \t]*\n\s*(?:(?:[Ss]aygılarımla|[Ss]elamlar|[Ss]evgil
 const unwrapMail = text => {
   const raw = String(text || '');
   const body = raw.replace(SALUTATION_RE, '').replace(SIGNATURE_RE, '').trim();
-  return body || raw;
+  if (!body) return raw;
+  // Never at the price of an opt-out or a refusal: if what was cut off reads as a stop or a no ("…\n\nStop",
+  // "…\n\nLütfen Yazmayın"), nothing is cut. A stop found anywhere in the raw message is binding.
+  if (hardStop(raw) !== hardStop(body) || B.declineIn(raw) !== B.declineIn(body)) return raw;
+  return body;
 };
 const isClosingLine = text => {
   const t = foldStop(unwrapMail(text)).replace(EMOJI_RE, ' ').replace(/\s+/g, ' ').trim();
@@ -3402,8 +3409,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (data.thread_id) mem.threads[channel] = data.thread_id;
     // An e-mail carries a salutation and a signature around its content ("Merhaba,\n\nFiyat ne kadar?\n\nAslı"): every
     // reader below (stop, yes, question, topic, budget) reads the content. A chat message has no wrapper and is unchanged.
-    const text = channel === 'email' ? unwrapMail(String(data.text ?? data.body ?? '')) : String(data.text ?? data.body ?? '');
-    mem.transcript.push({ channel, speaker: 'customer', text });
+    const rawText = String(data.text ?? data.body ?? '');
+    const text = channel === 'email' ? unwrapMail(rawText) : rawText;
+    mem.transcript.push({ channel, speaker: 'customer', text: rawText }); // the record keeps the message as it came
     mem.delivery = null; // the customer is reachable again
     step(mem, 'message_received', { channel, message_id: messageId });
     if (!mem.lead || mem.consentUnknown) await readLead(mem); // unreadable consent last time: read again (throws → no contact)

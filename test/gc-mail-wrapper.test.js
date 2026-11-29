@@ -81,3 +81,22 @@ test('a price question inside an e-mail wrapper is answered with the server quot
   assert.match(reply, /toplam \d+(?:[.,]\d+)? USD/, `the wrapped price question gets the quote:\n${reply}`);
   assert.ok(!/organizatör\S* teyit|kesin ayrıntıları ayrıca ileteceğim|doğrulanmış (?:bir )?bilgim yok/i.test(reply), reply);
 });
+
+// The wrapper is never removed at the price of an opt-out: a last line that looks like a signature but reads as a stop
+// or a no stays, so the stop is heard.
+test('unwrapMail never cuts off a stop or a refusal that sits where a signature would', () => {
+  const { hardStop } = require('../src/gc/agent');
+  for (const raw of ['Teşekkürler.\n\nStop', 'Merhaba,\n\nFiyat ne kadar?\n\nLütfen Yazmayın', 'Hello,\n\nThanks for the details.\n\nUnsubscribe', 'Merhaba,\n\nBilgi için teşekkürler.\n\nİlgilenmiyorum']) {
+    const out = unwrapMail(raw);
+    assert.equal(hardStop(out), hardStop(raw), `the stop reading of ${JSON.stringify(raw)} is unchanged`);
+    if (hardStop(raw)) assert.equal(out, raw, 'nothing is cut from a message that carries a stop');
+  }
+  assert.equal(unwrapMail('Merhaba,\n\nFiyat ne kadar?\n\nAslı'), 'Fiyat ne kadar?');
+});
+
+test('a message that is only the opt-out word is a stop; the same word inside a sentence is not', () => {
+  const { hardStop } = require('../src/gc/agent');
+  for (const t of ['Stop', 'STOP', 'Stop.', 'Dur', 'DUR!', 'Lütfen durun.', 'Remove me', 'No more messages', 'Yeter']) assert.equal(hardStop(t), 'stop_channel', t);
+  for (const t of ['Stop by our booth?', 'Dur bir dakika, fiyat ne kadar?', 'Yeterli bilgi aldım, teşekkürler; fiyat ne kadar?', 'Bu durumda fiyat ne olur?']) assert.equal(hardStop(t), null, t);
+  assert.equal(unwrapMail('Teşekkürler.\n\nStop'), 'Teşekkürler.\n\nStop', 'a bare STOP in the signature place is kept');
+});
