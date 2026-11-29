@@ -60,7 +60,12 @@ const NO_RUSH_FOLDED_RE = /acele\s+(?:karar\s+vermek|etmek)\s+istem\w*|(?:don'?t
 // duplicate, not the purchase: the customer keeps the one they have or are buying.
 const EXTRA_TICKET_FOLDED_RE = /(?:ikinci|baska|ek|yeni|fazladan|bir\s+(?:tane|bilet)\s+daha)\s+(?:bir\s+)?(?:bilet\w*|pass\w*|siparis\w*)\s+(?:daha\s+)?(?:satin\s+)?almak\s+istemiyor\w*/gu;
 const declineIn = text => DECLINE_RE.test(fold(text).replace(NO_RUSH_FOLDED_RE, ' ').replace(EXTRA_TICKET_FOLDED_RE, ' '));
-const deferralIn = text => DEFER_RE.test(fold(text));
+// "Ortağım da onayladı; evet, alıyorum." / "My co-founder approved, yes, let's proceed.": the other person's decision is
+// already made (past tense), so nothing is put off and nothing is conditional. "Ortağım onaylarsa" / "will approve" /
+// "ortağıma soracağım" are not this: there the decision is still open.
+const APPROVED_BY_OTHER_FOLDED_RE = /(?:ortag(?:im|imiz)|ekibim(?:iz)?|esim|patronum|yoneticim|mudurum|yonetim\s+kurulu(?:muz)?|(?:my|our)\s+(?:business\s+)?(?:partner|co-?founder|team|boss|manager|cfo|ceo|wife|husband|board))\s+(?:de\s+|da\s+|also\s+|has\s+|have\s+|already\s+|too\s+|just\s+)*(?:onayladi|kabul\s+etti|tamam\s+dedi|olur\s+dedi|onay\s+verdi|evet\s+dedi|uygun\s+buldu|approved|agreed|said\s+yes|signed\s+off|is\s+(?:fine|ok|okay|on\s+board)(?:\s+with\s+(?:it|this|that))?|gave\s+(?:the\s+|(?:his|her|their)\s+)?(?:ok|okay|go-?ahead|approval))(?![a-z])(?:\s+(?:too|as\s+well))?/gu;
+const withoutGivenApproval = text => fold(text).replace(APPROVED_BY_OTHER_FOLDED_RE, ' ');
+const deferralIn = text => DEFER_RE.test(withoutGivenApproval(text));
 // The decision is put off (not declined): the lead stays open with a follow-up. Shared by the agent's intent reader and the
 // Kairos signal reader (s_defers vs s_no), so both read the same lines the same way.
 const deferralNotDecline = text => deferralIn(text) && !declineIn(text);
