@@ -15,11 +15,16 @@ if [ -f .runs/serve/watch.pid ] && kill -0 "$(cat .runs/serve/watch.pid)" 2>/dev
   echo "a watcher is already running (pid $(cat .runs/serve/watch.pid)); stop it first: scripts/watch-forever.sh stop"; exit 1
 fi
 echo $$ > .runs/serve/loop.pid
+# Conversations at a time (GC_CONCURRENCY, default 3) and model calls at a time (LLM_CONCURRENCY, default the same).
+# The API allows 600 requests a minute; one conversation needs about 30. GC_EXTRA: more serve.js flags, e.g.
+# GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
+CONC="${GC_CONCURRENCY:-3}"
+export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
 while true; do
   echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD) ---" >> .runs/serve/watch.out
   /opt/homebrew/bin/node src/gc/serve.js --decider control --lessons src/gc/kairos/lessons.json \
-    --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency 3 --persona auto \
-    --max-outbound 10 --grace 60 --evaluate-dev >> .runs/serve/watch.out 2>&1 &
+    --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
+    --max-outbound 10 --grace 60 --evaluate-dev ${=GC_EXTRA} >> .runs/serve/watch.out 2>&1 &
   pid=$!
   echo $pid > .runs/serve/watch.pid          # the watcher itself (SIGTERM goes here), not a wrapper
   caffeinate -is -w $pid &                   # keeps the Mac awake for as long as the watcher lives

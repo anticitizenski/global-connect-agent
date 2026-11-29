@@ -103,7 +103,9 @@ function parseArgs(argv) {
     const k = argv[i];
     const v = () => { const x = argv[++i]; if (x === undefined) throw new Error(`${k} needs a value`); return x; };
     if (k === '--interval') a.interval = num(k, v(), 0.01);
-    else if (k === '--concurrency') a.concurrency = Math.min(8, Math.floor(num(k, v(), 1)));
+    else if (k === '--concurrency') a.concurrency = Math.min(16, Math.floor(num(k, v(), 1)));
+    else if (k === '--order') a.order = v().split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    else if (k === '--skip-sold-out') a.skipSoldOut = true;
     else if (k === '--persona') a.persona = v();
     else if (k === '--persona-pool') a.personaPool = v().split(',').map(s => s.trim()).filter(Boolean);
     else if (k === '--leads') a.leads = v().split(',').map(s => s.trim()).filter(Boolean);
@@ -546,6 +548,8 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     // A list the server refuses outright (4xx) is "unknown", not a reason to block the whole run forever; a network
     // error or 5xx throws, and the reconcile is retried next loop before anything is contacted.
     const list = async p => {
+      const bulk = c.bulk && c.bulk[p];
+      if (bulk) return bulk.get(leadId) || [];
       try { return await collect(c.client.all(p, q)); } catch (e) {
         if ([400, 403, 404, 405, 422].includes(e?.status)) {
           if (!c.listWarned?.has(p)) { (c.listWarned ||= new Set()).add(p); alarm(`!!! reconcile: GET ${p}?lead_id answers ${e.status} ${e.code || ''}; leads whose state is unclear are NOT redone`); }
@@ -608,6 +612,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   async function listLeads(c) {
     const all = await collect(c.client.all('/leads', { limit: 100 }));
     const ids = all.map(l => K.leadIdOf(l) || l.lead_id || l.id).filter(Boolean);
+    c.segments = new Map(all.map(l => [K.leadIdOf(l) || l.lead_id || l.id, String(K.segmentOf(l) || '').toLowerCase()]));
     return leadFilter ? ids.filter(id => leadFilter.has(id)) : ids;
   }
 
@@ -616,7 +621,19 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   async function reconcileAll(c) {
     const ids = await listLeads(c);
     c.leadIds = ids;
-    await pool(ids, 4, id => reconcileLead(c, id).catch(e => { record(c, { lead: id, action: 'reconcile_error', ...errInfo(e) }); throw e; }));
+    // One read of each list for the whole run instead of three reads per lead: with 1,000 leads the per-lead way takes
+    // minutes before the first customer is worked. If a whole-run list cannot be read, the per-lead way is used.
+    c.bulk = null;
+    if (ids.length > 50) {
+      try {
+        const group = arr => { const m = new Map(); for (const x of arr) { if (!x || !x.lead_id) continue; if (!m.has(x.lead_id)) m.set(x.lead_id, []); m.get(x.lead_id).push(x); } return m; };
+        const [o, sm, ms] = await Promise.all(['/orders', '/simulations', '/messages'].map(p => collect(c.client.all(p, { limit: 100 }))));
+        c.bulk = { '/orders': group(o), '/simulations': group(sm), '/messages': group(ms) };
+        record(c, { action: 'reconcile_bulk', orders: o.length, simulations: sm.length, messages: ms.length });
+      } catch (e) { c.bulk = null; record(c, { action: 'reconcile_bulk_unavailable', ...errInfo(e) }); }
+    }
+    try { await pool(ids, c.bulk ? 16 : 4, id => reconcileLead(c, id).catch(e => { record(c, { lead: id, action: 'reconcile_error', ...errInfo(e) }); throw e; })); }
+    finally { c.bulk = null; } // a later reconcile of one lead (a retry) reads that lead fresh
     c.reconciled = true;
     saveState(c);
     const done = ids.filter(id => leadState(c, id).done).length;
@@ -640,9 +657,29 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       c.passDone = true;
       return;
     }
-    const todo = ids.filter(id => needsWork(c, id));
+    let todo = ids.filter(id => needsWork(c, id));
+    // --order founder,operator,…: customers of these segments first, in this order (the rest after them, in list order).
+    if (Array.isArray(opt.order) && opt.order.length && c.segments) {
+      const rank = id => { const i = opt.order.indexOf(c.segments.get(id)); return i < 0 ? opt.order.length : i; };
+      todo = todo.map((id, i) => [id, rank(id), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+    }
+    // --skip-sold-out, large runs only (more than 100 leads): a customer who has not been contacted yet and for whom no
+    // pass is left to sell (the pass of their segment and the Community Pass are both sold out) is not called now. They
+    // stay in the queue and are looked at again every pass: a returned seat brings them back. Small runs call everyone.
+    c.waitingSeats = 0;
+    if (opt.skipSoldOut && ids.length > 100) {
+      try {
+        await c.knowledge.refreshTickets();
+        const left = t => { const x = c.knowledge.ticket(t); const a = x ? K.tierAvailableOf(x) : null; return a === null ? 1 : a; };
+        const TIER = { founder: 'pass_founder', investor: 'pass_investor', student: 'pass_student', operator: 'pass_community' };
+        const sellable = id => { const own = TIER[c.segments?.get(id)]; return !own || left(own) > 0 || left('pass_community') > 0; };
+        const before = todo.length;
+        todo = todo.filter(id => leadState(c, id).outbound > 0 || (c.scenarios && c.scenarios.has(id)) || sellable(id));
+        c.waitingSeats = before - todo.length;
+      } catch (e) { record(c, { action: 'skip_sold_out_unavailable', ...errInfo(e) }); }
+    }
     await pool(todo, opt.concurrency, id => workOne(c, id));
-    c.passDone = ids.every(id => !needsWork(c, id));
+    c.passDone = ids.every(id => !needsWork(c, id)) || (c.waitingSeats > 0 && todo.length === 0);
     if (c.passDone && c.kind === 'dev' && opt.evaluateDev && !c.state.evaluated && !stopping && !c.retired) await evaluateDev(c);
   }
   function needsWork(c, id) {
