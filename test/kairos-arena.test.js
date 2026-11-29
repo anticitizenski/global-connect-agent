@@ -251,3 +251,19 @@ test('arena CLI: arguments and --until', () => {
   const u = new Date(A.untilMs('07:00', now));
   assert.deepEqual([u.getDate(), u.getHours(), u.getMinutes()], [30, 7, 0]);
 });
+
+test('one arena per output directory: a live holder refuses a second process, a dead holder\'s lock is taken over', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-lock-'));
+  try {
+    const first = A.acquireLock(dir, { pid: 111, alive: () => true });
+    assert.equal(typeof first, 'function');
+    assert.equal(A.acquireLock(dir, { pid: 222, alive: p => p === 111 }), null, 'pid 111 is alive: the second arena is refused');
+    const taken = A.acquireLock(dir, { pid: 222, alive: () => false });
+    assert.equal(typeof taken, 'function', 'pid 111 is dead: the stale lock is taken over');
+    first(); // the old holder's release must not remove the new holder's lock
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'arena.lock'), 'utf8')).pid, 222);
+    taken();
+    assert.equal(fs.existsSync(path.join(dir, 'arena.lock')), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

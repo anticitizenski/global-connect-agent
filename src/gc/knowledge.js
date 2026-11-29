@@ -495,9 +495,15 @@ const TOPICS = [
   { id: 'where_when', re: /nerede|where|when|ne zaman|tarih|date|istanbul|venue|mekan/iu,
     en: (c) => `The event dates are ${c.dates || 'set by the organizers'}, in Istanbul; the exact venue is announced by the organizers.`,
     tr: (c) => `Etkinlik tarihleri ${c.dates || 'organizatör tarafından belirlendi'}, yer İstanbul; net mekân organizatör tarafından açıklanacak.` },
-  { id: 'compare', re: /fark|kıyas|compar|differen|other events|başka etkinlik/iu,
-    en: () => 'The difference compared with other events: networking that brings Turkish founders and investors together in Istanbul, a focus on cross-border entrepreneurship, and the Startup Showcase.',
-    tr: () => 'Başka etkinliklerle kıyasladığınızda fark şu: İstanbul’da Türk girişimci ve yatırımcıların bir araya geldiği networking, sınır ötesi girişimcilik odağı ve Startup Showcase.' },
+  // "Birkaç etkinliğe daha bakıyorum; sizinkini neden seçmeliyim?" / "why should I choose yours?" is the same question.
+  { id: 'compare', re: /fark|kıyas|compar|differen|other events|başka etkinlik|(?:birkaç|bir\s*kaç|diğer)\s+etkinli|neden\s+(?:sizi\p{L}*\s+)?seç|why\s+(?:should\s+i\s+)?(?:choose|pick)|a\s+few\s+(?:other\s+)?events/iu,
+    en: () => 'Why choose this event, and the difference compared with other events: networking that brings Turkish founders and investors together in Istanbul, a focus on cross-border entrepreneurship, and the Startup Showcase.',
+    tr: () => 'Başka etkinliklerle kıyasladığınızda fark, yani bu etkinliği seçmeniz için neden şu: İstanbul’da Türk girişimci ve yatırımcıların bir araya geldiği networking, sınır ötesi girişimcilik odağı ve Startup Showcase.' },
+  // "Çok vaktim yok, kısa tutabilir miyiz?" / "I do not have much time, can we keep it short?": a standard objection of
+  // the sandbox customer. Without this entry a silent model left only "I don't know that yet", and the customer left.
+  { id: 'limited_time', re: /vakt\p{L}*\s+(?:yok|az|kısıtlı|dar)|kısa\s+tut|kısaca|uzun\s+konuşama|(?:not?|do\s+not|don'?t|don’t)\s+(?:have\s+)?much\s+time|short\s+on\s+time|keep\s+(?:it|this)\s+(?:short|brief)|be\s+brief|in\s+a\s+hurry/iu,
+    en: c => `Of course, I will keep it short and not take much of your time.${c?.dates ? ` The event is on ${c.dates} in Istanbul` : ' The event is in Istanbul'}${c?.tierName ? `, and the pass that fits you is the ${c.tierName}.` : '.'}`,
+    tr: c => `Tabii, kısa tutuyorum; vaktinizi fazla almayacağım.${c?.dates ? ` Etkinlik ${c.dates} tarihlerinde İstanbul’da` : ' Etkinlik İstanbul’da'}${c?.tierName ? `; size uygun bilet ${c.tierName}.` : '.'}` },
   // The English line must carry the customer's own words (agenda / schedule / planned): the relevance check of a reply
   // looks for them, and without them this answer was rejected and "I don't know that yet" went out (live, 29.11).
   { id: 'programme', re: /program|agenda|schedule|ajanda|takvim|oturum|sessions?|planlan|what(?:'s|’s| is) planned/iu,

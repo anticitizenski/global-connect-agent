@@ -568,12 +568,28 @@ function parseArgs(argv) {
   return a;
 }
 
+// One arena per output directory. Two processes on one directory share history.jsonl, the regression extras and the
+// lessons file: each one's gate then counts the other's regression cases without the other's lessons (29.11: a lesson
+// was accepted while the score fell from 1 to 0.931, and the lessons file was overwritten in turns).
+// Returns a release function, or null when a live process holds the lock (a stale lock of a dead pid is taken over).
+function acquireLock(dir, { pid = process.pid, alive = p => { try { process.kill(p, 0); return true; } catch (e) { return e.code === 'EPERM'; } } } = {}) {
+  const file = path.join(dir, 'arena.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  let held = null; try { held = Number(JSON.parse(fs.readFileSync(file, 'utf8')).pid); } catch { held = null; }
+  if (Number.isInteger(held) && held !== pid && alive(held)) return null;
+  fs.writeFileSync(file, JSON.stringify({ pid, at: new Date().toISOString() }));
+  return () => { try { if (Number(JSON.parse(fs.readFileSync(file, 'utf8')).pid) === pid) fs.unlinkSync(file); } catch { /* already gone */ } };
+}
+
 async function main(argv = process.argv.slice(2)) {
   let a;
   try { a = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   const out = path.resolve(a.out || path.join(process.cwd(), '.runs', 'arena'));
   const histFile = path.join(out, 'history.jsonl');
   if (!a.resume && readJsonl(histFile).length) { console.error(`${histFile} already has rounds: pass --resume to continue it, or --out <new dir>`); return 2; }
+  const release = acquireLock(out);
+  if (!release) { console.error(`another arena process is running on ${out} (see ${path.join(out, 'arena.lock')}): stop it first, or use --out <new dir>`); return 2; }
+  process.once('exit', release);
   const { createSellerLLM } = require('../../sim/codex-llm');
   const sem = semaphore(a.concurrency);
   const mk = (spec, timeoutMs) => {
@@ -608,5 +624,5 @@ async function main(argv = process.argv.slice(2)) {
 
 if (require.main === module) main().then(code => { process.exitCode = code; }, x => { console.error(x.stack || x.message); process.exitCode = 1; });
 
-module.exports = { main, createArena, judge, leadFor, lineFor, makeCustomer, vetLesson, buildSeeds, createSeedPicker, parseArgs, untilMs, statusLine,
+module.exports = { acquireLock, main, createArena, judge, leadFor, lineFor, makeCustomer, vetLesson, buildSeeds, createSeedPicker, parseArgs, untilMs, statusLine,
   BRIEF_SCHEMA, TURN_SCHEMA, LESSON_SCHEMA, INVARIANTS, HISTORY_KEYS: ['round', 'at', 'scenario_id', 'seed_ref', 'author_brief', 'trap', 'outcome', 'failed_check', 'turns', 'lesson', 'accepted', 'score_before', 'score_after', 'ms'] };
