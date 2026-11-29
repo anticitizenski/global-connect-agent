@@ -1,6 +1,6 @@
 # Global Connect — an autonomous AI sales agent
 
-Hackathon entry, YC Ayı Hackathonu (QNBEYOND, Istanbul, 28–29.11.2026). Team: Max and Selim.
+Hackathon entry, YC Ayı Hackathonu (QNBEYOND, Istanbul, 28–29.11.2026). Team: Max, Selim, Fedor and Katerina.
 
 The agent sells tickets for the fictional event "Girişimciler Global Connect 2027" to synthetic customers in the
 organizers' sandbox. It calls the customer (an AI-to-AI text call), follows up on WhatsApp or e-mail, asks the server
