@@ -358,3 +358,26 @@ node src/gc/kairos/compare.js --from 2000001 --count 20000 --arms B --workers 8 
 node src/gc/kairos/compare.js --from 1000001 --count 20000 --arms A,D,R ...; --arms B,C ...                            # development seeds
 node src/gc/kairos/compare-report.js <results.json> [...]
 ```
+
+
+## Final code (29.11 09:00, seeds 4,000,001–4,020,000)
+
+The same harness on the code that is shipped (commit `b77a63f` plus the morning fixes), 20,000 fresh seeds per arm, raw
+results in `.runs/final-checks/compare-AB.json` (not in git).
+
+| arm | orders / 100 conv. | confirmed / 100 | revenue / conv. (USD) | opted out / 100 | not interested / 100 | follow-up / 100 | safety violations |
+|---|---:|---:|---:|---:|---:|---:|---|
+| A legacy | 67.11 | 45.10 | 188.14 | 15.05 | 13.73 | 4.11 | none |
+| B Kairos control | 67.94 | 45.66 | 190.75 | 14.93 | 13.08 | 4.04 | none |
+| B − A (± 95 %) | +0.83 ± 0.16 | +0.56 ± 0.13 | +2.61 ± 0.69 | −0.13 ± 0.06 | −0.64 ± 0.12 | −0.07 ± 0.10 | |
+
+Same outcome in 98.6 % of paired conversations; Kairos picks the legacy move at 79.1 % of decision points. The night's
+rule changes (budget, partner approval, programme answer and the rest) did not change the picture: a small, stable
+gain offline, zero safety violations in both arms.
+
+One caveat from the same morning: the shield test with UNIFORMLY RANDOM legal moves, run on 30,000 conversations
+(seeds 500,001+), found 8 cases of `I7:booking_after_stop` (the customer closes WhatsApp, continues by e-mail, and a
+random `quote` move creates a quote). The same count per seed range exists on the code at the start of the night; the
+2,000-conversation test in the suite has none; Kairos itself produced none in the 40,000 conversations above. It is
+not fixed: closing it means one more hard rule (no volunteered offer after any stop), which was not added an hour
+before submission.

@@ -1,6 +1,6 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 morning: every layer is built and tested (1,161 tests, all offline). On the judged run **Kairos decides
+Status, 29.11 morning: every layer is built and tested (1,163 tests, all offline). On the judged run **Kairos decides
 the move** (`--decider control`) inside the hard rules of the Shield; every decision, with its reason, is written to
 `.runs/foresight/<run_id>.jsonl`. It was promoted through a gate, in this order:
 

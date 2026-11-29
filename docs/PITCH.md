@@ -44,7 +44,7 @@ task in the organizers' CRM."
 **5. Как оно улучшается (25 с) — экран Arena.**
 "All night a second model invented hard customers and our agent played them: about 770 rounds. Each failure was
 replayed; more than twenty were real faults in our code, and each is now a test. The pass rate went from 77 percent
-in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,161
+in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,163
 tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
