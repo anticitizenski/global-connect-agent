@@ -815,7 +815,9 @@ test('integration through the twin: opt-out untouched, voice sale with one order
     D({ customer_intent: 'question', next_move: 'quote', reply_text: 'The offer for you is {{PRICE}}.' }),
     D({ customer_intent: 'yes', reply_text: 'Great.' }),
   ]);
-  const agent = createAgent({ client, llm, options: { devApproval: true, runNonce: 'twin', personaId: 'persona_0001' } });
+  // The agent reads the twin's clock, not the wall clock: the twin's quotes live 24 h from its pinned `now`, and against
+  // the real time they were all "expired" from 29.11 13:00 on (this test and the dev-cycle one failed from that minute).
+  const agent = createAgent({ client, llm, options: { devApproval: true, runNonce: 'twin', personaId: 'persona_0001', now: () => NOW } });
 
   const skip = await agent.workLead('lead_009');
   assert.equal(skip.stopped_reason, 'no_consent');

@@ -252,6 +252,9 @@ const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\
 // figure in the customer's own line (the sandbox customer compares the quoted total with it since 29.11 ~04:00).
 const BUDGET_STATED_RE = /(?:b[üu]t[çc]e\p{L}*|budget)[^.?!\d]{0,60}?\$?\s?(\d{2,5})(?!\s*(?:bilet|ki[şs]i|ticket|people|seat))|(?:around|about|roughly|yakla[şs][ıi]k|civar[ıi]nda)\s*\$\s?(\d{2,5})|(\d{2,5})\s*(?:usd|dolar|dollars?|\$)\p{L}*\s+(?:b[üu]t[çc]e|budget)/iu;
 const statedBudget = text => { const m = BUDGET_STATED_RE.exec(String(text || '')); const n = m ? Number(m[1] || m[2] || m[3]) : NaN; return Number.isFinite(n) && n > 0 ? n : null; };
+// "Bu fiyat bütçemin üzerinde…", "That price is above my budget…": the customer objects to a price they were told
+// (narrower than BUDGET_STATED_RE, which also reads a budget given as a fact about oneself: "Bütçem yaklaşık $100.").
+const OVER_BUDGET_RE = /b[üu]t[çc]e\p{L}*\s+(?:[üu]zerinde|[üu]st[üu]nde|d[ıi][şs][ıi]nda)|b[üu]t[çc]e\p{L}*\s+a[şs](?:[ıi]yor|ar(?!\p{L})|t[ıi]\p{L}*)|(?:above|over|beyond|outside|exceeds?|more\s+than)\s+(?:my|our|the)\s+budget|out\s+of\s+(?:my|our)\s+budget/iu;
 // "Fiyat ne kadar? Bir indirim var mı?": the customer asks what it costs (narrower than PRICE_Q_RE, which also matches
 // the words offer / quote / teklif in any sentence).
 const PRICE_ASK_RE = /fiyat\p{L}*\s+(?:ne\s+kadar|ned[iı]r|kaç)|ne\s+kadar(?!\s+s[üu]r)|kaç\s+(?:para|dolar|usd|lira)|kaça(?!\p{L})|[üu]creti?\s+ne|how\s+much|what(?:'s|\s+is|\s+does)[^.?!]{0,40}(?:price|cost)|\bprice\s*\?|indirim\p{L}*\s+var\s+m[ıi]|(?:any|is\s+there\s+an?y?)\s+discount/iu;
@@ -491,6 +494,8 @@ const TOPIC_COVER = { refund: /[iİ]ade|refund/iu, venue: /mekân|mekan|venue|a�
 //   orderLocked    an active order, or one cancelled in this run
 //   afterStop      the customer stopped a channel (or stands by a no) in this conversation
 //   asksTerms      the customer's current line asks for the price / terms or says they want to buy
+//   overBudget     the customer's current line says the price is above their budget, with the figure
+//                  (a budget given as a fact about oneself, "Bütçem yaklaşık $100.", is not this)
 // The early exits before this point (stop, no, an unconditional yes to presented terms → booking, the after-sale turn)
 // are not moves and stay where they are.
 
@@ -511,6 +516,14 @@ const newTermsPending = c => !!c.needTerms && !c.hasOrder && !!c.tier && !c.term
 const afterStopQuiet = c => !!c.afterStop && !c.asksTerms;
 const mustPresentTerms = c => !c.orderLocked && !c.termsShown
   && (((c.needTerms || c.wantsToBuy) && !c.hasOrder && !!c.tier) || (c.intent === 'yes' && !!c.quoteOpen && !c.purchaseAsked));
+// H10 state. The customer's line says the price is above their budget (OVER_BUDGET_RE, with the figure) and the server
+// terms of the ticket on the table are not in front of them in this memory (a reply to a price said before a restart,
+// in a recap or on another channel). The honest answer is the server's terms and nothing else: respond() fetches the
+// quote before the decision (the real total, the stock check, the cheaper pass when the budget is below the total), the
+// reply says plainly when nothing lower exists, and a repeat is counted so that it gets one polite close. An answer
+// without the quote leaves out all of that. (Live, 29.11: 78 such lines after watcher restarts.)
+const budgetAnswerDue = c => !!c.overBudget && !c.termsShown && !c.reviewFiled && c.intent !== 'later'
+  && !c.hasOrder && !c.orderLocked && !!c.tier && !afterStopQuiet(c);
 
 // The moves the hard rules permit right now, whatever anyone prefers. Hard rule = a rule that today's chain never lets a
 // later preference undo (checked exhaustively by test/kairos-hook.test.js: the legacy move is always one of these).
@@ -526,6 +539,8 @@ function legalMoves(c) {
   //     lock) is inside mustPresentTerms, H5 holds (case a has a tier, case b an open quote; no server quote → answer after
   //     the decision), H6 drops ask_to_buy once the purchase question was asked for these terms.
   if (!quiet && mustPresentTerms(c)) return c.purchaseAsked ? ['quote'] : ['quote', 'ask_to_buy'];
+  // H10. A budget stated below the price, while the server terms are not on the table: only the move that states them.
+  if (budgetAnswerDue(c)) return ['quote'];
   const out = [];
   // H3. Discovery only while a fact that changes the ticket (the tier) is still missing.
   if (c.missing) out.push('discover');
@@ -553,6 +568,8 @@ function legacyTrace(c) {
   if (move === 'quote' && !c.tier) move = 'discover';
   if (move === 'ask_to_buy' && c.purchaseAsked) move = 'answer';
   if (move === 'ask_to_buy' && !c.quoteOpen) move = 'quote';
+  // A budget below the price with no terms on the table is answered with the server's terms (H10), whatever was proposed.
+  if (budgetAnswerDue(c)) move = 'quote';
   if (c.intent === 'yes' && c.quoteOpen && !c.termsShown && !c.purchaseAsked) move = 'ask_to_buy';
   // A wish to buy before any terms were shown, or terms that changed (quantity / tier): get the server quote, present
   // it and ask for agreement to exactly those terms. The early yes is not an approval of terms never shown.
@@ -1608,8 +1625,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     k.answered = k.raised;
     if (objectionLine(text, channel)) k.raised++;
   }
-  function moveContext(mem, { proposed, cheaper, reviewFiled, intent, wantsToBuy, question, turnsLeft }) {
+  // The price of the ticket on the table: the open server quote's total, else the list price of the tier that fits.
+  function priceOnTable(mem) {
+    const tier = tierFor(mem);
+    return mem.quote ? quoteView(mem.quote, mem.knowledge)?.finalNum : (tier && mem.knowledge?.ticket ? K.tierPriceOf(mem.knowledge.ticket(tier)) : null);
+  }
+  function moveContext(mem, { proposed, cheaper, reviewFiled, intent, wantsToBuy, question, turnsLeft, overBudget = false }) {
     return {
+      overBudget: !!overBudget && !mem.order,
       proposed, cheaper: !!cheaper, reviewFiled: !!reviewFiled, intent, wantsToBuy: !!wantsToBuy, pendingQuestion: !!question,
       turnsLeft: turnsLeft ?? null, closingReserve: opt.closingReserve, tier: !!tierFor(mem), missing: missingFacts(mem).length > 0,
       quoteOpen: !!mem.quote, termsShown: !!mem.quote && mem.termsPresentedFor === mem.quote.quote_id,
@@ -1621,8 +1644,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // State and context features (README §1), frozen before the decision. Signals are read by the decider from the text.
   function kairosFeatures(mem, mc, channel) {
     const k = mem.kairos || { turns: 0, misses: 0, raised: 0, answered: 0 };
-    const tier = tierFor(mem);
-    const price = mem.quote ? quoteView(mem.quote, mem.knowledge)?.finalNum : (tier && mem.knowledge?.ticket ? K.tierPriceOf(mem.knowledge.ticket(tier)) : null);
+    const price = priceOnTable(mem);
     const budget = mem.facts?.budget_usd;
     const seg = K.segmentOf(mem.lead);
     const f = {
@@ -1908,6 +1930,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     let cheaper = false;
     const stated = customerText ? statedBudget(customerText) : null;
     if (stated !== null) mem.facts.budget_usd = stated;
+    // "This price is above my budget; my budget is about $180." while no server quote is on the table in this memory (a
+    // reply to a price said before a restart, in a recap or on another channel): the server's current terms are fetched
+    // now, so that the comparison below is with the real total and the pass that fits the budget is offered at once, not
+    // one objection later (H10; live 29.11: the first reply named the old pass and said nothing lower existed).
+    const overBudget = stated !== null && OVER_BUDGET_RE.test(customerText);
+    if (overBudget && !mem.quote && !mem.order && tierFor(mem)) {
+      try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); }
+    }
     if (customerText && (F.CHEAPER_RE.test(customerText) || stated !== null) && mem.quote && !mem.order && typeof mem.facts.budget_usd === 'number') {
       const cur = quoteView(mem.quote, mem.knowledge)?.finalNum;
       const alts = (ALTERNATIVES[mem.quote.tier_id] || []).filter(id => {
@@ -1949,7 +1979,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const wantsToBuy = !!customerText && !['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)
       && (BUY_WISH_RE.test(customerText) || (intent === 'yes' && (mem.purchaseAsked || /bilet|ticket|(?<!\p{L})pass(?!\p{L})/iu.test(customerText))));
     if (wantsToBuy) mem.turnAsksTerms = true;
-    const mc = moveContext(mem, { proposed: d.next_move, cheaper, reviewFiled: !!reviewLine, intent, wantsToBuy, question, turnsLeft });
+    const mc = moveContext(mem, { proposed: d.next_move, cheaper, reviewFiled: !!reviewLine, intent, wantsToBuy, question, turnsLeft, overBudget });
     const legacy = legacyTrace(mc);
     const legal = legalMoves(mc);
     const modelEnded = legacy.modelEnded;

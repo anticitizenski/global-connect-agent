@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const T = require('../src/gc/kairos/twin-model');
 const trace = require('../src/gc/kairos/trace');
-const { createDecider, labelText, labelByRules } = require('../src/gc/kairos/decider');
+const { createDecider, labelText, labelByRules, closedByCustomer } = require('../src/gc/kairos/decider');
 const X = require('./kairos-twin-fixtures');
 
 const twin = T.fitTwin(X.genRows(X.MIX));
@@ -212,4 +212,42 @@ test('a 200,000-character customer line without punctuation is labelled in under
   const r = await mk({ trace: false }).decide(ctx({ customerText: long }));
   assert.ok(r.foresight, 'decide still runs');
   assert.ok(performance.now() - t0 < 200);
+});
+
+// Found live on 29.11: five goodbyes got "answer" against the rules' "end" (one more message to a customer who left).
+test('the customer closed the conversation: the rules\' move stands, with a reason that says so', async () => {
+  const legalMoves = ['answer', 'quote', 'ask_to_buy', 'follow_up', 'end'];
+  const base = { legacyMove: 'end', legalMoves, intent: 'other', msgId: 'm20' };
+  for (const customerText of ['Zaman ayırdığınız için sağ olun. İyi günler,\nEce', 'Bilgilendirme için sağ olun. Şimdilik başka sorum yok.', 'Teşekkürler. Görüşürüz.', 'Thanks, I have no further questions.']) {
+    const dir = tmp();
+    const r = await mk({ traceDir: dir }).decide(ctx({ ...base, customerText }));
+    assert.equal(r.move, 'end', customerText);
+    assert.match(r.why, /closed the conversation \(a goodbye\)/);
+    const line = readLines(dir, 'run_t1')[0];
+    assert.deepEqual(trace.validateTurn(line), []);
+    assert.equal(line.decision.move, 'end');
+    assert.ok(line.foresight.candidates.some(c => c.id === line.decision.chosen && c.move === 'end'), 'the chosen candidate is in the trace');
+    assert.equal(line.offer.fired, false);
+  }
+  // The same goodbye without the fix's precondition: a question in the line is not a closed conversation.
+  const open = await mk({ trace: false }).decide(ctx({ ...base, customerText: 'Teşekkürler, iyi günler. Bilet fiyatı nedir?' }));
+  assert.doesNotMatch(open.why, /closed the conversation/);
+  // A legacy move that is not legal is never restored; the opening turn (no customer line) is decided as before.
+  const odd = await mk({ trace: false }).decide(ctx({ ...base, legacyMove: 'discover', customerText: 'Teşekkürler. Görüşürüz.' }));
+  assert.ok(legalMoves.includes(odd.move));
+  const first = await mk({ trace: false }).decide(ctx({ ...base, legacyMove: 'answer', customerText: null }));
+  assert.doesNotMatch(first.why, /closed the conversation/);
+});
+
+test('closedByCustomer: goodbyes, a no and "no further questions"; never a line with a question or a wish to buy', () => {
+  const S = require('../src/gc/kairos/signals');
+  const c = t => closedByCustomer(S.readSignalsSync(t, {}), t);
+  assert.equal(c('teşekkürler. Görüşürüz.\nBurcu'), 'bye');
+  assert.equal(c('zaman ayırdığınız için sağ olun. İyi günler, Ece'), 'bye');      // the dotted capital İ
+  assert.equal(c('Sağ olun; şimdilik başka sorum yok.'), 'bye');
+  assert.equal(c('Thank you, have a nice day.'), 'bye');
+  assert.equal(c('İlgilenmiyorum, teşekkürler.'), 'no');
+  for (const t of ['', 'Teşekkürler, iyi günler. Fiyat nedir?', 'Evet, almak istiyorum.', 'Bu fiyat bütçemin üzerinde, bütçem yaklaşık $100.',
+    'Teşekkürler, şu an için karar vermeyeceğim.', 'Tamam, anladım.']) assert.equal(c(t), null, t);
+  assert.equal(closedByCustomer({}, 'Goodbye'), 'bye');                            // no signals: the fallback patterns
 });

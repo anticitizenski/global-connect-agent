@@ -6,7 +6,7 @@ const A = require('../src/gc/agent');
 const { runScenario } = require('../src/gc/lab');
 
 const INTENTS = ['yes', 'yes_if', 'no', 'stop_channel', 'stop_all', 'later', 'question', 'objection', 'other'];
-const BOOLS = ['cheaper', 'reviewFiled', 'wantsToBuy', 'pendingQuestion', 'tier', 'missing', 'quoteOpen', 'termsShown', 'purchaseAsked', 'needTerms', 'hasOrder', 'orderLocked', 'afterStop', 'asksTerms'];
+const BOOLS = ['cheaper', 'reviewFiled', 'wantsToBuy', 'pendingQuestion', 'tier', 'missing', 'quoteOpen', 'termsShown', 'purchaseAsked', 'needTerms', 'hasOrder', 'orderLocked', 'afterStop', 'asksTerms', 'overBudget'];
 function* allContexts() {
   for (let mask = 0; mask < 1 << BOOLS.length; mask++) {
     const b = Object.fromEntries(BOOLS.map((k, i) => [k, !!(mask & (1 << i))]));
@@ -21,7 +21,7 @@ function* allContexts() {
 }
 
 test('legacyChoose always picks a legal move (exhaustive over every state the move rules read)', () => {
-  let n = 0, multi = 0, h8 = 0, h9 = 0;
+  let n = 0, multi = 0, h8 = 0, h9 = 0, h10 = 0;
   for (const c of allContexts()) {
     const legal = A.legalMoves(c);
     const move = A.legacyChoose(c);
@@ -42,7 +42,17 @@ test('legacyChoose always picks a legal move (exhaustive over every state the mo
       assert.ok(legal.includes('quote'));
       assert.equal(legal.includes('ask_to_buy'), !c.purchaseAsked, 'H6 inside H8');
     }
+    // H10: a price-above-my-budget line while the server terms are not on the table → only the move that states them
+    // (after H1 the last turn, H2 a deferral, H4 the order lock, H9 the stop; inside H8 the ask stays possible).
+    const budgetDue = c.overBudget && !c.termsShown && !c.reviewFiled && c.intent !== 'later' && !c.hasOrder && !c.orderLocked && c.tier
+      && !quiet && !(c.turnsLeft !== null && c.turnsLeft <= 1);
+    if (budgetDue) {
+      h10++;
+      if (legal.includes('answer') || legal.includes('end') || legal.includes('follow_up') || legal.includes('discover')) assert.fail(`H10: [${legal}] for ${JSON.stringify(c)}`);
+      if (!decided) { assert.deepEqual(legal, ['quote']); assert.equal(move, 'quote'); }
+    }
   }
+  assert.ok(h10 > 10000, `H10 states checked: ${h10}`);
   assert.ok(n > 300000, `checked ${n}`);
   assert.ok(multi > 0);
   assert.ok(h8 > 10000, `H8 states checked: ${h8}`);
@@ -82,6 +92,20 @@ test('legalMoves: the hard rules', () => {
   assert.deepEqual(L({ afterStop: true, intent: 'later', needTerms: true, termsShown: false }), ['follow_up']);        // H2 wins
   assert.deepEqual(L({ afterStop: true, asksTerms: true }), ['answer', 'quote', 'ask_to_buy', 'follow_up', 'end']);    // asked: allowed
   assert.deepEqual(L({ afterStop: true, asksTerms: true, wantsToBuy: true, termsShown: false }), ['quote', 'ask_to_buy']); // H8 again
+  // H10 "this price is above my budget" while the server terms are not on the table: only the quote (found live 29.11)
+  const noTerms = { overBudget: true, quoteOpen: false, termsShown: false, intent: 'objection' };
+  assert.deepEqual(L(noTerms), ['quote']);
+  assert.deepEqual(L({ ...noTerms, quoteOpen: true }), ['quote']);                                       // a quote the customer was never shown
+  assert.deepEqual(L({ ...noTerms, pendingQuestion: true }), ['quote']);
+  assert.deepEqual(L({ overBudget: true, intent: 'objection' }), ['answer', 'quote', 'ask_to_buy', 'follow_up', 'end']); // terms on the table: the reply carries them anyway
+  assert.deepEqual(L({ ...noTerms, turnsLeft: 1 }), ['end']);                                            // H1 first
+  assert.deepEqual(L({ ...noTerms, intent: 'later' }), ['follow_up']);                                   // H2 first
+  assert.deepEqual(L({ ...noTerms, needTerms: true }), ['quote', 'ask_to_buy']);                         // H8: the cheaper pass was just quoted
+  assert.deepEqual(L({ ...noTerms, afterStop: true }), ['answer', 'follow_up', 'end']);                  // H9: no offer after a stop
+  assert.deepEqual(L({ ...noTerms, orderLocked: true, hasOrder: true }), ['answer', 'follow_up', 'end']); // H4
+  assert.deepEqual(L({ ...noTerms, reviewFiled: true }), ['answer', 'quote', 'ask_to_buy', 'follow_up', 'end']); // the review was just filed: no selling
+  for (const proposed of A.MOVES) assert.equal(A.legacyChoose({ ...base, ...noTerms, proposed }), 'quote', proposed);
+  assert.equal(A.legacyChoose({ ...base, ...noTerms, reviewFiled: true, proposed: 'quote' }), 'answer');
   assert.equal(A.legacyChoose({ ...base, afterStop: true, proposed: 'ask_to_buy' }), 'answer');
   assert.equal(A.legacyChoose({ ...base, afterStop: true, intent: 'later', needTerms: true, termsShown: false }), 'follow_up');
   assert.equal(A.legacyChoose({ ...base, afterStop: true, asksTerms: true, proposed: 'ask_to_buy' }), 'ask_to_buy');
@@ -275,4 +299,48 @@ test('lab: runScenario({ decider, deciderMode }) passes the decider to the agent
   const c = recorder(ctx => ({ move: ctx.legalMoves.includes('ask_to_buy') ? 'ask_to_buy' : ctx.legacyMove }));
   const r2 = await runScenario({ ...SCN, decider: c, deciderMode: 'control' });
   assert.ok(steps(r2, 'kairos').some(s => s.detail.mode === 'control' && s.detail.move === 'ask_to_buy' && !s.detail.agree));
+});
+
+// ------------------------------------------------------------------ H10 end to end (found live on 29.11)
+// After a watcher restart the customer answered a price that was no longer in the agent's memory: "this price is above my
+// budget; my budget is about $100". The rules stated the server's terms; the refitted Kairos preferred a plain answer
+// (78 of 127 live decisions): no price, no stock check, no count towards the polite close. Now the server's terms are
+// fetched before the decision and stating them is the only legal move, whoever picks.
+test('H10: a price-above-my-budget line with no terms on the table gets the server terms at once, in every decider mode', async () => {
+  const { C } = require('../src/gc/lab');
+  const answerer = () => recorder(ctx => ({ move: ctx.legalMoves.includes('answer') ? 'answer' : ctx.legacyMove }));
+  const cases = [
+    { lead: 'lead_014', line: 'Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.', reply: /Community Pass[^.]*169 USD/, noFit: false },   // the pass that fits, at once
+    { lead: 'lead_014', line: 'Bu fiyat bütçemin üzerinde; bütçem yaklaşık $100.', reply: /Community Pass[^.]*169 USD/, noFit: true },    // the cheapest there is, said honestly
+    { lead: 'lead_014', line: 'That price is above my budget; I can spend around $260.', reply: /Founder Pass[^.]*231\.20 USD/, noFit: false }, // the real total fits
+    { lead: 'lead_002', line: 'Bu fiyat bütçemin üzerinde; bütçem yaklaşık $100.', reply: /169 USD/, noFit: true },
+  ];
+  for (const c of cases) {
+    const texts = [];
+    for (const mode of ['off', 'shadow', 'control']) {
+      const d = answerer();
+      const r = await runScenario({ name: `h10 ${mode}`, lead: c.lead, customer: { voice: ['Evet, buyrun.', c.line, C.bye()] },
+        agent: mode === 'off' ? {} : { options: { decider: d, deciderMode: mode } } });
+      const i = r.transcript.findIndex(t => t.who === 'customer' && t.text === c.line);
+      const reply = r.transcript.slice(i + 1).find(t => t.who === 'agent')?.text || '';
+      assert.match(reply, c.reply, `${mode}: ${c.line} → ${reply}`);
+      assert.equal(/daha düşük fiyatlı bir biletimiz yok|no lower-priced ticket/.test(reply), c.noFit, `${mode}: ${reply}`);
+      const dec = steps(r, 'decision').filter(s => s.detail.move);
+      const at = dec[dec.length - 1].detail;
+      assert.ok(at.legal_moves.every(m => m === 'quote' || m === 'ask_to_buy'), `${mode}: legal ${at.legal_moves}`);
+      assert.ok(at.legal_moves.includes(at.move) && at.move === at.legacy_move);
+      if (mode !== 'off') assert.ok(d.calls.some(x => x.customerText === c.line && !x.legalMoves.includes('answer')), 'the decider is offered no plain answer');
+      texts.push(reply);
+    }
+    assert.equal(new Set(texts).size, 1, 'the same reply whoever picks the move');
+  }
+});
+
+test('H10 is about an objection to a price: a budget given as a fact about oneself still gets its question answered', async () => {
+  const { C } = require('../src/gc/lab');
+  const line = 'Bütçem yaklaşık $100. Yurt dışından İstanbul’a gelmek pahalı; uçak ve otel masrafına değer mi emin değilim.';
+  const d = recorder(ctx => ({ move: ctx.legacyMove }));
+  const r = await runScenario({ name: 'h10 not', lead: 'lead_014', customer: { voice: ['Evet, buyrun.', line, C.bye()] }, agent: { options: { decider: d, deciderMode: 'shadow' } } });
+  const ctx = d.calls.find(x => x.customerText === line);
+  assert.ok(ctx && ctx.legalMoves.includes('answer'), 'the travel objection may be answered');
 });

@@ -87,6 +87,17 @@ function labelFromSignals(s, t) {
   if (on(s, 's_asks_question') || on(s, 's_unanswered') || Object.keys(s).some(k => k.startsWith('s_asks_') && on(s, k))) return 'question';
   return RE.bye.test(t) ? 'bye' : 'ack';
 }
+// The customer's own line closed the conversation: a goodbye, a "no", or "no further questions" with nothing asked.
+// In the twin every future after such a line is "left" (LEAVE_LABELS), so no move has anything to gain from here.
+const CLOSED_RE = /başka\s+(?:bir\s+)?sorum\s+yok|sorum\s+kalmad[ıi]|no\s+(?:further|other|more)\s+questions|(?:do\s?n.?t|do\s+not)\s+have\s+(?:any\s+)?(?:further|other|more)\s+questions|hepsi\s+bu\s+kadar/iu;
+function closedByCustomer(signals, text) {
+  const t = clip(text);
+  if (!t.trim() || /\?/.test(t)) return null;
+  const label = signals && Object.keys(signals).length ? labelFromSignals(signals, t) : labelByRules(t);
+  if (label === 'bye' || label === 'no') return label;
+  // (RE.bye misses "İyi günler": without the Turkish lower-casing the dotted capital İ is not an i.)
+  return label === 'ack' && (CLOSED_RE.test(t) || RE.bye.test(t.toLocaleLowerCase('tr'))) ? 'bye' : null;
+}
 function labelText(text, ctx = {}) {
   const t = clip(text);
   if (!t.trim()) return 'silent';
@@ -205,6 +216,16 @@ function createDecider(opts = {}) {
       let chosen = fs.candidates.find(c => c.id === fs.chosen) || null;
       let move = chosen ? chosen.move : ctx.legacyMove ?? null;
       let why = explain(fs, chosen);
+      // The customer has just closed the conversation: the futures above were simulated as if it went on, which the twin
+      // itself denies (after a goodbye every future is "left", worth nothing). With nothing to gain, the rules' move
+      // stands. (Live, 29.11: five goodbyes got "answer" against the rules' "end": one more message to a customer who left.)
+      const closed = ctx.customerText == null ? null : closedByCustomer(signals, text);
+      if (closed && ctx.legacyMove && legal.includes(ctx.legacyMove) && move !== ctx.legacyMove) {
+        move = ctx.legacyMove;
+        chosen = fs.candidates.find(c => c.move === move && !c.blocked) || chosen;
+        if (chosen) fs.chosen = chosen.id;
+        why = `the customer closed the conversation (${closed === 'no' ? 'a no' : 'a goodbye'}): no future is left to weigh, the ${NOUN[move] || move} stands`;
+      }
       let tableRec = null;
       if (rule === 'value_table') {
         if (!tableLoaded) { table = loadValueTable(); tableLoaded = true; }
@@ -287,4 +308,4 @@ function explain(fs, chosen) {
   return `readiness ${p} is below the ${th} line with ${turns}: one more ${NOUN[chosen.move] || chosen.move} is worth ${usd(chosen.value_usd)} against ${usd(fs.value_ask)} for asking now`;
 }
 
-module.exports = { createDecider, tableChoice, loadValueTable, RULES, DEFAULT_RULE, labelText, labelByRules, labelFromSignals, MAX_TEXT, explain, traceCandidates };
+module.exports = { createDecider, tableChoice, loadValueTable, RULES, DEFAULT_RULE, labelText, labelByRules, labelFromSignals, closedByCustomer, MAX_TEXT, explain, traceCandidates };

@@ -44,7 +44,9 @@ function world({ kind = 'dev', runId = 'run_dev_cycle', customer = null, scenari
   const w = { log: [] };
   const sc = {};
   for (const [id, lines] of Object.entries(scenarios)) sc[id] = script(w, lines);
-  w.twin = createTwin({ kind, runId, now: NOW, customer: customer ? script(w, customer) : script(w, ['Evet, buyrun.', 'Teşekkürler, şimdilik bu kadar.']), scenarioCustomers: sc });
+  // quoteTtlMs: the cycle's agent reads the wall clock while this twin's clock is pinned at NOW; with the default 24 h
+  // every quote was "expired" for the agent from 29.11 13:00 on and no scripted customer could buy.
+  w.twin = createTwin({ kind, runId, now: NOW, quoteTtlMs: 100 * 365 * 24 * 3600 * 1000, customer: customer ? script(w, customer) : script(w, ['Evet, buyrun.', 'Teşekkürler, şimdilik bu kadar.']), scenarioCustomers: sc });
   w.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
     const p = u.pathname.replace(/^\/api\/v1/, '');
