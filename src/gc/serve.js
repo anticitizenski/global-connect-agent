@@ -507,7 +507,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       c.agent = makeAgent({ client: c.client, llm: timedLLM(c), knowledge: holder,
         options: { devApproval: c.kind === 'dev' && opt.devApproval, maxTurns: opt.maxTurns, runNonce: `${String(c.runId).slice(0, 8)}-${processNonce}${c.state.resets ? `-r${c.state.resets}` : ''}`,
           onRunReset: ({ reason }) => { c.agentSawReset = reason; record(c, { action: 'agent_saw_run_reset', reason }); },
-          personaFor, agentVersion: opt.agentVersion, engineMapPath, ...(Array.isArray(opt.lessons) ? { lessons: opt.lessons } : {}), ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
+          personaFor, agentVersion: opt.agentVersion, engineMapPath, resetCheckMinMs: 5000, ...(Array.isArray(opt.lessons) ? { lessons: opt.lessons } : {}), ...(opt.replyTimeout ? { replyTimeoutMs: opt.replyTimeout * 1000 } : {}),
           // A run that carries its own scenario id (a judged run may): every call names it. If the server does not
           // take the id on /simulations/start, the agent calls without it (step scenario_rejected).
           ...(c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}),

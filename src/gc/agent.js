@@ -747,6 +747,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     } catch { return false; }
   }
 
+  // The check for an event below the highest sequence seen. A watcher that answers customers side by side
+  // (src/gc/events.js, lanes) handles most written messages after later bookkeeping events of the same page, so every
+  // message would cost one GET /runs/{id}/state (366 KB and 1.2 s on the 1,000-customer run of 29.11). With
+  // opt.resetCheckMinMs the read is shared by the events that ask at the same time and repeated at most that often;
+  // a reset is still noticed within that time, and the watcher's own loop checks the run state as well. 0 = every time.
+  let resetCheckAt = -Infinity, resetCheckFlight = null;
+  function checkRunResetPaced() {
+    const min = Number(opt.resetCheckMinMs) || 0;
+    if (!min) return checkRunReset();
+    if (resetCheckFlight) return resetCheckFlight;
+    if (Date.now() - resetCheckAt < min) return Promise.resolve(false);
+    resetCheckFlight = checkRunReset().finally(() => { resetCheckAt = Date.now(); resetCheckFlight = null; });
+    return resetCheckFlight;
+  }
+
   function step(mem, name, detail = {}) {
     const rec = { lead_id: mem.leadId, step: name, detail, at: new Date(opt.now()).toISOString(), agent_version: opt.agentVersion ?? null };
     mem.steps.push(rec);
@@ -3564,13 +3579,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // An event below the highest sequence already seen: reordered delivery, or a reset log that started again at 1.
     const evSeq = Number(ev?.sequence);
     if (Number.isFinite(evSeq)) {
-      if (evSeq < eventMaxSeq) await checkRunReset();
+      if (evSeq < eventMaxSeq) await checkRunResetPaced();
       eventMaxSeq = Math.max(eventMaxSeq, evSeq);
       runSeen.maxSeq = Math.max(runSeen.maxSeq, evSeq);
     }
     if (!leadId) return null;
     const mem = memoryFor(leadId);
-    mem.turnAsksTerms = false; // set again by respond() from the customer's own line
+    // Set again by respond() from the customer's own line. Only an event the agent acts on starts a new turn: a
+    // bookkeeping event of the same customer (handled beside a call or a written answer in flight) leaves it alone.
+    if (/^message\.|^eligibility(?:_request)?\.(?:approved|rejected)$/i.test(type)) mem.turnAsksTerms = false;
     mem.knowledge = mem.knowledge || await know();
     if (/opt_?out|consent\.(?:revoked|withdrawn)/i.test(type)) {
       const ch = data.channel ? (data.channel === 'call' ? 'voice' : data.channel) : 'all';
