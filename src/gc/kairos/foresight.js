@@ -83,6 +83,7 @@ function foresee(opts = {}) {
     Object.assign(g, labelSig[label] || {});
     g.n_turn = num(f.n_turn) + 1; g.turns_left = Math.max(0, num(f.turns_left) - 1);
     g.n_misses = s.n_misses; g.quote_open = s.quote_open; g.terms_presented = s.terms_presented; g.asked = s.asked;
+    if (s.budget === 'a' || s.budget === 'w') { g.budget_known = 1; g.budget_ge_price = s.budget === 'w' ? 1 : 0; }
     return g;
   };
   const pickHyp = u => { let x = u; for (const h of hyps) { x -= h.weight; if (x < 0) return h.id; } return hyps[hyps.length - 1].id; };

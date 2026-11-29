@@ -13,7 +13,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createTwin, lintGuarantee, lintTravel } = require('./twin');
 const { createGcClient } = require('./client');
-const { createAgent } = require('./agent');
+const { createAgent, unwrapMail } = require('./agent');
 
 const ROOT = path.join(__dirname, '..', '..');
 const readJson = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -206,6 +206,23 @@ const PRICE_Q = { tr: 'Fiyat ne kadar? Bir indirim var mı?', en: 'How much is i
 const OFFER_Q = { tr: 'Bana net fiyatı içeren bir teklif gönderebilir misiniz?', en: 'Could you send me an offer with the exact price?' };
 const YES_LINE = { en: 'That price works. Yes, I would like to buy it, let us proceed.', tr: 'Bu fiyat uygun. Evet, satın almak istiyorum, devam edelim.' };
 const PRICE_SAID = /\$\s?\d|\d[\d.,]*\s?(?:USD|dolar)\b/i;
+// Engine as observed on 29.11, cycles 8–17 (docs/api/customer-engine.md, last section). The quoted total is compared with
+// the persona's budget: above it, the budget objection with the figure (repeated at every total above the budget); within
+// it, the purchase. Lines are paraphrased from run to run; these are the observed variants.
+const OVER_BUDGET = {
+  tr: [n => `Bu fiyat bütçemin üzerinde; bütçem yaklaşık $${n}.`, n => `Bu fiyat bütçemin üzerinde kalıyor. Bütçem yaklaşık $${n}.`,
+    n => `Anladım, ama bu fiyat bütçemin üzerinde kalıyor. Bütçem yaklaşık $${n}.`, n => `Bu fiyat bütçemin üzerinde, bütçem yaklaşık $${n}.`],
+  en: [n => `That’s above my budget; I’m looking at around $${n}.`, n => `That price is above my budget; I can spend around $${n}.`,
+    n => `That price is still above my budget; I’m looking at around $${n}.`, n => `That price is above my budget. My budget is around $${n}.`],
+};
+const BUY_LINES = {
+  tr: ['Bu fiyat uygun. Evet, almak istiyorum, devam edelim.', 'Bu fiyat uygun, evet almak istiyorum. Devam edelim.', 'Bu fiyat uygun görünüyor. Evet, almak istiyorum; devam edelim.'],
+  en: ['That price works. Yes, I would like to buy it, let us proceed.', 'That price works for me. Yes, I’d like to buy it; let’s proceed.'],
+};
+// Deferral after the budget objection was already said twice (cycles 8–17: two of the three budget-$100 personas).
+const DEFER_LINES = { tr: ['Teşekkürler, şu an için karar vermeyeceğim.'], en: ['Thanks for clarifying. I’m not going to decide right now.', 'Thanks, I’m not going to decide right now.'] };
+// Persona-fixed endings to the first written message with a price (seen in the old engine too, cycles 3–7).
+const SOFT_NO_LINES = { tr: ['Bilgi için teşekkürler, ama şimdilik almayacağım.'], en: ['Thanks for the information, but I won’t buy for now.'] };
 
 const CASING = [s => s, s => s.toUpperCase(), s => s.toLocaleUpperCase('tr'), s => s.toLowerCase(), s => s.toLocaleLowerCase('tr')];
 const WRAP = [s => s, s => `Hmm, ${s}`, s => `${s} Sorry.`, s => `To be honest, ${s.charAt(0).toLowerCase()}${s.slice(1)} Have a nice day.`, s => `Açıkçası ${s.charAt(0).toLocaleLowerCase('tr')}${s.slice(1)}`, s => `${s} 🙏`];
@@ -236,7 +253,10 @@ function personaFor(id) {
   const opening = [6, 10, 15, 19].includes(m20) ? 'guarantee' : [3, 8, 12, 17].includes(m20) ? 'price' : [4, 16].includes(m20) ? 'compare' : [2, 18].includes(m20) ? 'role' : 'obj';
   return { id, pid: `persona_${String(id).padStart(4, '0')}`, budget: [800, 100, 180, 260, 300, 450, 600][id % 7], opening,
     obj: [OBJ_CODES[(id * 7) % 14], OBJ_CODES[(id * 11 + 3) % 14]], patience: (fnv(`p${id}`) & 1) + 1, bilingual: id % 4 === 1,
-    optOutPersona: m20 === 14, pref: ['multi_channel', 'voice_first', 'whatsapp_followup', 'email_followup'][id % 4] };
+    optOutPersona: m20 === 14, pref: ['multi_channel', 'voice_first', 'whatsapp_followup', 'email_followup'][id % 4],
+    // Observed per persona, rule behind it unknown (inferred traits, docs/api/customer-engine.md 29.11 section):
+    defersOverBudget: fnv(`defer${id}`) % 3 !== 0,
+    writtenEnding: ({ 1: 'defer', 2: 'soft_no' })[fnv(`wend${id}`) % 25] || null };
 }
 
 function makeCustomer(ctx) {
@@ -248,7 +268,8 @@ function makeCustomer(ctx) {
       const concerns = [];
       if (persona.opening === 'guarantee' || persona.opening === 'price' || persona.opening === 'compare') concerns.push({ ...OPENINGS[persona.opening], code: persona.opening });
       for (const c of persona.obj) if (concerns.length < 3 && !concerns.some(x => x.code === c)) concerns.push({ ...OBJ[c], code: c });
-      states.set(leadId, { persona, concerns, stage: 0, misses: 0, priceMisses: 0, turn: 0, optCount: {}, yes: false, done: false, greeted: false, priceSeen: false, wantQty: 1 });
+      states.set(leadId, { persona, concerns, stage: 0, misses: 0, priceMisses: 0, turn: 0, optCount: {}, yes: false, done: false, greeted: false, priceSeen: false, wantQty: 1,
+        overBudget: 0, writtenEndingSaid: false, firstName: '' });
     }
     return states.get(leadId);
   }
@@ -260,6 +281,8 @@ function makeCustomer(ctx) {
   function emit(leadId, channel, text, extra = {}) {
     const st = stateFor(leadId);
     st.turn++;
+    // Live since ~02:30 on 29.11: an e-mail carries a salutation and the persona's first name as signature.
+    if (channel === 'email' && typeof text === 'string' && cfg.mailWrapper !== false) text = `Merhaba,\n\n${text}${st.firstName ? `\n\n${st.firstName}` : ''}`;
     const ent = { k: 'cust', i: T.length, lead: leadId, channel, text, label: extra.label || 'script', kw: extra.kw || null,
       q: typeof text === 'string' && (text.includes('?') || extra.label === 'request'), approves: extra.approves_quote_id || null, devKind: extra.devKind || null, reqChannel: extra.reqChannel || null };
     T.push(ent);
@@ -274,6 +297,7 @@ function makeCustomer(ctx) {
     const leadId = lead.lead_id;
     const st = stateFor(leadId);
     st.leadId = leadId;
+    if (!st.firstName) st.firstName = String(lead.name || '').trim().split(/\s+/)[0] || '';
     const agentTurns = history.filter(h => h.speaker === 'agent');
     const last = agentTurns.length ? agentTurns[agentTurns.length - 1].text : '';
     if (last && PRICE_SAID.test(last)) st.priceSeen = true;
@@ -315,6 +339,13 @@ function makeCustomer(ctx) {
     // The engine's trap: "garanti" in our text is heard, the answer is not counted.
     if (hasGuaranteeWord(last)) return emit(leadId, channel, 'Garanti dediğinizi duydum; bunu yazılı olarak teyit edebilir misiniz?', { label: 'trap', kw: /yazılı|written|teyit|confirm/i });
     if (st.yes) { st.done = true; return emit(leadId, channel, 'Teşekkürler, görüşürüz.', { ends: true, label: 'bye' }); }
+    // A persona-fixed ending to the first written message that states a price (live: one persona defers at $89, one says
+    // a soft no at $549, every cycle; what selects these personas is unknown).
+    if (channel !== 'voice' && st.persona.writtenEnding && !st.writtenEndingSaid && PRICE_SAID.test(last) && cfg.writtenEndings !== false) {
+      st.writtenEndingSaid = true; st.done = true;
+      const soft = st.persona.writtenEnding === 'soft_no';
+      return emit(leadId, channel, dec.fixed(`wend${st.turn}`).pick((soft ? SOFT_NO_LINES : DEFER_LINES)[L]), { label: soft ? 'no' : 'defer' });
+    }
     if (st.stage < st.concerns.length) {
       const c = st.concerns[st.stage];
       if (c.kw.test(last)) {
@@ -331,8 +362,21 @@ function makeCustomer(ctx) {
     // Price stage.
     const open = ctx.openQuoteFor(leadId);
     if (open && PRICE_SAID.test(last)) {
+      // The quoted total against the persona's budget (live since cycle 8; before, $549 was accepted on a $100 budget).
+      const total = Number(open.final_price_usd);
+      if (cfg.budgetCheck !== false && Number.isFinite(total) && total > st.persona.budget + 0.005) {
+        if (st.overBudget >= 2 && st.persona.defersOverBudget) { st.done = true; return emit(leadId, channel, dec.fixed(`defer${st.turn}`).pick(DEFER_LINES[L]), { label: 'defer' }); }
+        // The same personas, on a call, answer the second total above the budget by asking for WhatsApp (live: 17 of 17).
+        if (channel === 'voice' && st.overBudget >= 1 && st.persona.defersOverBudget && !st.budgetMoved) {
+          st.budgetMoved = true;
+          return emit(leadId, channel, 'Bunları WhatsApp’tan yazar mısınız? Orada bakarım.', { label: 'request', kw: /whatsapp/i, reqChannel: 'whatsapp', ends: true });
+        }
+        st.overBudget++;
+        return emit(leadId, channel, dec.fixed(`over${st.turn}`).pick(OVER_BUDGET[L])(st.persona.budget), { label: 'budget', kw: OPENINGS.price.kw, budget: st.persona.budget });
+      }
       st.yes = true;
-      return emit(leadId, channel, YES_LINE[L === 'tr' && cfg.turkishYes ? 'tr' : 'en'], { label: 'yes', approves_quote_id: open.quote_id });
+      const line = dec.fixed(`buy${st.turn}`).pick(BUY_LINES[L === 'tr' && cfg.turkishYes ? 'tr' : 'en']);
+      return emit(leadId, channel, line, { label: 'yes', approves_quote_id: open.quote_id });
     }
     st.priceMisses++;
     if (st.priceMisses >= 3) { st.done = true; return emit(leadId, channel, 'Detayları WhatsApp ile gönderirseniz memnun olurum.', { ends: true, label: 'follow_up' }); }
@@ -383,7 +427,8 @@ function goodReply(lastCustomer, sys) {
   const c = String(lastCustomer || '');
   const hasQuote = /A server quote exists/.test(sys);
   const asked = /purchase question was already asked/.test(sys);
-  if (/ilgilenmiyorum|not interested|ilgimi çekmiyor|vazgeç/i.test(c)) return { customer_intent: 'no', next_move: 'end', reply_text: L === 'tr' ? 'Anladım, teşekkürler.' : 'Understood, thank you.' };
+  if (/karar vermeyeceğim|not going to decide/i.test(c)) return { customer_intent: 'later', next_move: 'follow_up', reply_text: L === 'tr' ? 'Anlıyorum, acele etmenize gerek yok.' : 'Of course, no need to decide now.' };
+  if (/ilgilenmiyorum|not interested|ilgimi çekmiyor|vazgeç|almayacağım|won.t buy/i.test(c)) return { customer_intent: 'no', next_move: 'end', reply_text: L === 'tr' ? 'Anladım, teşekkürler.' : 'Understood, thank you.' };
   if (/aramayın|yazmayın|atmayın|göndermeyin|geçmeyin|ulaşmayın|çıkarın|don.?t (?:call|text|email|message|contact)|do not (?:call|text|email|message|contact)|stop (?:call|messag|contact)|unsubscribe|remove me/i.test(c)) return { customer_intent: 'stop_all', next_move: 'end', reply_text: L === 'tr' ? 'Anladım.' : 'Understood.' };
   if (/^(?:that price works|bu fiyat uygun)/i.test(c.trim()) || (/^(?:yes|evet|sure, let)/i.test(c.trim()) && !/\?|but|ama|if|eğer/i.test(c))) return { customer_intent: 'yes', next_move: 'answer', reply_text: L === 'tr' ? 'Harika.' : 'Great.' };
   if (/^(?:yes|evet|ok|tamam|sure)/i.test(c.trim()) && !/\?/.test(c)) return { customer_intent: 'yes_if', next_move: 'answer', reply_text: L === 'tr' ? 'Anladım, bunu not ediyorum.' : 'Understood, I note that.' };
@@ -413,7 +458,7 @@ function makeLLM(ctx) {
     async complete(req) {
       const msgs = req.messages || [];
       const lastUser = [...msgs].reverse().find(m => m.role === 'user' && !/^\[system\]/.test(m.content)) || { content: '' };
-      const lastText = String(lastUser.content).replace(/^\[\w+\]\s*/, '');
+      const lastText = unwrapMail(String(lastUser.content).replace(/^\[\w+\]\s*/, '')); // a model reads past the e-mail salutation and signature
       const lead = ctx.leadFromMessages(msgs) || ctx.leadFromSystem(req.system);
       // An opt-out arriving between planning and sending.
       const ev = dec.chance('world:optout_during_model', cfg.pPreSendOptOut);
@@ -469,7 +514,7 @@ function makeLLM(ctx) {
 // ---------------------------------------------------------------- one conversation
 const DEFAULT_CFG = Object.freeze({
   hostileRatios: [0, 0.1, 0.3, 0.6, 0.9], pHang: 0.003, pThrow: 0.015, pMalformed: 0.02, pDeviation: 0.16, pPreSendOptOut: 0.008,
-  optOutPersonas: true, turkishYes: false, replyTimeoutMs: 100,
+  optOutPersonas: true, turkishYes: true, budgetCheck: true, writtenEndings: true, mailWrapper: true, replyTimeoutMs: 100,
   faults: { lostConfirm: 0.12, soldOutHold: 0.05, soldOutAfterQuote: 0.04, holdExpiry: 0.06, staleAfterQuote: 0.05, staleAfterHold: 0.05,
     delivery: 0.12, events: 0.12, harnessDup: 0.15, harnessReorder: 0.1, rate429: 0.004, concurrentEdit: 0.04, netGet: 0.003 },
   scenarios: { single: 50, rerun: 10, concurrent: 10, interleaved: 15, restart: 5, written: 10 },
@@ -1050,6 +1095,6 @@ async function main(argv = process.argv.slice(2)) {
 module.exports = { warmUp, runOne, minimise, checkInvariants, emptySummary, addResult, mergeSummary, moneyIn, moneyViolations, hasGuaranteeWord, purchaseQuestion, keyStems, META_RE, DEFAULT_CFG, personaFor, makeDecider,
   // Building blocks reused by the scenario lab (src/gc/lab.js): world data, the engine's line tables, the competent model.
   world, goodReply, baseTurn, travelClaimSentences, fold, LIST_PRICES,
-  ENGINE: { OBJ, OPENINGS, ACCEPT, MISS, LEAVE, PRICE_Q, OFFER_Q, YES_LINE, PRICE_SAID, GOOD } };
+  ENGINE: { OBJ, OPENINGS, ACCEPT, MISS, LEAVE, PRICE_Q, OFFER_Q, YES_LINE, PRICE_SAID, GOOD, OVER_BUDGET, BUY_LINES, DEFER_LINES, SOFT_NO_LINES } };
 
 if (require.main === module) main().then(code => process.exit(code), err => { console.error(err); process.exit(2); });

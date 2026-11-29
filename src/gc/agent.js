@@ -1582,6 +1582,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       features: Object.freeze(kairosFeatures(mem, mc, channel)),
       quote: mem.quote ? { quote_id: mem.quote.quote_id, total_usd: quoteView(mem.quote, mem.knowledge)?.finalNum ?? null } : null,
       lang: mem.language || null, leadName: K.nameOf(mem.lead), customerTextEn,
+      budgetUsd: typeof mem.facts?.budget_usd === 'number' ? mem.facts.budget_usd : null,
     };
     let res;
     try { res = await deadline(Promise.resolve().then(() => dc.decide(ctx)), opt.deciderTimeoutMs ?? DECIDER_TIMEOUT_MS); }

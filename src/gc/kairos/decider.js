@@ -235,7 +235,7 @@ function createDecider(opts = {}) {
       if (chosen && fs.ask_move === move) { const rest = 1 - mix[0]; for (let i = 1; i < mix.length; i++) mix[i] = rest > 0 ? (mix[i] * (1 - p)) / rest : 0; mix[0] = p; }
       const predLabel = T.LABELS[mix.indexOf(Math.max(...mix))];
       const ns = T.ruleNext(s0, move || 'answer', predLabel);
-      const line = T.lineFor(twin, predLabel, ns.stage, ns.n_misses);
+      const line = T.lineFor(twin, predLabel, ns.stage, ns.n_misses, { state: s0.budget, usd: Number(ctx.budgetUsd) });
 
       const runId = ctx.runId || 'run';
       const record = {

@@ -1,7 +1,10 @@
 'use strict';
 // Kairos customer model ("local twin"): a table learned from corpus rows (README §2), not hand-written.
 //
-//   state = (stage, n_misses capped at 2, quote_open, terms_presented, asked)
+//   state = (stage, n_misses capped at 2, quote_open, terms_presented, asked, budget)
+//   budget = u (no budget known or no price) | a (the total on the table is above the stated budget) | w (within it):
+//   since 29.11 the organizers' customer compares the quoted total with its budget, so this decides the reply.
+//   The key carries the budget only when it is known (`stage|m|qta|a`), so tables keyed before keep their keys.
 //   cell  = state × agent move → Dirichlet posterior over the customer's next line label (LABELS)
 //   trans = state × move × label → counts of the next decision point's state
 //
@@ -21,6 +24,7 @@ const STAGES = Object.freeze(['opening', 'question', 'objection', 'price', 'afte
 const LI = Object.fromEntries(LABELS.map((l, i) => [l, i]));
 const DEFAULT_PATH = path.join(__dirname, 'twin.json');
 const ALPHA = { global: 1, move: 4, cell: 4, hyp: 6 };
+const STATE_KEY = 'stage|misses|quote_open terms_presented asked[|budget a or w]';
 const LEAVE_LABELS = new Set(['no', 'bye', 'silent']);
 
 // Typical customer lines per label. Turkish text from the customer engine's own tables (src/gc/fuzz.js ENGINE,
@@ -62,13 +66,20 @@ function stageOf(f = {}) {
   if (num(f.n_turn) <= 1) return 'opening';
   return 'question';
 }
-function stateOf(f = {}) {
-  return { stage: stageOf(f), n_misses: Math.max(0, Math.min(2, Math.round(num(f.n_misses)))), quote_open: flag(f.quote_open), terms_presented: flag(f.terms_presented), asked: flag(f.asked) };
+// Budget state from the agent's features: budget_known and budget_ge_price (1 fits, 0 above, 0.5 unknown).
+function budgetOf(f = {}) {
+  if (!flag(f.budget_known) || f.budget_ge_price === undefined || f.budget_ge_price === null) return 'u';
+  const g = num(f.budget_ge_price);
+  return g >= 0.75 ? 'w' : g <= 0.25 ? 'a' : 'u';
 }
-const keyOf = s => `${s.stage}|${s.n_misses}|${s.quote_open}${s.terms_presented}${s.asked}`;
+function stateOf(f = {}) {
+  return { stage: stageOf(f), n_misses: Math.max(0, Math.min(2, Math.round(num(f.n_misses)))), quote_open: flag(f.quote_open), terms_presented: flag(f.terms_presented), asked: flag(f.asked), budget: budgetOf(f) };
+}
+const coarseKeyOf = s => `${s.stage}|${s.n_misses}|${s.quote_open}${s.terms_presented}${s.asked}`;
+const keyOf = s => (s.budget === 'a' || s.budget === 'w' ? `${coarseKeyOf(s)}|${s.budget}` : coarseKeyOf(s));
 function parseKey(k) {
-  const [stage, m, b] = k.split('|');
-  return { stage, n_misses: Number(m), quote_open: Number(b[0]), terms_presented: Number(b[1]), asked: Number(b[2]) };
+  const [stage, m, b, bud] = k.split('|');
+  return { stage, n_misses: Number(m), quote_open: Number(b[0]), terms_presented: Number(b[1]), asked: Number(b[2]), budget: bud === 'a' || bud === 'w' ? bud : 'u' };
 }
 
 // Rule transition: used when the corpus has no observed next state for (state, move, label).
@@ -218,7 +229,7 @@ function fitTwin(rows, { k = 5, alpha = ALPHA, holdout = 0.2 } = {}) {
   const twin = {
     version: 1, kind: 'kairos_twin', fitted_at: new Date().toISOString(),
     trained_on: { rows: all.length, asks: all.filter(r => r.move === 'ask_to_buy' || r.asked_now).length, families: famKeys.length, convs: new Set(all.map(r => r.conv_id)).size },
-    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha },
+    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha }, state_key: STATE_KEY,
     ...countTables(all),
     label_signals: labelSignals(all),
     lines: topLines(all),
@@ -330,7 +341,7 @@ function twinFromFamilies(fams, keys, { k = 5, alpha = ALPHA } = {}) {
   const twin = {
     version: 1, kind: 'kairos_twin', fitted_at: new Date().toISOString(),
     trained_on: { rows: tot.rows, asks: tot.asks, families: keys.length, convs: tot.convs },
-    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha },
+    labels: LABELS, moves: MOVES, stages: STAGES, alpha: { ...alpha }, state_key: STATE_KEY,
     cells: tot.cells, moves: tot.moves, glob: tot.glob, trans: tot.trans, label_signals: lsig, lines: {}, hypotheses: [], metrics: {},
   };
   if (keys.length >= 2) {
@@ -426,7 +437,10 @@ function cellProbs(twin, state, move, hyp = null) {
   const a = twin.alpha || ALPHA;
   const k = typeof state === 'string' ? state : keyOf(state);
   const mp = moveProbs(twin, move);
-  const g = probsFrom(((twin.cells || {})[k] || {})[move], mp, a.cell);
+  // Back-off: the same state without the budget (a twin fitted before the budget state has only these), then the move.
+  const ck = k.split('|').slice(0, 3).join('|');
+  const coarse = ck !== k && ((twin.cells || {})[ck] || {})[move] ? probsFrom(twin.cells[ck][move], mp, a.cell) : mp;
+  const g = probsFrom(((twin.cells || {})[k] || {})[move], coarse, a.cell);
   if (!hyp) return floor(g);
   // The type's reply to this move, backed off to the type's replies overall, then to everyone's reply to this move.
   const hg = probsFrom(hyp.glob, probsFrom(twin.glob, null, a.global), a.move);
@@ -439,12 +453,15 @@ function cellCount(twin, state, move) { return sum(((twin.cells || {})[typeof st
 
 function sampleIdx(p, u) { let x = u; for (let i = 0; i < p.length; i++) { x -= p[i]; if (x < 0) return i; } return p.length - 1; }
 function nextState(twin, state, move, label, u = 0.5) {
-  const t = (twin.trans || {})[`${keyOf(state)}#${move}#${label}`];
+  const full = (twin.trans || {})[`${keyOf(state)}#${move}#${label}`];
+  // A twin fitted before the budget state has its transitions keyed without it: the budget state is carried over.
+  const t = full || (state.budget === 'a' || state.budget === 'w' ? (twin.trans || {})[`${coarseKeyOf(state)}#${move}#${label}`] : null);
+  const carry = n => (full || !state.budget ? n : { ...n, budget: state.budget });
   if (t) {
     const ks = Object.keys(t).sort(); const tot = ks.reduce((s, k) => s + t[k], 0);
     let x = u * tot;
-    for (const k of ks) { x -= t[k]; if (x < 0) return parseKey(k); }
-    return parseKey(ks[ks.length - 1]);
+    for (const k of ks) { x -= t[k]; if (x < 0) return carry(parseKey(k)); }
+    return carry(parseKey(ks[ks.length - 1]));
   }
   return ruleNext(state, move, label);
 }
@@ -469,7 +486,13 @@ function hypotheses(twin, history = []) {
   return hs.map((h, i) => ({ id: h.id, label: h.label, weight: round(w[i] / z, 4) }));
 }
 
-function lineFor(twin, label, stage = null, misses = 0) {
+// The customer's budget objection (engine of 29.11), used when the predicted objection meets a total above the budget.
+const OVER_BUDGET_LINE = { tr: 'Bu fiyat bütçemin üzerinde; bütçem yaklaşık $', en: 'That’s above my budget; I’m looking at around $' };
+function lineFor(twin, label, stage = null, misses = 0, budget = null) {
+  if (label === 'objection' && budget && budget.state === 'a') {
+    const n = Number.isFinite(budget.usd) && budget.usd > 0 ? `${budget.usd}.` : '…';
+    return { tr: OVER_BUDGET_LINE.tr + n, en: OVER_BUDGET_LINE.en + n };
+  }
   const fitted = twin && twin.lines && twin.lines[label];
   const base = fitted || (stage && STAGE_LINES[stage] && STAGE_LINES[stage][label]) || LINES[label] || LINES.ack;
   if (!fitted && misses > 0 && (label === 'question' || label === 'objection')) return { tr: MISS_LINE.tr + base.tr, en: MISS_LINE.en + base.en };
@@ -520,7 +543,7 @@ async function main(argv) {
   return 0;
 }
 
-module.exports = { LABELS, MOVES, STAGES, LINES, LEAVE_LABELS, stageOf, stateOf, keyOf, parseKey, ruleNext, fitTwin, fitTwinFiles, baseFamily, loadTwin, cellProbs, cellCount, moveProbs,
+module.exports = { LABELS, MOVES, STAGES, LINES, LEAVE_LABELS, stageOf, stateOf, budgetOf, keyOf, coarseKeyOf, parseKey, ruleNext, fitTwin, fitTwinFiles, baseFamily, loadTwin, cellProbs, cellCount, moveProbs,
   step, nextState, hypotheses, lineFor, sampleIdx, readRows, expandGlob, fnv, DEFAULT_PATH };
 
 if (require.main === module) main(process.argv.slice(2)).then(c => { process.exitCode = c; }, err => { console.error(err); process.exitCode = 1; });
