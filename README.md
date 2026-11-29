@@ -14,8 +14,8 @@ experiments and are not shipped.
 
 | What | Result | Source |
 |---|---|---|
-| 10 open scenarios, live sandbox, morning of 29.11 | **10 / 10 in twelve measuring cycles in a row**, zero entries in the violations log | [night-report.md](docs/evidence/night-report.md) |
-| Orders in a run of 25 synthetic customers | 18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
+| 10 open scenarios, live sandbox, morning of 29.11 | **10 / 10 in thirteen measuring cycles in a row**, zero entries in the violations log | [night-report.md](docs/evidence/night-report.md) |
+| Orders in a run of 25 synthetic customers | 17–18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
 | The road there, same 10 scenarios | 10 / 10 (28.11 18:33) → 3 / 10 right after the organizers changed the lead API, zero violations: no consent data, no contact → 8 / 10 → 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json), [before migration](docs/evidence/open-scenarios-2152-before-api-migration.json) |
 | Tests (offline, against a local twin of the sandbox) | 1,163 green, under a minute | `npm test` |
 | Self-play arena, about 770 rounds overnight | pass rate 77 % → 85 % → 94 % as the failures it found were fixed in code (more than twenty, each with a test) | [night-report.md](docs/evidence/night-report.md) |
