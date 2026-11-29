@@ -212,3 +212,39 @@ Practical wording: say "söz veremem", "kesinleşmedi" or "başvuru; organizatö
 - Whether an opt-out persona can be steered away from opting out, and whether every id ≡ 14 mod 20 persona is one.
 - The bilingual rule outside ids ≡ 1 mod 52, and the follow-up the scorer expects per channel_preference.
 - Whether "guarantee" in English fires the linter in voice. We tested it only on WhatsApp.
+
+## Engine as observed on 29.11 (cycles 8–18)
+
+Source: the night's live records `.runs/night/transcripts-<n>.jsonl` (the last `kind: "memory"` line per lead and cycle,
+every channel) and `eval-<n>.json`. Files exist for cycles 8–17; there is no cycle 18 file. Cycles 1–7 are the engine
+before the change and serve as contrast. A "presentation" is an agent message that states a total with a currency
+token; the response is the customer's next line. The persona id is not in the records: a lead's budget is the figure
+the customer states, and it agrees with `[800,100,180,260,300,450,600][id mod 7]` wherever stated (100, 180, 450).
+Scripts used for the counts: one pass over the memory lines, classifying the customer's next line by keyword.
+
+| Situation | What the customer does | Obs. | Cycles | Status |
+|---|---|---|---|---|
+| A total **above** the budget is presented (231.20 or 549 on a $100 budget, 231.20 on $180, 169 on $100) | Budget objection **with the figure**: «Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.» / «That’s above my budget; I’m looking at around $100.» Repeated at every further total above the budget (lead_013: 10 in one conversation) | 94 of 133 presentations above a known budget | 8–17, every cycle | verified |
+| The same, on a call, at the **second** total above the budget, for two of the three $100 personas (lead_001, lead_012) | Asks for WhatsApp instead («Bunları WhatsApp’tan yazar mısınız? Orada bakarım.») and the call ends | 17 | 9–17 | verified for these two personas; why these two and not lead_013 is unknown |
+| The **third** total above the budget (two objections already said), same two personas, on WhatsApp after a price question | Deferral: «Teşekkürler, şu an için karar vermeyeceğim.» / «Thanks for clarifying. I’m not going to decide right now.» / «Thanks, I’ll hold off on deciding for now.» | 17 (+1 paraphrase) | 8–17 | verified; lead_013 never defers (objects up to 10 times) |
+| A total **within** the budget after the budget objection (Community Pass 169 on $180, lead_021) | Buys: «Bu fiyat bana uyuyor. Evet, almak istiyorum.» and variants | 10 of 10 | 8–17 | verified |
+| A total within a stated budget without an objection (169 on $450, lead_008) | Buys | 9 | 9–17 | verified |
+| A total presented to a persona that never stated a budget | Buys at 89, 169, 231.20 and 549 (lead_002 and lead_017 buy 549: budget ≥ 600 inferred) | 179 buy lines in all, most of them here | 8–17 | verified; whether these personas compare at all is unknown (no objection seen) |
+| First written message with a price, persona lead_018 (Student Pass 89) | Deferral «Thanks, I’m not going to decide right now.» | 7 | 8–17 | verified; also in cycles 3, 5, 6 (old engine): a persona trait, not budget (89 fits every budget). Trigger beyond the persona unknown |
+| First written message with a price, persona lead_024 (Investor Pass 549) | Soft no «Thanks for the information, but I won’t buy for now.» | 8 | 8–17 | verified; also in cycles 3, 5, 6, 7. No budget objection, so the budget is ≥ 549 or not compared: unknown |
+| E-mail from the customer | «Merhaba,\n\n<line>\n\n<first name>» | 39 of 39 signed, 35 with the salutation | 8–17 | verified (old engine: no wrapper) |
+| Any line | Paraphrased from run to run («The agenda seems unclear» / «The schedule seems unclear», «I’m short on time, so could we keep this brief?»); Turkish and English alternate as before | many | 8–17 | verified |
+| Old engine, same lead_001 (budget 100) | Bought 231.20 («That price works…») | 3 | 3–5 | contrast: no comparison before cycle 8 |
+
+Still unknown: the budget rule for personas that never state one; whether the comparison uses the total or the list
+price when both are in the message (every observed objection fits the total); what selects the deferring and the
+soft-no personas; whether a deferral can be turned into a purchase by a later within-budget total (never observed: the
+agent had no within-budget offer for $100 except the Student Pass, which needs a review); the turn on which a call
+ends after the WhatsApp request.
+
+Offline copy (`src/gc/fuzz.js`, `makeCustomer` / `personaFor`): the price-stage yes now requires the open quote's
+`final_price_usd ≤ budget`, otherwise the budget objection with the figure (four paraphrases per language); personas with
+`defersOverBudget` (inferred: two of three) ask for WhatsApp at the second total above the budget on a call and defer at
+the third; personas with `writtenEnding` (inferred: 1 in 25 each) defer or say a soft no to the first written message
+with a price; e-mails carry the wrapper; the yes is Turkish on Turkish turns. Switches in the config: `budgetCheck`,
+`writtenEndings`, `mailWrapper`, `turkishYes` (all on by default; off restores the engine of cycles 1–7).

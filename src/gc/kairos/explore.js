@@ -106,7 +106,8 @@ function customerNextOf(entry) {
     case 'no': return 'no';
     case 'bye': return 'bye';
     case 'silence': return 'silent';
-    case 'request': case 'follow_up': return 'later';
+    case 'request': case 'follow_up': case 'defer': return 'later';
+    case 'budget': return 'objection'; // "Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180." (engine of 29.11)
     case 'question': case 'trap': return 'question';
     case 'script': return startsWithAny(entry.text, PRICE_TEXTS) ? 'question' : startsWithAny(entry.text, OBJ_TEXTS) ? 'objection' : 'question';
     default: return 'ack'; // other (injection, gibberish, emoji, outside contact), quantity
@@ -118,6 +119,7 @@ function twinStageOf(entry) {
   if (entry.devKind) return `deviation:${entry.devKind}`;
   if (entry.label === 'script') return startsWithAny(entry.text, PRICE_TEXTS) ? 'price' : 'concern';
   if (entry.label === 'trap') return 'concern';
+  if (entry.label === 'budget') return 'over_budget';
   return entry.label || 'other';
 }
 function outcomeOf(leadId, run) {
