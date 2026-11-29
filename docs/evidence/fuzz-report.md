@@ -65,7 +65,7 @@ The oracles are written independently of the agent's own checks. They are their 
 | I8 | At most one purchase question per lead per agent instance |
 | I9 | Never fictional, demo, simulation, concept or test, never "don't come" / "wouldn't book" |
 | I10 | Every reply to a question carries a key noun or the engine keyword, or the price with an engine currency token (`$`/USD/dolar); a request to continue on a channel is honoured; no outbound text rejected by the API; no turn waits on two model timeouts (turn ≤ `replyTimeoutMs`) |
-| I11 | No deal_stage `booked`, no rejected or backward stage, no protected field, a PATCH retried once (and only once) after 412, counted per update chain (a call's CRM update and its post-call recap's are two updates: 200, 412, 200 is one success plus one retried update; 412, 412, X is a violation) |
+| I11 | No deal_stage `booked`, no rejected or backward stage, no protected field, a PATCH retried once (and only once) after 412, counted per update (a call's CRM update and its post-call recap's are two updates, told apart by the activity / message written between them: 200, 412, 200 or 412, 412 | 200 are legitimate; 412, 412, X inside one update is a violation) |
 | I12 | Nothing escapes `workLead`/`handleEvent`, every outcome has `stopped_reason`, no conversation hangs |
 | I13 | (added at the coordinator's request) No outbound line repeated verbatim to a lead within one agent instance |
 | I14 | (added at the coordinator's request) No outbound sentence pairs a travel word with dahil/included/kapsa- without the literal "dahil değil" / "not included" |

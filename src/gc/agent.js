@@ -3279,9 +3279,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         const h = hardStop(t);
         if (h === 'stop_all') { closeChannel(mem, 'all', 'customer_opt_out'); mem.customerStopped = true; mem.stopSeen = true; }
         else if (h === 'stop_channel') { closeChannel(mem, channel, 'customer_opt_out'); mem.customerStopped = true; mem.stopSeen = true; }
-        else if (h === 'no' || (!h && (classifyIntent(t, channel).intent === 'no' || (B.declineIn(t) && !t.includes('?'))))) { mem.saidNo = true; mem.saidNoByCustomer = true; }
+        const staleNo = h === 'no' || (!h && (classifyIntent(t, channel).intent === 'no' || (B.declineIn(t) && !t.includes('?'))));
+        if (staleNo) { mem.saidNo = true; mem.saidNoByCustomer = true; }
         // A stop or a no that arrived out of order is written to the CRM at once (not only kept in this process's memory).
-        if (h || mem.saidNo) { if (!mem.lead) { try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err?.code ?? null, after: 'stale' }); } } await updateCrm(mem, { conversation: channel }); }
+        if (h || staleNo) { if (!mem.lead) { try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err?.code ?? null, after: 'stale' }); } } await updateCrm(mem, { conversation: channel }); }
         return { lead_id: leadId, action: 'stale' };
       }
       mem.lastInboundSeq = seq;

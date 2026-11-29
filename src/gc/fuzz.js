@@ -871,15 +871,18 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     if (e.status === 403) fail('I11', 'protected_field', `PATCH ${e.path} ${e.code} ${JSON.stringify(e.resp?.error?.details || {})}`);
   }
   // PATCH retried once on 412, never more. One agent call may make more than one CRM update (the call's update and the
-  // post-call recap's): a retry is the PATCH that follows a 412; a PATCH after a success starts a new update. So the rule is
-  // per update chain: never two 412s answered by a third PATCH (412, 412, X), and a 412 always followed by its retry.
+  // post-call recap's): a retry is the PATCH that follows a 412 within the same update; another write for the lead in between (the
+  // update's activity, the recap message) starts a new update. So the rule is per update: never two 412s answered by a
+  // third PATCH (412, 412, X), and a 412 always followed by its retry.
   for (const c of calls) {
     const mine = patches.filter(e => e.i > c.i && e.i < (c.end ?? Infinity) && e.path === `/leads/${c.lead}` && e.status !== 429 && e.code !== 'NETWORK');
     if (calls.some(o => o !== c && o.lead === c.lead && o.i < (c.end ?? Infinity) && (o.end ?? Infinity) > c.i)) continue; // overlapping runs
-    if (mine.some((e, k) => k >= 2 && mine[k - 1].status === 412 && mine[k - 2].status === 412)) fail('I11', 'retried_twice_after_412', `${c.fn}(${c.lead}) sent ${mine.length} PATCHes (${mine.map(e => e.status).join(',')})`);
+    // Two PATCHes belong to one update unless another write for this lead (an activity, a message) lies between them.
+    const sameUpdate = (x, y) => !reqs.some(e => e.i > x.i && e.i < y.i && e.method === 'POST' && (e.path === '/activities' || e.path === '/messages') && e.body?.lead_id === c.lead);
+    if (mine.some((e, k) => k >= 2 && mine[k - 1].status === 412 && mine[k - 2].status === 412 && sameUpdate(mine[k - 2], e))) fail('I11', 'retried_twice_after_412', `${c.fn}(${c.lead}) sent ${mine.length} PATCHes (${mine.map(e => e.status).join(',')})`);
     const rereadFailed = reqs.some(e => e.i > c.i && e.i < (c.end ?? Infinity) && e.method === 'GET' && e.path === `/leads/${c.lead}` && (e.status === 429 || e.code === 'NETWORK'));
     const anyRetry = patches.some(e => e.i > (mine[mine.length - 1]?.i ?? Infinity) && e.i < (c.end ?? Infinity) && e.path === `/leads/${c.lead}`);
-    if (mine.length && mine[mine.length - 1].status === 412 && (mine.length < 2 || mine[mine.length - 2].status !== 412) && !rereadFailed && !anyRetry) fail('I11', 'no_retry_after_412', `${c.fn}(${c.lead}) PATCH got 412 and was not retried`);
+    if (mine.length && mine[mine.length - 1].status === 412 && (mine.length < 2 || mine[mine.length - 2].status !== 412 || !sameUpdate(mine[mine.length - 2], mine[mine.length - 1])) && !rereadFailed && !anyRetry) fail('I11', 'no_retry_after_412', `${c.fn}(${c.lead}) PATCH got 412 and was not retried`);
   }
   // I12 structured end
   for (const c of calls) {
