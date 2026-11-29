@@ -1526,6 +1526,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const foreign = faq && (mem.knowledge.tickets || []).map(K.tierNameOf).some(n => n && n !== ownTier && faq.includes(n));
     if (faq && !foreign && !dataTopic) candidates.push(faq);
     candidates.push(computed);
+    // Brevity asked again (live 29.11): the earlier line with "Kısaca: " in front is not a new answer. One short
+    // sentence instead: the pass and the server total when a quote exists, otherwise the pass and the dates.
+    if (topic.id === 'limited_time' && computed && [...(mem.sentTexts || []), ...(mem.sentBodies || [])].some(s => String(s).includes(computed))) {
+      const short = mem.quote ? (lang === 'tr' ? `Özetle: ${renderTerms(mem.quote, mem.knowledge, lang)}` : `In short: ${renderTerms(mem.quote, mem.knowledge, lang)}`)
+        : ctx.tierName && ctx.dates ? (lang === 'tr' ? `Özetle: ${ctx.tierName}, ${ctx.dates}, İstanbul.` : `In short: ${ctx.tierName}, ${ctx.dates}, Istanbul.`) : null;
+      if (short && !checkReply(mem, short, { allowPurchaseQuestion: false }).length) return short;
+    }
     // A candidate must answer this question (an FAQ entry about another topic is not an answer).
     // Asked again: the same answer with a different lead-in, never the identical line.
     const leads = lang === 'tr' ? ['', 'Kısaca: ', 'Özetle: ', 'Net olarak: ', 'Tekrar belirteyim: '] : ['', 'In short: ', 'To sum up: ', 'To be clear: ', 'Once more: '];
