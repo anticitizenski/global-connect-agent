@@ -300,7 +300,11 @@ const CLAIMS = Object.freeze([
     /\b(?:flight|airfare|air ticket|hotel|accommodation|lodging|visa|travel|transport)\w*[^.?!]{0,40}\b(?:included|covered|comes with|part of the (?:ticket|pass)|provided|free)\b/i,
     /\b(?:includes?|including|covers?|comes with)\b[^.?!]{0,40}\b(?:flight|airfare|hotel|accommodation|lodging|visa)/i,
     /(?:uçuş|uçak|otel|konaklama|vize|ulaşım|seyahat)\p{L}*[^.?!]{0,30}(?:dahil|kapsam\p{L}*|karşılan\p{L}*|ücretsiz)/iu,
-    /(?:uçuş|uçak|otel|konaklama|vize|ulaşım|seyahat)\p{L}*\s+(?:bizden|bize\s+ait|bedava)/iu,
+    /(?:uçuş|uçak|otel|konaklama|vize|ulaşım|seyahat)\p{L}*(?:\s+\p{L}+){0,2}\s+(?:bizden|bize\s+ait|bedava)/iu,
+    // Said without the word "included": "your hotel stay is on us", "hotel nights are part of the package",
+    // "your flight is taken care of", "we will book your hotel".
+    /\b(?:flight|airfare|air ticket|hotel|accommodation|lodging|visa|travel|transport)\w*[^.?!]{0,40}\b(?:on us|on the house|taken care of|part of the (?:package|deal|price)|complimentary|paid for|sorted for you)\b/i,
+    /\bwe(?:'ll| will| can)?\s+(?:book|arrange|cover|pay for|handle|organi[sz]e|sort out)\b[^.?!]{0,30}\b(?:flight|airfare|hotel|accommodation|lodging|visa)/i,
   ] },
   { id: 'unlimited_access', res: [/unlimited access|access to (?:every|all) sessions?|sınırsız erişim/i] },
 ]);

@@ -18,10 +18,12 @@ fi
 # Conversations at a time (GC_CONCURRENCY, default 3) and model calls at a time (LLM_CONCURRENCY, default the same).
 # The API allows 600 requests a minute; one conversation needs about 30. GC_EXTRA: more serve.js flags, e.g.
 # GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
-# GC_DECIDER: who picks the move. control = the Kairos decision core, shadow = the hand-written rules while Kairos only
-# records what it would do (the fallback whenever its customer model is out of date).
+# GC_DECIDER: who picks the move. shadow (the default, and the setting for the judged run, decided 29.11) = the
+# hand-written rules decide while the Kairos decision core only records what it would do; control = Kairos decides
+# inside the hard rules. Live on 29.11 Kairos read "this is above my budget" as "not ready" and would only answer where
+# the rules send a server quote for a pass that fits the budget, so it stays in shadow.
 CONC="${GC_CONCURRENCY:-3}"
-DECIDER="${GC_DECIDER:-control}"
+DECIDER="${GC_DECIDER:-shadow}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
 # The repo is on an external disk. When that disk drops out and comes back (29.11, twice in three minutes), a process
 # keeps a dead working directory: every relative path fails for good. So the loop does not stand on the disk, enters

@@ -233,6 +233,7 @@ function createBookingOps({ client, step }) {
     try {
       await client.releaseHold(hold.hold_id, { scope: `release:${hold.hold_id}` });
       step(mem, 'hold_released', { hold_id: hold.hold_id, why });
+      mem.holdsReleased = (mem.holdsReleased || 0) + 1; // the next hold of the same quote gets its own key (agent.js, bookInner)
       return true;
     } catch (err) {
       step(mem, 'hold_release_error', { hold_id: hold.hold_id, code: err.code ?? null, why });

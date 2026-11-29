@@ -591,6 +591,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const contacts = v.outbound + v.sessions;
     if (contacts > L.outbound) L.outbound = contacts;
     if (v.order) L.order = { order_id: v.order.order_id ?? v.order.id ?? null, state: v.order.state ?? v.order.status ?? null };
+    // A call on the server, no written message of ours after it and no order: its recap may still be owed (the send was
+    // refused or failed, or the process stopped between the call and the recap). Checked once after the reconcile.
+    if (v.sessions > 0 && v.outbound === 0 && !v.order && !L.recap_checked) L.recap_check = true;
     if (!L.done && (contacts > 0 || v.order)) {
       L.done = true;
       L.reason = v.order ? 'reconciled_order_exists' : 'reconciled_already_contacted';
@@ -647,6 +650,33 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const done = ids.filter(id => leadState(c, id).done).length;
     record(c, { action: 'reconciled', leads: ids.length, done });
     say(`reconciled ${c.runId} with the server: ${ids.length} leads, ${done} already worked`);
+    await owedRecaps(c, ids);
+  }
+
+  // Calls that ended without their written recap (live 29.11: a dozen sends were refused when a stale run state was
+  // taken for a reset, eight more by the request limit). The agent reads each such lead's timeline and consent and
+  // sends the recap of that call, or nothing when the customer refused or no written channel is allowed. Never a new
+  // call. Each lead is checked once per run (recap_checked is kept in the state file).
+  async function owedRecaps(c, ids) {
+    if (opt.dry || typeof c.agent?.workLead !== 'function') return;
+    const todo = ids.filter(id => { const L = leadState(c, id); return L.recap_check && !L.recap_checked; });
+    if (!todo.length) return;
+    say(`${todo.length} lead(s) have a call on the server and no written message after it: checking for an owed recap`);
+    let sent = 0;
+    await pool(todo, Math.min(4, opt.concurrency || 3), async id => {
+      if (stopping || c.retired) return;
+      const L = leadState(c, id);
+      try {
+        const out = await withLock(c, id, () => c.agent.workLead(id, { recapOnly: true }));
+        // The API could not be reached: this lead is looked at again at the next start.
+        if (apiUnreachable(out)) { record(c, { lead: id, action: 'owed_recap_postponed', ...(out.error || {}) }); return; }
+        L.recap_checked = true; L.recap_check = false;
+        if (out?.stopped_reason === 'recap_sent') { sent++; L.outbound = (L.outbound || 0) + 1; say(`[${id}] owed recap sent`); }
+        record(c, { lead: id, action: 'owed_recap_check', outcome: out?.stopped_reason ?? null });
+      } catch (e) { record(c, { lead: id, action: 'owed_recap_error', ...errInfo(e) }); }
+    });
+    saveState(c);
+    say(`owed recaps: ${sent} sent, ${todo.length - sent} not owed or not allowed`);
   }
 
   // ------------------------------------------------ the pass: every lead once
@@ -671,6 +701,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
       const rank = id => { const i = opt.order.indexOf(c.segments.get(id)); return i < 0 ? opt.order.length : i; };
       todo = todo.map((id, i) => [id, rank(id), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
     }
+    // A dev run's open-scenario customers come first, whatever the order: after a reset of a run with a thousand
+    // customers the scenarios the jury scores must not wait behind hundreds of ordinary calls.
+    if (c.scenarios?.size) todo = [...todo.filter(id => c.scenarios.has(id)), ...todo.filter(id => !c.scenarios.has(id))];
     // --skip-sold-out, large runs only (more than 100 leads): a customer who has not been contacted yet and for whom no
     // pass is left to sell (the pass of their segment and the Community Pass are both sold out) is not called now. They
     // stay in the queue and are looked at again every pass: a returned seat brings them back. Small runs call everyone.

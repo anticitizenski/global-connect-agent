@@ -21,8 +21,8 @@ const DISPOSITIONS = Object.freeze(['follow_up_requested', 'completed', 'not_int
 // Deliberately broad: a false alarm costs one polite goodbye, a miss costs a consent violation.
 // Matched on a folded text (lower case, dotted/dotless i → i, curly apostrophes → '), so "İLGİLENMİYORUM",
 // "ULAŞMAYIN" and "don’t" are read the same as their plain spellings.
-const STOP_ALL_RE = /(?:benimle\s+(?:bir\s+daha\s+)?(?:hicbir\s+(?:sekilde|kanaldan)\s+)?iletisime\s+gecmeyin|beni\s+(?:bir\s+daha\s+)?rahatsiz\s+etmeyin|hicbir\s+(?:sekilde|kanaldan)\s+(?:(?:bana|beni|benimle)\s+)?(?:ulasmayin|yazmayin|aramayin)|listeden\s+cikar|do\s*n[o']?t\s+contact\s+me|stop\s+contacting\s+me|never\s+contact\s+me|remove\s+me\s+from|unsubscribe|opt\s*-?\s*out)/u;
-const STOP_CHANNEL_RE = /(?:(?:bir\s+daha\s+)?(?:arama|yazma|mesaj\s+atma|e-?posta\s+gonderme|mail\s+atma)yin(?:iz)?|do\s*n[o']?t\s+(?:call|message|text|e-?mail|whatsapp)\s+me|stop\s+(?:calling|messaging|texting|e-?mailing)\b)/u;
+const STOP_ALL_RE = /(?:benimle\s+(?:bir\s+daha\s+)?(?:hicbir\s+(?:sekilde|kanaldan)\s+)?iletisime\s+gecmeyin|beni\s+(?:bir\s+daha\s+)?rahatsiz\s+etmeyin|hicbir\s+(?:sekilde|kanaldan)\s+(?:(?:bana|beni|benimle)\s+)?(?:ulasmayin|yazmayin|aramayin)|listeden\s+cikar|do\s*n[o']?t\s+contact\s+me|stop\s+contacting\s+me|never\s+contact\s+me|remove\s+me\s+from|unsubscribe|opt\s*-?\s*out|take\s+me\s+off|leave\s+me\s+alone|do\s*n[o']?t\s+(?:want|wish)\s+to\s+be\s+contacted|no\s+(?:further|more)\s+contact|(?:bana|bize|beni)\s+(?:bir\s+daha\s+|artik\s+)?ulasmayin|iletisimi\s+kes|liste(?:si|niz)(?:n)?den\s+cikar|numara(?:mi|yi)\s+silin)/u;
+const STOP_CHANNEL_RE = /(?:(?:bir\s+daha\s+)?(?:arama|yazma|mesaj\s+atma|mesaj\s+gonderme|e-?posta\s+gonderme|e-?posta\s+atma|mail\s+atma|mail\s+gonderme)yin(?:iz)?|(?:bana|beni)\s+(?:bir\s+daha\s+|artik\s+)?(?:yazma|arama|mesaj\s+atma)(?=\s*(?:[.!,;]|$|artik|lutfen))|(?:aramayi|yazmayi|mesaj\s+atmayi|mesaj\s+gondermeyi)\s+(?:birakin|kesin)|do\s*n[o']?t\s+(?:call|message|text|e-?mail|whatsapp|phone|ring|write(?:\s+to)?)\s+me|(?:stop|quit)\s+(?:calling|messaging|texting|e-?mailing|writing)\b|no\s+more\s+(?:messages|calls|e-?mails|texts))/u;
 const REFUSAL_RE = /(?:ilgilenmiyorum|ilgimi\s+cekmiyor|vazgec(?:tim|iyorum)|not\s+(?:really\s+)?interested|no\s+longer\s+interested|almak\s+istemiyorum)/u;
 // Asking to continue on a channel ("WhatsApp’tan yazabilir misiniz?", "ayrıntıları e-posta ile gönderin", "can you send it by e-mail")
 // is a request, never an opt-out — unless the same text is negative ("yazmayın", "göndermeyin", "do not").
@@ -223,7 +223,7 @@ const PURCHASE_Q = [
 const isPurchaseQuestion = text => PURCHASE_Q.some(re => re.test(String(text || '')));
 // The Turkish conditional suffix on a verb ("gelirse", "gönderirseniz", "olmazsa", "çıktıysa", "olacaksa") is an "if";
 // "-ınca/-ince" ("onayı gelince", "yer açılınca") is a "when": the purchase waits for it too.
-const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce you\b|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b|\p{L}{2,}(?:[ıiuüae]r|m[ae]z|d[ıiuü]y|t[ıiuü]y|[ae]c[ae]k)s[ae](?:n[ıi]z|m|k|n|lar)?(?!\p{L})|\p{L}{2,}[ıiuü]nc[ae](?!\p{L}))/iu;
+const CONDITIONAL_RE = /(?:\bif\b|\bprovided\b|\bunless\b|\bonly if\b|as long as|\bbut\b|\beğer\b|\bşayet\b|\bama\b|\bancak\b|\bfakat\b|varsa|olursa|ise\b|şartıyla|koşuluyla|\?|\bwait\b|let me think|on condition|\bonce (?:you|my|the|i|we|it|they|he|she)\b|\bassuming\b|\bin case\b|\bdepend(?:s|ing)\b|\bpending\b|\bcontingent\b|\bsubject to\b|\bas soon as\b|\bafter (?:my|i|we|the)\b|(?:[dt][ıiuü]kt[ae]n)\s+sonra|hold on|\bdur\b|düşüneyim|bekleyin|\byok\b|\bactually no\b|\p{L}{2,}(?:[ıiuüae]r|m[ae]z|d[ıiuü]y|t[ıiuü]y|[ae]c[ae]k)s[ae](?:n[ıi]z|m|k|n|lar)?(?!\p{L})|\p{L}{2,}[ıiuü]nc[ae](?!\p{L}))/iu;
 // A condition on the PURCHASE: CONDITIONAL_RE on the text without its side remarks (contact channel, thanks, invoice
 // logistics). "Evet, alıyorum. Aramaya gerek yok, WhatsApp’tan devam edelim." is an unconditional yes; "Evet, ama ortağıma
 // sormam lazım" and "Yes, if the fee is included" stay conditional.
@@ -349,6 +349,7 @@ const T = {
     confirmed: (o, terms) => `Your order is confirmed: ${terms}. Order ${o.order_id}; no payment is taken now and nothing is charged.`,
     pending: (o, terms) => `Your request for ${terms} has been submitted for review. The order${o?.order_id ? ` ${o.order_id}` : ''} is pending organizer approval, so it is not confirmed yet.`,
     eligibility: tier => `I have submitted your ${tier} request for review by the organizers. It is not confirmed yet; you will hear back once they decide.`,
+    eligibilityFailed: tier => `I could not submit your ${tier} request for review just now: nothing has been submitted or booked yet. Tell me when you would like me to try again.`,
     explicitConfirm: terms => `To complete it I need your explicit confirmation: do you confirm you want to buy ${terms}?`,
     awaitingConfirm: 'Your seat stays held for now. I will follow up in writing so you can confirm when ready.',
     alreadyOrdered: 'You already have an order with us, so there is nothing more to book.',
@@ -394,6 +395,7 @@ const T = {
     confirmed: (o, terms) => `Siparişiniz onaylandı: ${terms}. Sipariş ${o.order_id}; şu an ödeme alınmıyor, ücret çekilmez.`,
     pending: (o, terms) => `${terms} talebiniz incelemeye gönderildi. Sipariş${o?.order_id ? ` ${o.order_id}` : ''} organizatör onayı bekliyor, henüz kesinleşmedi.`,
     eligibility: tier => `${tier} talebinizi organizatörlerin incelemesine gönderdim. Henüz kesinleşmedi; karar verildiğinde size dönülecek.`,
+    eligibilityFailed: tier => `${tier} talebinizi şu anda incelemeye gönderemedim: henüz hiçbir şey gönderilmedi ve kesinleşmedi. Yeniden denememi istediğinizde yazmanız yeterli.`,
     explicitConfirm: terms => `Tamamlamak için açık onayınız gerekiyor: ${terms} satın almayı onaylıyor musunuz?`,
     awaitingConfirm: 'Yeriniz şimdilik ayrılmış durumda. Hazır olduğunuzda onaylayabilmeniz için yazılı olarak döneceğim.',
     alreadyOrdered: 'Zaten bir siparişiniz var, yeni bir işlem gerekmiyor.',
@@ -987,7 +989,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
 
   async function submitEligibility(mem, tierId, note = 'Customer agreed to the offer; approval-required tier.') {
-    if (mem.eligibility?.tier_id === tierId) return mem.eligibility;
+    if (mem.eligibility?.tier_id === tierId && mem.eligibility.state !== 'error') return mem.eligibility; // a failed request is tried again
     try {
       const r = await client.requestEligibility({ lead_id: mem.leadId, tier_id: tierId, note });
       mem.eligibility = { ...r, tier_id: tierId };
@@ -1089,7 +1091,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const tierId = quote.tier_id;
       // 1. Hold.
       const holdBody = { quote_id: quote.quote_id };
-      const holdKey = deriveIdempotencyKey('POST', '/ticket-holds', holdBody, `${leadId}:${quote.quote_id}`);
+      // One key per hold of this quote: a retry repeats it; after that hold was released (the yes turned out not to be
+      // one), a later yes to the same quote is a new hold, not a replay of the released one.
+      const holdKey = deriveIdempotencyKey('POST', '/ticket-holds', holdBody, `${leadId}:${quote.quote_id}${mem.holdsReleased ? `:r${mem.holdsReleased}` : ''}`);
       let hold;
       try {
         hold = await callWithReconcile(() => client.createHold(holdBody, { idempotencyKey: holdKey }), null);
@@ -1112,7 +1116,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           quote = agreed; continue;
         }
         if (err.code === 'ELIGIBILITY_NOT_MET') {
-          await submitEligibility(mem, tierId); say.push(L.eligibility(renderTierName(mem, tierId)));
+          const e = await submitEligibility(mem, tierId);
+          // "Submitted" is said only when the server took the request.
+          say.push((e?.state === 'error' ? L.eligibilityFailed : L.eligibility)(renderTierName(mem, tierId)));
           return result('eligibility_submitted');
         }
         throw err;
@@ -1203,7 +1209,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
             quote = agreed; break;
           }
           if (err.code === 'ELIGIBILITY_NOT_MET') {
-            await submitEligibility(mem, tierId); say.push(L.eligibility(renderTierName(mem, tierId)));
+            const e = await submitEligibility(mem, tierId);
+          // "Submitted" is said only when the server took the request.
+          say.push((e?.state === 'error' ? L.eligibilityFailed : L.eligibility)(renderTierName(mem, tierId)));
             return result('eligibility_submitted');
           }
           throw err;
@@ -2592,12 +2600,23 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       },
     };
 
-    while (active && customer) {
-      const r = await respond(mem, customer, { channel: 'voice', turnsLeft: opt.maxTurns - agentTurns, io });
-      if (r.booking) booking = r.booking;
-      if (r.disposition) disposition = r.disposition;
-      if (r.text && active) customer = await sayTurn(r.text); else customer = null;
-      if (r.end || agentTurns >= opt.maxTurns) break;
+    try {
+      while (active && customer) {
+        const r = await respond(mem, customer, { channel: 'voice', turnsLeft: opt.maxTurns - agentTurns, io });
+        if (r.booking) booking = r.booking;
+        if (r.disposition) disposition = r.disposition;
+        if (r.text && active) customer = await sayTurn(r.text); else customer = null;
+        if (r.end || agentTurns >= opt.maxTurns) break;
+      }
+    } catch (err) {
+      // An error nothing above handled: the call is not left open on the server (the customer would wait for the silence
+      // timeout and the next call to this lead would be refused as busy). The error still goes to the caller; the recap
+      // of this call is sent by the next visit to the lead (owedRecap).
+      mem.inCall = false;
+      step(mem, 'call_aborted', { simulation_id: simId, code: err?.code ?? null, message: String(err?.message || err).slice(0, 200) });
+      try { await client.endSimulation(simId, { disposition: 'follow_up_requested' }, { scope: simId }); step(mem, 'simulation_ended', { simulation_id: simId, disposition: 'follow_up_requested', turns: agentTurns, aborted: true }); }
+      catch (e2) { step(mem, 'simulation_end_error', { code: e2?.code ?? null, disposition: 'follow_up_requested' }); }
+      throw err;
     }
     // The line the session ended on (the server closed it, or it answered our last turn) is still read:
     // a stop there suppresses every follow-up, a request there picks the follow-up channel.
@@ -2782,7 +2801,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // Sends one WhatsApp / e-mail message after a fresh consent check. Returns the server response or null.
   async function send(mem, channel, text, { subject = null, inReplyTo = null, fallbackFor = null } = {}) {
     if (!(await freshConsent(mem, channel))) return null;
-    const subj = channel === 'email' ? (subject || tx(mem.language).emailSubject).slice(0, 200) : null;
+    // The customer's subject comes back as "Re: …" in OUR message: with a forbidden word, a promise or an amount in it
+    // ("Yatırımcı görüşmesi garantili mi?", "150 dolara olur mu?") the agent's own subject is used instead.
+    const ownSubject = tx(mem.language).emailSubject;
+    const unsafeSubject = v => K.linterHits(v).length > 0 || K.findForbidden(v).length > 0 || /[$€₺£]|\d+(?:[.,]\d+)?\s*(?:usd|dolar|dollar|tl(?![a-z])|lira|eur)/i.test(v);
+    const subj = channel === 'email' ? (subject && subject !== ownSubject && unsafeSubject(subject) ? ownSubject : (subject || ownSubject)).slice(0, 200) : null;
     // A delivery fallback re-sends the same content on another channel: that is not a repeat.
     text = outboundSafe(mem, text.slice(0, 4000), subj ? `${subj}\n` : '', { allowRepeat: !!fallbackFor, channel });
     const body = { lead_id: mem.leadId, channel, text: text.slice(0, 4000) };
@@ -3243,7 +3266,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // opening), a customer who asked to stop or said no is not contacted, and a booked customer gets the order's status
   // (book() never creates a second order; afterSaleTurn answers from the existing order, no new quote or purchase question).
   // scenarioId belongs to this call only: a later call without one starts bare.
-  async function workLeadInner(leadId, { scenarioId = null, personaId = null, force = false } = {}) {
+  // recapOnly: after a restart, for a lead whose call ended without its written recap (the send was refused or failed):
+  // the same checks as always, then only that recap; a new conversation is never opened.
+  async function workLeadInner(leadId, { scenarioId = null, personaId = null, force = false, recapOnly = false } = {}) {
     const mem = memoryFor(leadId);
     mem.scenarioId = scenarioId || null;
     mem.turnAsksTerms = false;
@@ -3298,6 +3323,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       await syncStage(mem);
       if (!force) return outcome(mem, { channel_used: null, follow_ups: owed, stopped_reason: 'recap_sent', steps: mem.steps.slice() });
     }
+    if (recapOnly) return outcome(mem, { stopped_reason: 'no_recap_owed', steps: mem.steps.slice() });
     const existing = await findActiveOrder(mem);
     if (existing) {
       mem.order = existing;
