@@ -29,16 +29,23 @@ const customer = lines => async ({ channel, history }) => {
   return typeof line === 'string' ? { text: line } : line;
 };
 
-function world(lines) {
+function world(lines, { realShape = false } = {}) {
   const twin = createTwin({ kind: 'dev', runId: 'run_owed', customer: customer(lines) });
-  const w = { twin, log: [], cutMessages: false };
+  const w = { twin, log: [], cutMessages: false, realShape };
   w.fetch = async (url, init = {}) => {
     const p = new URL(String(url)).pathname.replace(/^\/api\/v1/, '');
     const method = String(init.method || 'GET').toUpperCase();
     w.log.push({ method, path: p });
     // The recap send that never reached the server (connection lost before the request).
     if (w.cutMessages && method === 'POST' && p === '/messages') throw new TypeError('fetch failed: connection reset');
-    return twin.fetch(String(url), init);
+    const res = await twin.fetch(String(url), init);
+    if (!w.realShape || method !== 'GET' || res.status !== 200) return res;
+    // The organizers' server, as seen live on 29.11: a call in the lead timeline carries no turns (they are on
+    // GET /simulations/{id} only), and the seller's turns are labelled "sales_agent".
+    const j = await res.json();
+    if (/^\/leads\/[^/]+\/timeline$/.test(p)) for (const it of j.data || j.items || []) if (it.kind === 'call' && it.data) delete it.data.turns;
+    if (/^\/simulations\/[^/]+$/.test(p) && Array.isArray(j.turns)) for (const t of j.turns) if (t.speaker === 'agent') t.speaker = 'sales_agent';
+    return new Response(JSON.stringify(j), { status: 200, headers: res.headers });
   };
   w.client = () => createGcClient({ baseUrl: BASE, apiKey: 'sbx_team_test', fetchImpl: w.fetch, timeoutMs: 5000, random: () => 0.5, maxAttempts: 2,
     sleep: async ms => { await twin.advance(Math.min(ms, 60000)); } });
@@ -85,7 +92,7 @@ test('a call whose recap never went out: a process that knows nothing of it send
   assert.equal(w.out()[0].channel, 'whatsapp', 'the channel the customer asked for in that call');
   assert.match(w.out()[0].text, /tarih/i, 'the recap is about that call');
   const L = readState(dir).leads[LEAD];
-  assert.equal(L.recap_checked, true);
+  assert.equal(L.recap_checked, 2);
   assert.equal(L.done, true);
   assert.ok(p2.lines.some(l => /owed recaps: 1 sent/.test(l)), 'the log says what was sent');
 
@@ -106,6 +113,33 @@ test('a call whose recap never went out: a process that knows nothing of it send
   assert.equal(w.sends(n), 0);
   assert.equal(w.out().length, 1);
   assert.deepEqual(w.twin.state.audit, [], 'no audit entry');
+});
+
+test('the organizers\' server shape (no turns in the timeline, the seller is "sales_agent"): the recap is still found and sent once', async () => {
+  // Live 29.11: 38 customers had a call and no written message; the first owed-recap pass sent none of them, because the
+  // real timeline lists a call without its turns. The twin lists them, so the tests above passed.
+  const w = world(['Evet, konuşabiliriz. Tarihler kesin mi?', { text: WA, ends: true }], { realShape: true });
+  await callWithoutRecap(w);
+  const dir = tmpDir();
+  let n = w.log.length;
+  const p2 = watcher(w, dir);
+  assert.ok((await p2.runOnce()).ok);
+  await p2.stop();
+  assert.equal(w.calls(n), 0);
+  assert.equal(w.out().length, 1, `one recap: ${p2.lines.filter(l => /recap/.test(l)).join(' | ')}`);
+  assert.equal(w.out()[0].channel, 'whatsapp');
+  n = w.log.length;
+  const p3 = watcher(w, tmpDir());
+  assert.ok((await p3.runOnce()).ok);
+  await p3.stop();
+  assert.equal(w.sends(n), 0, 'not sent again');
+  // And a stop said in that call is still read from the session's own turns.
+  const w2 = world(['Evet, buyrun.', { text: 'Lütfen beni bir daha aramayın, ilgilenmiyorum.', ends: true }], { realShape: true });
+  await callWithoutRecap(w2);
+  const p4 = watcher(w2, tmpDir());
+  assert.ok((await p4.runOnce()).ok);
+  await p4.stop();
+  assert.equal(w2.out().length, 0, 'no recap after a stop');
 });
 
 test('the customer said stop in that call: the owed-recap check writes nothing, in any channel', async () => {
@@ -144,7 +178,7 @@ test('the API is down during the check: the lead is looked at again by the next 
   await p2.stop();
   w.cutMessages = false;
   assert.equal(w.out().length, 0);
-  assert.notEqual(readState(dir).leads[LEAD].recap_checked, true, 'a failed check is not a finished check');
+  assert.notEqual(readState(dir).leads[LEAD].recap_checked, 2, 'a failed check is not a finished check');
   const p3 = watcher(w, dir);
   assert.ok((await p3.runOnce()).ok);
   await p3.stop();

@@ -2528,7 +2528,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const last = turns[turns.length - 1];
       if (!orphan || !last || last.speaker !== 'customer') return { ok: false, reason: 'simulation_busy' };
       step(mem, 'simulation_adopted', { simulation_id: orphan.simulation_id, turns: turns.length });
-      for (const t of turns.slice(0, -1)) mem.transcript.push({ channel: 'voice', speaker: t.speaker === 'agent' ? 'agent' : 'customer', text: String(t.text || '') });
+      for (const t of turns.slice(0, -1)) mem.transcript.push({ channel: 'voice', speaker: t.speaker === 'customer' ? 'customer' : 'agent', text: String(t.text || '') }); // live the seller is "sales_agent"
       sim = { ...orphan, next: { speaker: 'customer', text: String(last.text || '') } };
     }
     mem.contacted = true;
@@ -3058,8 +3058,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const call = items[idx].data || {};
     const simId = call.simulation_id || items[idx].id || null;
     if (!simId || mem.recapSims.has(simId)) return null;
-    const turns = Array.isArray(call.turns) ? call.turns : [];
-    if (call.state === 'in_progress' || !call.ended_at || !turns.some(t => t.speaker === 'agent')) return null;
+    // The organizers' timeline lists a call without its turns (seen live 29.11); they are on the session itself, and
+    // the seller is called "sales_agent" there. The sandbox twin puts the turns into the timeline and says "agent".
+    let turns = Array.isArray(call.turns) ? call.turns : null;
+    if (!turns && typeof client.simulation === 'function') {
+      try { const sim = await client.simulation(simId); turns = Array.isArray(sim?.turns) ? sim.turns : []; }
+      catch (err) { step(mem, 'history_unreadable', { code: err?.code ?? null, for: 'recap_turns' }); return null; }
+    }
+    turns = turns || [];
+    if (call.state === 'in_progress' || !call.ended_at || !turns.some(t => t.speaker && t.speaker !== 'customer')) return null;
     if (/not_interested/.test(String(call.disposition || ''))) return null;
     const later = items.slice(0, idx).some(it => it?.kind === 'message' && (it.data?.direction || 'outbound') === 'outbound');
     if (later) { mem.recapSims.add(simId); return null; }
