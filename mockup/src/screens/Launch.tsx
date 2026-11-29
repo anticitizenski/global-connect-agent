@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Users, Phone, MessageCircle, Mail, Check, Play, Ticket, ChevronDown, Upload } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Users, Phone, MessageCircle, Mail, Check, Play, Ticket, ChevronDown, Upload, FileText, X, ArrowRight } from 'lucide-react';
 import { go, type Route } from '../lib/store';
-import { gsap, D, rise } from '../lib/motion';
+import { gsap, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import event from '../data/event.json';
 import leadsData from '../data/leads.json';
@@ -17,8 +17,15 @@ const FIELDS = ['name', 'market', 'segment', 'language', 'consent per channel'];
 type Channel = 'call' | 'whatsapp' | 'email';
 // short labels as in the top bar; the full name is the chip's accessible name
 const CHANNELS = [['call', 'Call', 'AI-to-AI call', Phone], ['whatsapp', 'WhatsApp', 'WhatsApp', MessageCircle], ['email', 'E-mail', 'E-mail', Mail]] as const;
-type Menu = 'campaign' | 'leads' | null;
+type StepId = 'campaign' | 'leads';
 type State = 'idle' | 'importing' | 'ready';
+
+/** how long the "reading" bar runs after a pick (QA and Reduce Motion skip it) */
+const READ_MS = { campaign: 1800, leads: 1400 };
+const quiet = () => {
+  const d = document.documentElement.dataset;
+  return d.qa === '1' || d.reduced === '1' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+};
 
 export function Launch({ route }: { route: Route }) {
   const state = route.state as State;
@@ -27,196 +34,293 @@ export function Launch({ route }: { route: Route }) {
 }
 
 /**
- * Two pickers and one button. The campaign picker holds the campaign's products and the channels to use;
- * the lead base picker holds what was read from the base. Both are loaded from the organizers' API here;
- * the upload zone is where any file (md, pdf, doc, xlsx) will go later.
+ * A short foldable path: 1 Campaign (what it sells, which channels) → 2 Lead base → START.
+ * Each step opens below its header, so nothing overlaps; a finished step folds into a one-line summary with a tick,
+ * and the next one opens. START appears only at the end of the path.
+ * Both inputs come from the organizers' API here; the upload zone lists any added file (reading files is not wired).
  */
 function LaunchView({ state }: { state: State }) {
   const scope = useRef<HTMLDivElement>(null);
-  const pickers = useRef<HTMLDivElement>(null);
   const filled = state !== 'idle';
   const [camp, setCamp] = useState(filled);
-  const [base, setBase] = useState(filled);
-  const [open, setOpen] = useState<Menu>(state === 'importing' ? 'campaign' : null);
+  const [campDone, setCampDone] = useState(state === 'ready');
+  const [base, setBase] = useState(state === 'ready');
+  const [baseDone, setBaseDone] = useState(state === 'ready');
+  const [open, setOpen] = useState<StepId | null>(state === 'ready' ? null : 'campaign');
+  const [reading, setReading] = useState<StepId | null>(null);
   const [on, setOn] = useState<Record<Channel, boolean>>({ call: true, whatsapp: true, email: true });
+  const [campFiles, setCampFiles] = useState<Picked[]>([]);
+  const [baseFiles, setBaseFiles] = useState<Picked[]>([]);
   const nOn = Object.values(on).filter(Boolean).length;
-  const ready = camp && base;
-
-  // close on a click outside the pickers or on Esc
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => { if (!pickers.current?.contains(e.target as Node)) setOpen(null); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null); };
-    document.addEventListener('pointerdown', down);
-    document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
-  }, [open]);
-
-  // picked both by hand on the empty screen: the button wakes up
-  useEffect(() => {
-    if (state !== 'idle' || !ready) return;
-    const q = gsap.utils.selector(scope);
-    gsap.to(q('.la-start'), { autoAlpha: 1, scale: 1, duration: D.medium, ease: 'out' });
-    gsap.fromTo(q('.la-start-ring'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.9, ease: 'soft' });
-  }, [ready, state]);
+  const ready = campDone && baseDone;
 
   useScene(`launch/${state}`, scope, (tl) => {
     const q = gsap.utils.selector(scope);
     rise(tl, q('.la-head > *'), 0);
-    rise(tl, q('.la-pick'), 0.15, { stagger: 0.08 });
-    if (state === 'idle') {
-      tl.set(q('.la-start-ring'), { drawSVG: '0%' }, 0);
-      tl.fromTo(q('.la-start'), { autoAlpha: 0, scale: 0.9 }, { autoAlpha: 0.45, scale: 1, duration: D.medium }, 0.4);
-      return;
-    }
-    const fast = state === 'ready' ? 0.35 : 1;
-    if (state === 'importing') {
-      // the campaign opens: what was read from it, then a smoke test per channel
-      rise(tl, q('.la-pop-sec'), 0.5, { stagger: 0.12 });
-      rise(tl, q('.la-prod'), 0.75, { stagger: 0.06 });
-    }
-    tl.addLabel('smoke', 1.3 * fast);
-    q('.la-chip').forEach((el: Element, i: number) => {
-      tl.fromTo(el.querySelector('.la-ch-spin'), { rotate: 0, autoAlpha: 1 }, { rotate: 360, autoAlpha: 0, duration: 0.5, ease: 'none' }, `smoke+=${i * 0.25}`);
-      tl.fromTo(el.querySelector('.la-ch-ok'), { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.3, ease: 'out' }, `smoke+=${i * 0.25 + 0.45}`);
-    });
-    tl.fromTo(q('.la-start'), { autoAlpha: 0.45, scale: 0.96 }, { autoAlpha: 1, scale: 1, duration: D.medium, ease: 'out' }, 'smoke+=1.2');
-    tl.fromTo(q('.la-start-ring'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.9, ease: 'soft' }, 'smoke+=1.2');
-    if (state === 'ready') {
-      tl.fromTo(q('.la-start-glow'), { scale: 1, autoAlpha: 0.55 }, { scale: 1.35, autoAlpha: 0, duration: 1.4, repeat: 2, ease: 'out' }, 'smoke+=2');
-    }
+    rise(tl, q('.la-step'), 0.12, { stagger: 0.1 });
   }, [state]);
 
-  const toggle = (m: Exclude<Menu, null>) => setOpen((o) => (o === m ? null : m));
+  const pickCampaign = () => {
+    if (camp) { setCamp(false); setCampDone(false); return; }
+    setCamp(true); setReading('campaign');
+  };
+  const pickBase = () => {
+    if (base) { setBase(false); setBaseDone(false); return; }
+    setBase(true); setReading('leads');
+  };
+  const finishCampaign = () => { setCampDone(true); setOpen(baseDone ? null : 'leads'); };
+  const finishBase = () => { setBaseDone(true); setOpen(campDone ? null : 'campaign'); };
   const flip = (c: Channel) => setOn((s) => (s[c] && nOn === 1 ? s : { ...s, [c]: !s[c] }));
+  const toggle = (s: StepId) => setOpen((o) => (o === s ? null : s));
 
   return (
-    <div className={`la${open ? ' has-menu' : ''}`} ref={scope}>
+    <div className="la" ref={scope}>
       <header className="la-head">
         <h1>A campaign and a lead base. One button.</h1>
       </header>
 
       <div className="la-body">
-        <div className="la-pickers" ref={pickers}>
-          {/* Campaign */}
-          <div className="la-pick">
-            <button className={`la-trigger${open === 'campaign' ? ' is-open' : ''}`} onClick={() => toggle('campaign')} aria-expanded={open === 'campaign'} aria-haspopup="dialog">
-              <Ticket size={18} aria-hidden className="la-trigger-ic" />
-              <span className="la-trigger-text">
-                <span className="la-trigger-label">Campaign</span>
-                <span className={`la-trigger-value${camp ? '' : ' is-empty'}`}>{camp ? event.name : 'Choose a campaign'}</span>
+        <ol className="la-steps">
+          {/* 1 · Campaign */}
+          <li className={`la-step${open === 'campaign' ? ' is-open' : ''}${campDone ? ' is-done' : ''}${!campDone ? ' is-current' : ''}`}>
+            <button className="la-step-head" onClick={() => toggle('campaign')} aria-expanded={open === 'campaign'}>
+              <StepBadge n={1} done={campDone} />
+              <span className="la-step-text">
+                <span className="la-step-title"><Ticket size={15} aria-hidden />Campaign</span>
+                <span className="la-step-sum">{camp ? `${event.name} · ${event.tiers.length} passes · ${nOn} channels` : 'Choose a campaign and its channels'}</span>
               </span>
-              {camp && <span className="la-trigger-meta">{event.tiers.length} passes · {nOn} channels</span>}
               <ChevronDown size={18} aria-hidden className="la-chev" />
             </button>
-            {open === 'campaign' && (
-              <div className="la-pop" role="dialog" aria-label="Campaign">
-                <div className="la-pop-sec">
-                  <button className={`la-item${camp ? ' is-on' : ''}`} onClick={() => setCamp(true)}>
-                    <span className="la-item-text">
-                      <span className="la-item-name">{event.name}</span>
-                      <span className="la-item-meta">{event.city} · {event.dates} · organizers’ API</span>
-                    </span>
-                    {camp && <Check size={16} strokeWidth={2.5} aria-hidden className="la-item-check" />}
-                  </button>
-                  <div className="la-add" aria-disabled>
-                    <Upload size={16} aria-hidden />
-                    <span>Add a campaign</span>
-                    <span className="la-add-types">.md · .pdf · .docx · .xlsx</span>
-                  </div>
-                </div>
-                {camp && (
-                  <>
-                    <div className="la-pop-sec">
-                      <span className="label">Products</span>
-                      <div className="la-prods">
-                        {event.tiers.map((t) => (
-                          <div key={t.id} className="la-prod">
-                            <span className="la-prod-name">{t.name.replace(' Pass', '')}{t.approval && <span className="la-appr" title="Needs approval">approval</span>}</span>
-                            <span className="la-prod-price mono">{t.price} <span className="faint">USD</span></span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="la-codes">{CODES.map((c) => <span key={c} className="la-code mono">{c}</span>)}</div>
-                    </div>
-                    <div className="la-pop-sec">
-                      <span className="label">Channels</span>
-                      <div className="la-chips">
-                        {CHANNELS.map(([k, label, full, Icon]) => (
-                          <button key={k} className={`la-chip${on[k] ? ' is-on' : ''}`} onClick={() => flip(k)} aria-pressed={on[k]} aria-label={full} title={full}>
-                            <Icon size={16} aria-hidden />
-                            <span className="la-chip-label">{label}</span>
-                            <span className="la-ch-state">
-                              <span className="la-ch-spin" />
-                              <span className="la-ch-ok"><Check size={12} strokeWidth={3} aria-hidden /></span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
+            <Fold open={open === 'campaign'}>
+              <div className="la-sec">
+                <button className={`la-item${camp ? ' is-on' : ''}`} onClick={pickCampaign} aria-pressed={camp}>
+                  <span className="la-item-text">
+                    <span className="la-item-name">{event.name}</span>
+                    <span className="la-item-meta">{event.city} · {event.dates} · organizers’ API</span>
+                  </span>
+                  <span className="la-radio">{camp && <Check size={14} strokeWidth={3} aria-hidden />}</span>
+                </button>
+                <AddFiles label="Add a campaign" accept=".md,.txt,.pdf,.doc,.docx,.xls,.xlsx,.csv" types=".md · .pdf · .docx · .xlsx" files={campFiles} setFiles={setCampFiles} />
               </div>
-            )}
-          </div>
+              {camp && reading === 'campaign' && <Reading label="Reading products, prices and codes" ms={READ_MS.campaign} onDone={() => setReading(null)} />}
+              {camp && reading !== 'campaign' && (
+                <Reveal>
+                  <div className="la-sec">
+                    <span className="label rv">Products</span>
+                    <div className="la-prods">
+                      {event.tiers.map((t) => (
+                        <div key={t.id} className="la-prod rv">
+                          <span className="la-prod-name">{t.name.replace(' Pass', '')}</span>
+                          <span className="la-prod-price mono">{t.price} <span className="faint">USD</span></span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="la-codes rv">{CODES.map((c) => <span key={c} className="la-code mono">{c}</span>)}</div>
+                  </div>
+                  <div className="la-sec">
+                    <span className="label rv">Channels</span>
+                    <div className="la-chips">
+                      {CHANNELS.map(([k, label, full, Icon]) => (
+                        <button key={k} className={`la-chip rv${on[k] ? ' is-on' : ''}`} onClick={() => flip(k)} aria-pressed={on[k]} aria-label={full} title={full}>
+                          <Icon size={16} aria-hidden />
+                          <span className="la-chip-label">{label}</span>
+                          <span className="la-ch-ok"><Check size={12} strokeWidth={3} aria-hidden /></span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="la-foot rv">
+                    <button className="btn btn-primary la-next" onClick={finishCampaign}>
+                      {baseDone ? 'Done' : 'Next: lead base'}<ArrowRight size={16} aria-hidden />
+                    </button>
+                  </div>
+                </Reveal>
+              )}
+            </Fold>
+          </li>
 
-          {/* Lead base */}
-          <div className="la-pick">
-            <button className={`la-trigger${open === 'leads' ? ' is-open' : ''}`} onClick={() => toggle('leads')} aria-expanded={open === 'leads'} aria-haspopup="dialog">
-              <Users size={18} aria-hidden className="la-trigger-ic" />
-              <span className="la-trigger-text">
-                <span className="la-trigger-label">Lead base</span>
-                <span className={`la-trigger-value${base ? '' : ' is-empty'}`}>{base ? 'Sandbox leads' : 'Choose a lead base'}</span>
+          {/* 2 · Lead base */}
+          <li className={`la-step${open === 'leads' ? ' is-open' : ''}${baseDone ? ' is-done' : ''}${campDone && !baseDone ? ' is-current' : ''}${!campDone && !baseDone ? ' is-later' : ''}`}>
+            <button className="la-step-head" onClick={() => toggle('leads')} aria-expanded={open === 'leads'}>
+              <StepBadge n={2} done={baseDone} />
+              <span className="la-step-text">
+                <span className="la-step-title"><Users size={15} aria-hidden />Lead base</span>
+                <span className="la-step-sum">{base ? `Sandbox leads · ${LEADS.length} leads · ${LEADS.length - none} reachable` : 'Choose who to contact'}</span>
               </span>
-              {base && <span className="la-trigger-meta">{LEADS.length} leads · {LEADS.length - none} reachable</span>}
               <ChevronDown size={18} aria-hidden className="la-chev" />
             </button>
-            {open === 'leads' && (
-              <div className="la-pop la-pop-end" role="dialog" aria-label="Lead base">
-                <div className="la-pop-sec">
-                  <button className={`la-item${base ? ' is-on' : ''}`} onClick={() => setBase(true)}>
-                    <span className="la-item-text">
-                      <span className="la-item-name">Sandbox leads</span>
-                      <span className="la-item-meta">{LEADS.length} synthetic leads · organizers’ API</span>
-                    </span>
-                    {base && <Check size={16} strokeWidth={2.5} aria-hidden className="la-item-check" />}
-                  </button>
-                  <div className="la-add" aria-disabled>
-                    <Upload size={16} aria-hidden />
-                    <span>Add a lead base</span>
-                    <span className="la-add-types">.xlsx · .csv · .pdf</span>
-                  </div>
-                </div>
-                {base && (
-                  <>
-                    <div className="la-pop-sec">
-                      <div className="la-nums">
-                        <div><span className="mono">{LEADS.length}</span><span className="faint">leads</span></div>
-                        <div><span className="mono">{LEADS.length - none}</span><span className="faint">reachable</span></div>
-                        <div><span className="mono">{none}</span><span className="faint">no consent</span></div>
-                      </div>
-                      <div className="la-markets">{markets.map((m) => <span key={m.m}><b className="mono">{m.n}</b> {m.m}</span>)}</div>
-                    </div>
-                    <div className="la-pop-sec">
-                      <span className="label">Fields</span>
-                      <div className="la-fields">{FIELDS.map((f) => <span key={f} className="pill pill-neutral">{f}</span>)}</div>
-                    </div>
-                  </>
-                )}
+            <Fold open={open === 'leads'}>
+              <div className="la-sec">
+                <button className={`la-item${base ? ' is-on' : ''}`} onClick={pickBase} aria-pressed={base}>
+                  <span className="la-item-text">
+                    <span className="la-item-name">Sandbox leads</span>
+                    <span className="la-item-meta">{LEADS.length} synthetic leads · organizers’ API</span>
+                  </span>
+                  <span className="la-radio">{base && <Check size={14} strokeWidth={3} aria-hidden />}</span>
+                </button>
+                <AddFiles label="Add a lead base" accept=".xls,.xlsx,.csv,.pdf,.json,.txt" types=".xlsx · .csv · .pdf" files={baseFiles} setFiles={setBaseFiles} />
               </div>
-            )}
-          </div>
-        </div>
+              {base && reading === 'leads' && <Reading label="Reading leads and consent per channel" ms={READ_MS.leads} onDone={() => setReading(null)} />}
+              {base && reading !== 'leads' && (
+                <Reveal>
+                  <div className="la-sec">
+                    <div className="la-nums">
+                      <div className="rv"><span className="mono">{LEADS.length}</span><span className="faint">leads</span></div>
+                      <div className="rv"><span className="mono">{LEADS.length - none}</span><span className="faint">reachable</span></div>
+                      <div className="rv"><span className="mono">{none}</span><span className="faint">no consent</span></div>
+                    </div>
+                    <div className="la-markets rv">{markets.map((m) => <span key={m.m}><b className="mono">{m.n}</b> {m.m}</span>)}</div>
+                  </div>
+                  <div className="la-sec">
+                    <span className="label rv">Fields</span>
+                    <div className="la-fields rv">{FIELDS.map((f) => <span key={f} className="pill pill-neutral">{f}</span>)}</div>
+                  </div>
+                  <div className="la-foot rv">
+                    <button className="btn btn-primary la-next" onClick={finishBase}>
+                      {campDone ? 'Done' : 'Next: campaign'}<ArrowRight size={16} aria-hidden />
+                    </button>
+                  </div>
+                </Reveal>
+              )}
+            </Fold>
+          </li>
+        </ol>
 
-        <button className="la-start" onClick={() => go('run', 'running')} disabled={!ready} aria-label="Start the run">
-          <span className="la-start-glow" />
-          <svg viewBox="0 0 200 200" className="la-start-svg" aria-hidden>
-            <circle cx="100" cy="100" r="92" className="la-start-track" />
-            <circle cx="100" cy="100" r="92" className="la-start-ring" />
-          </svg>
-          <span className="la-start-core"><Play size={30} fill="currentColor" aria-hidden /><span>START</span></span>
-        </button>
+        {/* 3 · START, only at the end of the path */}
+        {ready && <Start />}
       </div>
     </div>
+  );
+}
+
+function StepBadge({ n, done }: { n: number; done: boolean }) {
+  return <span className="la-badge" aria-hidden>{done ? <Check size={14} strokeWidth={3} /> : n}</span>;
+}
+
+/** a step body that folds open and shut (height animates through grid rows) */
+function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return (
+    <div className={`la-fold${open ? ' is-open' : ''}`} aria-hidden={!open}>
+      <div className="la-fold-in">{open && <div className="la-fold-pad">{children}</div>}</div>
+    </div>
+  );
+}
+
+/** what was read appears piece by piece (`.rv` children), channel ticks last */
+function Reveal({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!ref.current || quiet()) return;
+    const q = gsap.utils.selector(ref);
+    const tl = gsap.timeline();
+    tl.fromTo(q('.rv'), { y: 6, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.34, stagger: 0.06, ease: 'out' });
+    const oks = q('.la-chip.is-on .la-ch-ok');
+    if (oks.length) tl.fromTo(oks, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.26, stagger: 0.18, ease: 'out' }, '-=0.15');
+    return () => { tl.kill(); };
+  }, []);
+  return <div ref={ref} className="la-reveal">{children}</div>;
+}
+
+/** a short "reading" bar after a pick, then the result replaces it */
+function Reading({ label, ms, onDone }: { label: string; ms: number; onDone: () => void }) {
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const t = setTimeout(() => done.current(), quiet() ? 0 : ms);
+    return () => clearTimeout(t);
+  }, [ms]);
+  return (
+    <div className="la-reading" role="status">
+      <span className="la-reading-label">{label}…</span>
+      <span className="la-reading-bar"><i style={{ animationDuration: `${ms}ms` }} /></span>
+    </div>
+  );
+}
+
+/**
+ * The run grows out of the button: the stage's view transition reveals Live run as a circle that starts at the
+ * button's size and centre and opens to the whole stage (CSS `html.vt-grow`), while the path stays underneath.
+ * Without View Transitions (or in QA / Reduce Motion) it is a plain switch.
+ */
+function launch(btn: HTMLElement) {
+  const stage = document.querySelector('.stage');
+  const root = document.documentElement;
+  if (stage && !quiet()) {
+    const s = stage.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    root.style.setProperty('--vt-x', `${Math.round(b.left + b.width / 2 - s.left)}px`);
+    root.style.setProperty('--vt-y', `${Math.round(b.top + b.height / 2 - s.top)}px`);
+    root.style.setProperty('--vt-r', `${Math.round(b.width / 2)}px`);
+    root.classList.add('vt-grow');
+    window.setTimeout(() => root.classList.remove('vt-grow'), 1200);
+  }
+  go('run', 'running');
+}
+
+/** the button grows out of the end of the path */
+function Start() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const q = gsap.utils.selector(el);
+    if (quiet()) { gsap.set(q('.la-start-ring'), { drawSVG: '100%' }); return; }
+    const tl = gsap.timeline();
+    tl.fromTo(q('.la-path'), { scaleY: 0 }, { scaleY: 1, transformOrigin: 'top center', duration: 0.3, ease: 'out' })
+      .fromTo(q('.la-start'), { autoAlpha: 0, scale: 0.85 }, { autoAlpha: 1, scale: 1, duration: 0.45, ease: 'out' }, 0.2)
+      .fromTo(q('.la-start-ring'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.9, ease: 'soft' }, 0.35)
+      .fromTo(q('.la-start-glow'), { scale: 1, autoAlpha: 0.5 }, { scale: 1.3, autoAlpha: 0, duration: 1.4, repeat: 2, ease: 'out' }, 1.1);
+    return () => { tl.kill(); };
+  }, []);
+  return (
+    <div className="la-go" ref={ref}>
+      <span className="la-path" aria-hidden />
+      <button className="la-start" onClick={(e) => launch(e.currentTarget)} aria-label="Start the run">
+        <span className="la-start-glow" />
+        <svg viewBox="0 0 200 200" className="la-start-svg" aria-hidden>
+          <circle cx="100" cy="100" r="92" className="la-start-track" />
+          <circle cx="100" cy="100" r="92" className="la-start-ring" />
+        </svg>
+        <span className="la-start-core"><Play size={30} fill="currentColor" aria-hidden /><span>START</span></span>
+      </button>
+    </div>
+  );
+}
+
+interface Picked { name: string; size: number }
+const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+
+function AddFiles({ label, accept, types, files, setFiles }: { label: string; accept: string; types: string; files: Picked[]; setFiles: React.Dispatch<React.SetStateAction<Picked[]>> }) {
+  const [over, setOver] = useState(false);
+  const add = (list: FileList | null) => {
+    // copy now: the input's FileList is live and is emptied when the input is reset right after
+    const picked = Array.from(list ?? []).map((x) => ({ name: x.name, size: x.size }));
+    if (picked.length) setFiles((f) => [...f, ...picked]);
+  };
+  return (
+    <>
+      <label
+        className={`la-add${over ? ' is-over' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}
+      >
+        <input type="file" multiple accept={accept} className="la-add-input" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+        <Upload size={16} aria-hidden />
+        <span>{files.length ? 'Add more files' : label}</span>
+        <span className="la-add-types">{types}</span>
+      </label>
+      {files.length > 0 && (
+        <ul className="la-files">
+          {files.map((f, i) => (
+            <li key={`${f.name}-${i}`}>
+              <FileText size={14} aria-hidden />
+              <span className="la-file-name">{f.name}</span>
+              <span className="la-file-size">{size(f.size)}</span>
+              <button className="la-file-x" aria-label={`Remove ${f.name}`} onClick={() => setFiles((s) => s.filter((_, j) => j !== i))}><X size={14} aria-hidden /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

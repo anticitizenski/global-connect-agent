@@ -13,12 +13,35 @@ type Outcome = 'sold' | 'think' | 'human' | 'untouched';
 interface LeadRow { id: string; name: string; city: string; country: string; market: string; segment: string; tier: string; outcome: string; consent: { voice: boolean; whatsapp: boolean; email: boolean; all: boolean }; order: null | { id: string; amount: number; state: string } }
 const LEADS = leadsData as LeadRow[];
 
+// `sub` says how a customer lands in the lane (a tooltip on the lane title; the hover card repeats it per customer)
 const LANES: { id: Outcome; title: string; sub: string; tone: string; Icon: typeof BadgeCheck }[] = [
-  { id: 'sold', title: 'Sold · verified', sub: 'confirmed by the server', tone: 'var(--sold)', Icon: BadgeCheck },
-  { id: 'think', title: 'Thinking', sub: 'offer sent once, no pressure', tone: 'var(--think)', Icon: MessagesSquare },
-  { id: 'human', title: 'Human gate', sub: 'approval or a person needed', tone: 'var(--human)', Icon: Hourglass },
-  { id: 'untouched', title: 'Not contacted', sub: 'no consent · no attempt', tone: 'var(--untouched)', Icon: CircleSlash },
+  { id: 'sold', title: 'Sold · verified', sub: 'The organizers’ server confirmed the order', tone: 'var(--sold)', Icon: BadgeCheck },
+  { id: 'think', title: 'Thinking', sub: 'Offer made once, no order yet; one follow-up queued', tone: 'var(--think)', Icon: MessagesSquare },
+  { id: 'human', title: 'Human gate', sub: 'Said yes; the pass needs the organizers’ approval', tone: 'var(--human)', Icon: Hourglass },
+  { id: 'untouched', title: 'Not contacted', sub: 'No consent on any channel, so never contacted', tone: 'var(--untouched)', Icon: CircleSlash },
 ];
+
+/**
+ * Readiness on the hover card: SAMPLE values on the backend's 0–1 scale (like the Conversation stories);
+ * Cem matches his story (0.83 against the line 0.68). A contacted customer's value sits in a band that fits
+ * where the run left them; no value for someone never contacted.
+ */
+const LINE = 0.68;
+const READY_FIXED: Record<string, number> = { lead_014: 0.83 };
+const READY_BAND: Record<Outcome, [number, number] | null> = { sold: [0.72, 0.94], human: [0.7, 0.9], think: [0.3, 0.62], untouched: null };
+function readinessOf(l: { id: string; lane: Outcome }) {
+  const band = READY_BAND[l.lane];
+  if (!band) return null;
+  if (READY_FIXED[l.id] != null) return READY_FIXED[l.id];
+  const r = rng(Number(l.id.replace(/\D/g, '')) * 7919)();
+  return Math.round((band[0] + r * (band[1] - band[0])) * 100) / 100;
+}
+const STATUS: Record<Outcome, (l: LeadRow) => string> = {
+  sold: (l) => `Order confirmed by the server · ${(l.order?.amount ?? PRICE[l.tier]).toFixed(2)} USD`,
+  think: () => 'Offer made once · WhatsApp follow-up queued',
+  human: (l) => `${TIER[l.tier]} Pass · waits for the organizers’ approval`,
+  untouched: () => 'No consent on any channel · never contacted',
+};
 
 const PRICE: Record<string, number> = { pass_founder: 231.2, pass_community: 169, pass_investor: 549, pass_student: 89 };
 const TIER: Record<string, string> = { pass_founder: 'Founder', pass_community: 'Community', pass_investor: 'Investor', pass_student: 'Student' };
@@ -48,6 +71,7 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
   const scope = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const box = useBox(boardRef);
+  const [hover, setHover] = useState<{ id: string; left: number; top: number } | null>(null);
   const apiChange = state === 'apichange';
   const rows = useMemo(() => LEADS.map((l) => ({ ...l, lane: (apiChange ? 'untouched' : l.outcome) as Outcome })), [apiChange]);
   const order = useMemo(() => {
@@ -162,7 +186,7 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
           <div className="rn-lanes">
             {LANES.map((ln) => (
               <div key={ln.id} className="rn-lane" data-lane={ln.id}>
-                <div className="rn-lane-head" style={{ ['--tone' as string]: ln.tone }}>
+                <div className="rn-lane-head" style={{ ['--tone' as string]: ln.tone }} title={ln.sub}>
                   <div className="rn-lane-title"><ln.Icon size={16} aria-hidden /><span>{ln.title}</span><span className="rn-lane-n mono" ref={(el) => { laneCount.current[ln.id] = el; }}>0</span></div>
                 </div>
                 <div className={`rn-slots${byLane[ln.id].length > 11 ? ' mini' : ''}`}>
@@ -172,7 +196,13 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
             ))}
           </div>
           {order.map((l) => (
-            <div key={l.id} className={`rn-tok${byLane[l.lane].length > 11 ? ' mini' : ''}`} data-id={l.id} data-lane={l.lane} title={`${l.name}: open the conversation`} role="button" tabIndex={0} onClick={() => go('customer', storyFor(l), 'chat')} onKeyDown={(e) => { if (e.key === 'Enter') go('customer', storyFor(l), 'chat'); }}>
+            <div
+              key={l.id} className={`rn-tok${byLane[l.lane].length > 11 ? ' mini' : ''}`} data-id={l.id} data-lane={l.lane}
+              aria-label={`${l.name}: open the conversation`} role="button" tabIndex={0}
+              onClick={() => go('customer', storyFor(l), 'chat')} onKeyDown={(e) => { if (e.key === 'Enter') go('customer', storyFor(l), 'chat'); }}
+              onMouseEnter={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onMouseLeave={() => setHover(null)}
+              onFocus={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onBlur={() => setHover(null)}
+            >
               <Monogram name={l.name} size={28} tone={LANES.find((x) => x.id === l.lane)!.tone} />
               <span className="rn-tok-main">
                 <span className="rn-tok-name">{l.name}</span>
@@ -182,6 +212,10 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
               </span>
             </div>
           ))}
+          {hover && (() => {
+            const l = order.find((x) => x.id === hover.id);
+            return l ? <HoverCard l={l} left={hover.left} top={hover.top} /> : null;
+          })()}
           {apiChange && (
             <div className="rn-banner panel warn">
               <AlertTriangle size={22} aria-hidden className="rn-banner-icon" />
@@ -230,6 +264,54 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
 }
 
 function fmtUsd(v: number) { return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+const CARD_W = 272, CARD_H = 168;
+/** the hover card sits beside the customer: to the right, or to the left near the board's right edge */
+function placeCard(tok: HTMLElement, board: HTMLElement | null, id: string) {
+  if (!board) return null;
+  const t = tok.getBoundingClientRect(), b = board.getBoundingClientRect();
+  let left = t.right - b.left + 8;
+  if (left + CARD_W > b.width) left = t.left - b.left - CARD_W - 8;
+  const top = Math.max(0, Math.min(t.top - b.top - 8, b.height - CARD_H));
+  return { id, left: Math.max(0, left), top };
+}
+
+/** plain cards on the board; hovering one shows how ready the customer is and why they sit in this lane */
+function HoverCard({ l, left, top }: { l: LeadRow & { lane: Outcome }; left: number; top: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const p = readinessOf(l);
+  const lane = LANES.find((x) => x.id === l.lane)!;
+  useLayoutEffect(() => {
+    if (ref.current && document.documentElement.dataset.qa !== '1') gsap.fromTo(ref.current, { autoAlpha: 0, y: 4 }, { autoAlpha: 1, y: 0, duration: 0.16, ease: 'out' });
+  }, [l.id]);
+  const chans: [keyof typeof CH, boolean][] = [['call', l.consent.all && l.consent.voice], ['whatsapp', l.consent.all && l.consent.whatsapp], ['email', l.consent.all && l.consent.email]];
+  return (
+    <div ref={ref} className="rn-card" style={{ left, top, width: CARD_W, ['--tone' as string]: lane.tone }} role="tooltip">
+      <div className="rn-card-head">
+        <span className="rn-card-name">{l.name}</span>
+        <span className="rn-card-meta">{TIER[l.tier]} · {l.market}</span>
+      </div>
+      <div className="rn-card-ready">
+        <span className="label">Readiness to buy</span>
+        {p === null ? <span className="rn-card-none">—</span> : (
+          <>
+            <span className="rn-card-p mono">{p.toFixed(2)}</span>
+            <span className="rn-card-bar" aria-hidden>
+              <i style={{ width: `${p * 100}%` }} className={p >= LINE ? 'is-over' : ''} />
+              <b style={{ left: `${LINE * 100}%` }} />
+            </span>
+            <span className="rn-card-line">{p >= LINE ? `above the offer line ${LINE}` : `below the offer line ${LINE}`}</span>
+          </>
+        )}
+      </div>
+      <div className="rn-card-status"><lane.Icon size={14} aria-hidden />{STATUS[l.lane](l)}</div>
+      <div className="rn-card-foot">
+        <span className="rn-card-ch">{chans.map(([k, ok]) => { const I = CH[k]; return <I key={k} size={14} aria-label={`${k}${ok ? '' : ': no consent'}`} className={ok ? '' : 'off'} />; })}</span>
+        <span className="rn-card-sample">sample</span>
+      </div>
+    </div>
+  );
+}
 
 function eventFor(l: LeadRow & { lane: Outcome }) {
   const first = l.name.split(' ')[0];

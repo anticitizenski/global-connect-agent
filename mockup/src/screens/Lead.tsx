@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Phone, MessageCircle, Mail, Check, X, Coins, Server, Cpu, User } from 'lucide-react';
+import { Phone, MessageCircle, Mail, Check, X, Server, Cpu, User } from 'lucide-react';
 import { line as d3line, area as d3area, curveMonotoneX } from 'd3-shape';
 import { go, type Route } from '../lib/store';
 import { gsap, D, rise } from '../lib/motion';
@@ -28,24 +28,33 @@ function useWidth(ref: React.RefObject<HTMLElement | null>) {
   return w;
 }
 
+const START_P = 0.05;
+const TH = 168;
+const PAD_L = 40, PAD_R = 24, PAD_T = 22, PAD_B = 22;
+
 function LeadView({ story }: { story: Story }) {
   const scope = useRef<HTMLDivElement>(null);
   const tideRef = useRef<HTMLDivElement>(null);
   const tw = useWidth(tideRef);
-  const TH = 132;
   const series = useMemo(() => {
-    let p = 0.05;
+    let p = START_P;
     return story.lines.map((l) => { if (typeof l.p === 'number') p = l.p; return p; });
   }, [story]);
-  const xs = useMemo(() => story.lines.map((_, i) => (tw ? 28 + (i / Math.max(1, story.lines.length - 1)) * (tw - 56) : 0)), [tw, story]);
-  const y = (p: number) => 14 + (1 - p) * (TH - 34);
+  const xs = useMemo(() => story.lines.map((_, i) => (tw ? PAD_L + (i / Math.max(1, story.lines.length - 1)) * (tw - PAD_L - PAD_R) : 0)), [tw, story]);
+  const y = (p: number) => PAD_T + (1 - p) * (TH - PAD_T - PAD_B);
   const pts = series.map((p, i) => [xs[i], y(p)] as [number, number]);
   const pathD = tw ? d3line().curve(curveMonotoneX)(pts) ?? '' : '';
-  const areaD = tw ? d3area().curve(curveMonotoneX).y0(TH - 20)(pts) ?? '' : '';
+  const areaD = tw ? d3area().curve(curveMonotoneX).y0(y(0))(pts) ?? '' : '';
   const offerIdx = story.offerAt ? story.lines.findIndex((l) => l.id === story.offerAt) : -1;
   // the stopping rule: the offer line starts high and falls as the conversation goes on
   const thr = story.lines.map((_, i) => story.threshold + 0.08 - 0.16 * (i / Math.max(1, story.lines.length - 1)));
   const thrD = tw ? d3line().curve(curveMonotoneX)(thr.map((v, i) => [xs[i], y(v)] as [number, number])) ?? '' : '';
+  // what moved readiness: every customer line, with the value before and after it
+  const changes = useMemo(() => story.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.by === 'customer' && typeof l.p === 'number')
+    .map(({ l, i }) => ({ id: l.id, i, from: i > 0 ? series[i - 1] : START_P, to: series[i], quote: l.en ?? l.text })), [story, series]);
+  // the readout above the chart, as it stood after each line
+  const statusAt = series.map((p, i) => (offerIdx >= 0 && i >= offerIdx ? `Offer made at ${series[offerIdx].toFixed(2)}` : p >= thr[i] ? 'Above the offer line' : 'Below the offer line'));
+  const last = series.length - 1;
 
   useScene(`lead/${story.key}`, scope, (tl) => {
     if (!tw) return;
@@ -56,7 +65,7 @@ function LeadView({ story }: { story: Story }) {
     const factsEl = q('.ld-facts')[0] as HTMLElement;
     if (factsEl) factsEl.dataset.overflow = factsEl.scrollHeight > factsEl.clientHeight + 2 ? '1' : '0';
     rise(tl, q('.ld-head > *'), 0);
-    rise(tl, q('.ld-left > *'), 0.1, { stagger: 0.06 });
+    rise(tl, q('.ld-strip > *'), 0.1, { stagger: 0.06 });
     rise(tl, q('.ld-right-head'), 0.25);
     tl.fromTo(q('.ld-tide-thresh, .ld-tide-axis'), { autoAlpha: 0 }, { autoAlpha: 1, duration: D.medium }, 0.3);
     const clip = q('.ld-clip rect')[0];
@@ -86,18 +95,21 @@ function LeadView({ story }: { story: Story }) {
       if (clip) tl.to(clip, { attr: { width: xs[i] + 10 }, duration: 0.6, ease: 'soft' }, t);
       tl.to(q('.ld-tide-cursor'), { x: xs[i], duration: 0.6, ease: 'soft' }, t);
       tl.to(q(`.ld-tide-dot[data-i="${i}"]`), { autoAlpha: 1, duration: D.small }, t + 0.35);
+      // the readout and the list of what moved it follow the conversation
+      tl.set(q('.ld-now-v'), { textContent: series[i].toFixed(2) }, t + 0.35);
+      tl.set(q('.ld-now-state'), { textContent: statusAt[i] }, t + 0.35);
+      const chg = q(`.ld-chg[data-at="${l.id}"]`);
+      if (chg.length) tl.fromTo(chg, { autoAlpha: 0, x: 8 }, { autoAlpha: 1, x: 0, duration: D.medium, ease: 'out' }, t + 0.35);
       if (i === offerIdx) {
         tl.fromTo(q('.ld-tide-coin'), { autoAlpha: 0 }, { autoAlpha: 1, duration: D.medium }, t + 0.4);
         tl.fromTo(q('.ld-tide-coin circle'), { attr: { r: 0 } }, { attr: { r: 11 }, duration: D.medium, ease: 'out' }, t + 0.4);
-        tl.to(q('.ld-token .ld-coin'), { autoAlpha: 0.15, scale: 0.8, duration: D.medium }, t + 0.4);
-        tl.set(q('.ld-token-state'), { textContent: 'Spent on this message' }, t + 0.5);
       }
       const facts = q(`.ld-fact[data-at="${l.id}"]`);
       if (facts.length) tl.fromTo(facts, { autoAlpha: 0, x: 10 }, { autoAlpha: 1, x: 0, duration: D.medium, stagger: 0.12 }, t + 0.25);
       tl.set(q('.ld-asof b'), { textContent: l.id }, t + 0.2);
-      const flips = q(`.ld-consent [data-flip="${l.id}"]`);
+      const flips = q(`.ld-chans [data-flip="${l.id}"]`);
       if (flips.length) tl.set(flips, { attr: { 'data-on': '0' } }, t + 0.5);
-      const stage = q(`.ld-stage li[data-at="${l.id}"]`);
+      const stage = q(`.ld-crm li[data-at="${l.id}"]`);
       if (stage.length) tl.set(stage, { attr: { 'data-done': '1' } }, t + 0.4);
       t += 0.85 + stamps.length * 0.22 + (l.text.length > 140 ? 0.35 : 0);
     });
