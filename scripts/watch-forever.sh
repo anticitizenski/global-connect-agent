@@ -17,11 +17,13 @@ fi
 echo $$ > .runs/serve/loop.pid
 while true; do
   echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD) ---" >> .runs/serve/watch.out
-  caffeinate -is /opt/homebrew/bin/node src/gc/serve.js --decider control --lessons src/gc/kairos/lessons.json \
+  /opt/homebrew/bin/node src/gc/serve.js --decider control --lessons src/gc/kairos/lessons.json \
     --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency 3 --persona auto \
     --max-outbound 10 --grace 60 --evaluate-dev >> .runs/serve/watch.out 2>&1 &
-  echo $! > .runs/serve/watch.pid
-  wait $!
+  pid=$!
+  echo $pid > .runs/serve/watch.pid          # the watcher itself (SIGTERM goes here), not a wrapper
+  caffeinate -is -w $pid &                   # keeps the Mac awake for as long as the watcher lives
+  wait $pid
   echo "--- watcher exited with $? at $(date '+%H:%M:%S'); restarting in 5 s ---" >> .runs/serve/watch.out
   sleep 5
 done
