@@ -104,10 +104,24 @@ const asksDataSource = text => SOURCE_Q_RE.test(fold(text));
 // ---------------------------------------------------------------- canned follow-up text
 // The written details asked for in a written conversation (no "summary of our call": there may have been no call).
 // `terms` is the code-rendered offer line from the server quote.
-function detailsText(lang, terms) {
-  return lang === 'tr'
+// With `channel` (the details asked for on this very channel: "Bunları WhatsApp’tan yazar mısınız?", "Bunu e-posta ile
+// ayrıntılı gönderebilir misiniz?"), the message opens by saying, in the present tense, that it does what was asked and on
+// which channel: the sandbox customer accepts the answer by that channel word, and the sentence is true as it is said
+// (this message IS the details; never "I will send", which would be a promise without the action).
+// Asked again: the same details with another lead-in (variant 1, 2), never the identical message twice.
+const DETAILS_HERE = {
+  tr: { whatsapp: ['Tabii, ayrıntıları burada, WhatsApp’tan yazıyorum.', 'Ayrıntıları WhatsApp’tan bir kez daha yazıyorum.', 'Tekrar buradan, WhatsApp’tan özetliyorum.'],
+    email: ['Tabii, ayrıntıları bu e-postayla gönderiyorum.', 'Ayrıntıları bu e-postayla bir kez daha gönderiyorum.', 'Tekrar bu e-postayla özetliyorum.'] },
+  en: { whatsapp: ['Sure, here are the details on WhatsApp.', 'Here are the details on WhatsApp once more.', 'Once again, a summary here on WhatsApp.'],
+    email: ['Sure, here are the details by e-mail.', 'Here are the details by e-mail once more.', 'Once again, a summary in this e-mail.'] },
+};
+const detailsLead = (lang, channel, variant = 0) => { const l = DETAILS_HERE[lang === 'tr' ? 'tr' : 'en'][channel]; return l ? l[Math.min(variant, l.length - 1)] : null; };
+function detailsText(lang, terms, channel = null, variant = 0) {
+  const lead = channel ? detailsLead(lang, channel, variant) : null;
+  const body = lang === 'tr'
     ? `Ayrıntılar: ${terms}. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor.`
     : `The details: ${terms}. Flights, accommodation and visa are not included. Matchmaking is by application only.`;
+  return lead ? `${lead} ${body}` : body;
 }
 
 // Lead-in for an answer already given on another channel ("WhatsApp’tan da yazdığım gibi: …").
@@ -167,4 +181,13 @@ function channelInstead(lang, requested, open) {
   return open === 'email' ? `${head}, so I will send the details by e-mail.` : open === 'whatsapp' ? `${head}, so I will write the details on WhatsApp.` : `${head}.`;
 }
 
-module.exports = { channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };
+// The same, said in the message that carries the details on the open channel (present tense: true as it is said).
+function channelInsteadHere(lang, requested, open) {
+  if (lang === 'tr') {
+    const name = { whatsapp: 'WhatsApp’tan', email: 'E-posta ile' }[requested] || requested;
+    return `${name.charAt(0).toLocaleUpperCase('tr')}${name.slice(1)} size ulaşma iznim yok; ayrıntıları ${open === 'email' ? 'bu e-postayla gönderiyorum' : 'burada, WhatsApp’tan yazıyorum'}.`;
+  }
+  return `I have no permission to contact you by ${requested === 'email' ? 'e-mail' : 'WhatsApp'}, so here are the details ${open === 'email' ? 'by e-mail' : 'on WhatsApp'}.`;
+}
+
+module.exports = { channelInsteadHere, channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, detailsLead, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };

@@ -272,6 +272,28 @@ test('dev-cycle: a drain that never comes back cannot stall the cycle; it evalua
   assert.ok(lines.some(l => /did not go quiet/.test(l)));
 });
 
+// Live, 6 of 13 cycles: "events (bare pass): CYCLE_TIMEOUT: no answer in 180 s". The drain was not stuck: it was answering
+// the backlog after the bare pass in order, each reply a model call of seconds. A drain that keeps handling events is
+// progress (logged, waited for, never answered twice); only a window without one handled event is an error.
+test('dev-cycle: a long drain that keeps handling events is waited for and logged as progress, not as a timeout error', async () => {
+  const w = world();
+  const base = w.client();
+  let slow = false, n = 0;
+  const client = new Proxy(base, { get: (t, p) => (p === 'events' ? async (...a) => {
+    if (!slow) return t.events(...a);
+    await new Promise(r => setTimeout(r, 40));
+    n++;
+    return { data: [{ event_id: `evt_slow_${n}`, type: 'note.slow', data: {} }], has_more: n < 12, next_cursor: `cur_slow_${n}` };
+  } : t[p]) });
+  const lines = [];
+  const cyc = createDevCycle({ client, llm: model(), outDir: tmpDir(), log: l => { lines.push(l); if (/bare /.test(l)) slow = true; },
+    sleep: async ms => new Promise(r => setTimeout(r, Math.min(ms, 20))), quietMs: 60000, maxWaitMs: 300, pollMs: 10, drainRounds: 1, drainPauseMs: 0,
+    runCheckMs: 0, callTimeoutMs: 100, drainTimeoutMs: 150, progressMs: 50, meta: {} });
+  const rec = await cyc.runCycle();
+  assert.ok(lines.some(l => /events \(bare pass\): drain still working after \d+ s, \d+ more events handled; waiting/.test(l)), lines.join('\n'));
+  assert.ok(!rec.errors.some(e => /events \(bare pass\)/.test(e.where)), JSON.stringify(rec.errors));
+});
+
 test('dev-cycle: another agent working the run right after the reset → the cycle is not run and says so', async () => {
   const w = world({});
   const out = tmpDir();
