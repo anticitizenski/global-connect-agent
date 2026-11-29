@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -480,7 +481,15 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
 
   /** Connect/Express-style handler for /api/live/*; anything else goes to next(). GET only. */
   async function handle(req, res, next) {
-    const send = (code, body) => { if (res.headersSent) return res.end(); res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.setHeader('cache-control', 'no-store'); res.end(JSON.stringify(body)); };
+    // gzip when the client takes it: the public copy goes through an SSH tunnel on a thin uplink (≈7× smaller)
+    const gz = /\bgzip\b/.test(String(req.headers?.['accept-encoding'] ?? ''));
+    const send = (code, body) => {
+      if (res.headersSent) return res.end();
+      res.statusCode = code; res.setHeader('content-type', 'application/json; charset=utf-8'); res.setHeader('cache-control', 'no-store'); res.setHeader('vary', 'accept-encoding');
+      const buf = Buffer.from(JSON.stringify(body));
+      if (gz && buf.length > 1024) { res.setHeader('content-encoding', 'gzip'); return res.end(zlib.gzipSync(buf, { level: 6 })); }
+      res.end(buf);
+    };
     let url;
     try { url = new URL(req.url ?? '/', 'http://x'); } catch { return send(400, { error: 'bad url' }); }
     if (!url.pathname.startsWith('/api/live/')) { try { return next ? next() : send(404, { error: 'not found' }); } catch { return send(500, { error: 'server error' }); } }
@@ -517,7 +526,10 @@ export function staticHandler(dir) {
     try { if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(base, 'index.html'); } catch { file = path.join(base, 'index.html'); }
     res.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
     res.setHeader('cache-control', /\/assets\//.test(rel) ? 'public, max-age=31536000, immutable' : 'no-cache');
-    fs.createReadStream(file).on('error', () => { res.statusCode = 404; res.end(); }).pipe(res);
+    const text = /\.(html|js|css|svg|json)$/.test(file) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+    if (text) { res.setHeader('content-encoding', 'gzip'); res.setHeader('vary', 'accept-encoding'); }
+    const src = fs.createReadStream(file).on('error', () => { res.statusCode = 404; res.end(); });
+    (text ? src.pipe(zlib.createGzip()) : src).pipe(res);
   };
 }
 

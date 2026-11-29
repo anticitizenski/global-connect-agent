@@ -96,8 +96,10 @@ cd /Volumes/KIOXIA/Projects/openai-hackathon/mockup && npm run dev
   следа), `src/lib/launch-live.ts` (Launch: кампания, билеты, коды, база клиентов из API). В тени (судейская
   конфигурация) «Sent» — ход правил, Minion — предложение, как в `explain.js`. Образец (`Sample`) остался только
   запасным вариантом: переключатель справа вверху и плашка «Sample data · live link offline», когда чтение не отвечает.
-- **Публичная копия** https://muztahtasi.muzdolabi.com: `npm run build && npm run site` (статический сайт + `/api/live`
-  на 127.0.0.1:4812), SSH-туннель на VPS Netcup (`-R 127.0.0.1:4812:127.0.0.1:4812`, ключ `~/.ssh/muzdolabi_vps_ed25519`),
+- **Публичная копия** https://muztahtasi.muzdolabi.com: файлы сайта лежат на VPS в `/srv/muztahtasi` (Caddy отдаёт их сам,
+  со сжатием), через туннель идёт только живой JSON `/api/live/*` (gzip, около 3 КБ на ленту). Обновить файлы сайта:
+  `npm run build && rsync -a --delete -e "ssh -i ~/.ssh/muzdolabi_vps_ed25519" dist/ claude@159.195.249.12:/srv/muztahtasi/`.
+  Живой JSON — `npm run site` (статический сайт + `/api/live` на 127.0.0.1:4812), SSH-туннель на VPS Netcup (`-R 127.0.0.1:4812:127.0.0.1:4812`, ключ `~/.ssh/muzdolabi_vps_ed25519`),
   на VPS — `/etc/caddy/Caddyfile.d/zz-muztahtasi.active.caddy` (`reverse_proxy 127.0.0.1:4812`), DNS — A-запись
   `muztahtasi` → 159.195.249.12 (Proxied) в Cloudflare. Сайт и туннель запущены задачами диспетчера. Убрать: удалить
   файл Caddy и перезагрузить Caddy, остановить задачи, удалить DNS-запись.

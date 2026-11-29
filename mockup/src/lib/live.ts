@@ -74,17 +74,19 @@ async function getJson<T>(url: string, ms = 8000): Promise<T> {
 }
 
 let started = false;
-/** Start polling once (Shell calls it). status 4 s, feed 2 s, board 10 s; a failed status flips to sample. */
+/** Start polling once (Shell calls it). status 5 s, feed 3 s, board 30 s (the public copy runs over a thin link);
+ *  a failed status flips to sample. */
 export function startLive() {
   if (started || typeof window === 'undefined') return;
   started = true;
+  let failures = 0; // one slow answer does not flip a live screen to the sample
   const status = async () => {
-    try { const s = await getJson<LiveStatus>('/api/live/status'); set({ up: true, status: s, error: null, at: Date.now() }); }
-    catch (e) { set({ up: false, error: String((e as Error).message ?? e) }); }
+    try { const s = await getJson<LiveStatus>('/api/live/status', 15000); failures = 0; set({ up: true, status: s, error: null, at: Date.now() }); }
+    catch (e) { failures++; if (failures >= 2 || state.up !== true) set({ up: false, error: String((e as Error).message ?? e) }); }
   };
   const feed = async () => {
     if (state.up === false) return;
-    try { const f = await getJson<{ seq: number; items: FeedItem[] }>('/api/live/feed?limit=40'); if (f.items.length !== state.feed.length || f.items[0]?.seq !== state.feed[0]?.seq || JSON.stringify(f.items[0]?.outcome) !== JSON.stringify(state.feed[0]?.outcome)) set({ feed: f.items }); }
+    try { const f = await getJson<{ seq: number; items: FeedItem[] }>('/api/live/feed?limit=25'); if (f.items.length !== state.feed.length || f.items[0]?.seq !== state.feed[0]?.seq || JSON.stringify(f.items[0]?.outcome) !== JSON.stringify(state.feed[0]?.outcome)) set({ feed: f.items }); }
     catch { /* status decides up/down */ }
   };
   const board = async () => {
@@ -92,9 +94,9 @@ export function startLive() {
     try { set({ board: await getJson<Board>('/api/live/board', 15000) }); } catch { /* keep the last board */ }
   };
   status().then(() => { feed(); board(); });
-  window.setInterval(status, 4000);
-  window.setInterval(feed, 2000);
-  window.setInterval(board, 10000);
+  window.setInterval(status, 5000);
+  window.setInterval(feed, 3000);
+  window.setInterval(board, 30000);
 }
 
 export function useLive(): State {
