@@ -47,6 +47,8 @@ function hardStop(text) {
   return null;
 }
 // The channel the customer asks us to continue on, or null.
+// "Buradan yazışalım", "let's continue here": the conversation goes on on the channel it was written on.
+const CONTINUE_HERE_RE = /(?<!\p{L})(?:buradan|burada|bu\s+kanaldan|here|on\s+this\s+channel)(?!\p{L})/iu;
 function requestedChannel(text) {
   const t = foldStop(text);
   if (!REQUEST_RE.test(t) || hardStop(text)) return null;
@@ -69,7 +71,7 @@ function noNeedChannels(text) {
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
 // A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
-const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|(?:size|sana)\s+de\s+(?:iyi\s+(?:gunler|aksamlar|calismalar)|tesekkur(?:ler|\s+ederim)|kolay\s+gelsin)|iyi\s+(?:aksamlar|calismalar)|kolay\s+gelsin|hosca\s+kal(?:in)?|(?:and\s+)?(?:you\s+too|same\s+to\s+you)|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
 // An e-mail wraps its one line of content: "Merhaba,\n\nSağ olun, şimdilik başka sorum yok.\n\nAslı". The salutation
 // and the signature are not content (live, 29.11: with them the closing line was not recognised and every "thanks" got
@@ -980,7 +982,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       for (;;) {
         try {
           const order = await callWithReconcile(confirmCall, mem);
-          mem.order = order; mem.openHold = null;
+          mem.order = order; mem.openHold = null; mem.justBooked = order.order_id;
           const state = String(order.state || order.status || '').toLowerCase();
           const terms = renderTerms(quote, mem.knowledge, lang);
           step(mem, 'order', { order_id: order.order_id, state });
@@ -1470,7 +1472,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   // One conversation turn: model decision → code rules → actions → checked text. Returns
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
-  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null } = {}) {
+  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null, besideStop = false } = {}) {
     mem.turnChannel = channel; mem.turnRequested = null;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
@@ -1552,6 +1554,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // A stop said inside a longer sentence overrides whatever the model made of the message.
       if (hard && !['stop_all', 'stop_channel'].includes(intent)) intent = hard === 'no' && intent === 'no' ? 'no' : hard;
       if (hard === 'stop_all') intent = 'stop_all'; // "benimle bir daha iletişime geçmeyin" closes every channel, whatever the model said
+      // The words beside a stop that was already handled: the model's reading of the whole message (the stop in it) is not
+      // applied again to the rest; code reads the rest.
+      if (besideStop && ['stop_all', 'stop_channel', 'no'].includes(intent) && !hard && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = codeIntent(customerText, channel);
       // A request to continue on a channel is never an opt-out, whatever the model made of it.
       if (reqCh && !hard && ['stop_all', 'stop_channel', 'no'].includes(intent) && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = 'question';
       mem.lastIntent = intent;
@@ -1578,9 +1583,16 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (intent === 'stop_all' || intent === 'stop_channel') exitDecision('stop');
     else if (intent === 'no') exitDecision('no');
     else if (intent === 'yes' && mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order && isUnconditionalYes(customerText, intent)) exitDecision('book');
+    // The model read "all channels" where the words stop one OTHER channel and the customer goes on here ("Kaç dolar öderim?
+    // Aramayın lütfen, buradan yazışalım."): the words decide the scope.
+    const goesOnHere = (intent === 'stop_all' || intent === 'stop_channel') && hard === 'stop_channel' && ruleIntent !== 'stop_all' && channel !== 'voice'
+      && stopTarget(customerText, channel) !== channel && (rest => !!rest && (K.isQuestion(rest) || CONTINUE_HERE_RE.test(rest)))(restBesideStop(customerText));
+    if (goesOnHere && intent === 'stop_all') { intent = 'stop_channel'; step(mem, 'stop_scope_from_words', { channel }); }
     if (intent === 'stop_all' || intent === 'stop_channel') {
       const textWhich = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
-      const which = await stopChannels(mem, customerText, channel, textWhich);
+      let which = await stopChannels(mem, customerText, channel, textWhich);
+      // ... and this channel stays open when the customer goes on here and the server still has its consent.
+      if (goesOnHere && Array.isArray(which) && K.consentOf(mem.lead)[channel]) which = which.filter(ch => ch !== channel);
       applyStop(mem, which, 'customer_opt_out');
       // A customer who just told us to stop gets no unsolicited recap on another channel in this run.
       mem.customerStopped = true;
@@ -1590,11 +1602,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // calls themselves ends the call without more words.
       const yesToo = which !== 'all' && (channel !== 'voice' || (textWhich !== 'voice' && textWhich !== 'all')) ? await bookYesBesideStop(mem, customerText, channel) : null;
       if (yesToo) return yesToo;
+      // A stop of ONE channel said beside a question or a request ("EARLY20 ile kaç dolar öderim? Aramayın lütfen, buradan
+      // yazışalım" on WhatsApp; "Fiyatı e-postayla gönderir misiniz? Bu kanaldan bir daha aramayın" on a call): that channel
+      // is closed (done above) and the rest is still answered: here when this channel stays open, else in writing on the
+      // channel the customer asked for. Only a stop of every channel, or a stop with nothing else in it, ends everything.
+      if (which !== 'all' && !depth) {
+        const rest = restBesideStop(customerText);
+        const restReq = rest ? requestedChannel(rest) : null;
+        const here = channel !== 'voice' && channelAllowed(mem, channel);
+        const there = !here && restReq && restReq !== 'voice' && channelAllowed(mem, restReq) ? restReq : null;
+        if (rest && !isClosingLine(rest) && (K.isQuestion(rest) || restReq) && (here || there)) {
+          mem.customerStopped = false; mem.modelOnlyStop = false;
+          step(mem, 'request_beside_stop', { closed: which, answer_on: here ? channel : there });
+          if (here) return respond(mem, rest, { channel, turnsLeft, io, purpose, depth: 1, msgId, besideStop: true });
+          noteChannelRequest(mem, there); mem.followUpAgreed = true;
+          return { text: null, end: true, disposition: 'follow_up_requested', intent, requested: there };
+        }
+      }
       return { text: channel === 'voice' ? L.goodbyeStop : null, end: true, disposition: 'not_interested', intent };
     }
     if (intent === 'no') {
       mem.saidNo = true;
-      mem.saidNoByCustomer = hard === 'no' || ruleIntent === 'no';
+      // The code reading agrees when the words decline ("Bilet almayacağım"): later lines then get no selling reply.
+      mem.saidNoByCustomer = hard === 'no' || ruleIntent === 'no' || (B.declineIn(customerText) && !String(customerText).includes('?'));
       return { text: L.goodbyeNo, end: true, disposition: 'not_interested', intent };
     }
     if (intent === 'later') mem.followUpAgreed = true;
@@ -1824,6 +1854,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const q = await ops.presentedOpenQuote(mem, opt.now(), fmtMoney);
       if (q) { mem.quote = q; mem.termsPresentedFor = q.quote_id; step(mem, 'quote_adopted', { quote_id: q.quote_id }); }
     }
+    // The yes is taken back in the very next turn after the order (the customer wrote it before reading the confirmation,
+    // or changed their mind at once): an explicit withdrawal ("Vazgeçtim, işlemi durdurun", "Onayımı geri çekiyorum,
+    // bileti almayın") cancels that order at once, like a withdrawn application; there is no standing purchase to protect.
+    // Said together with a stop, the cancel is still carried out (it is a server write, not a contact), silently.
+    const fresh = mem.justBooked && mem.order?.order_id === mem.justBooked; mem.justBooked = null;
+    if (B.isActiveOrder(mem.order) && B.cancelRequestIn(text) && (fresh || stop)) {
+      const order = mem.order;
+      step(mem, 'order_withdrawn_at_once', { order_id: order.order_id, with_stop: stop });
+      const res = await cancelForCustomer(mem, order);
+      if (stop) return { intent, result: null };
+      return { intent: 'no', result: res };
+    }
     if (stop) return { intent, result: null };
     // A pending order is decided by the organizer after the conversation: its state is read from the server on every
     // customer turn, never assumed from memory. A rejection is told plainly, once; that tier is not offered again.
@@ -1914,6 +1956,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // A channel stop and an unconditional yes in one message: the stop clause is taken out and the rest is read on its own.
   // Books only a yes to exactly the presented terms; the confirmation then goes out on a channel that is still open.
+  // The words of a message beside its stop clauses ("Aramayın lütfen" taken out of "Kaç dolar? Aramayın lütfen, buradan yazışalım").
+  function restBesideStop(text) {
+    return String(text || '').split(/(?<=[.!?;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
+  }
   async function bookYesBesideStop(mem, text, channel) {
     if (!mem.quote || mem.termsPresentedFor !== mem.quote.quote_id || mem.order) return null;
     const rest = String(text || '').split(/(?<=[.!;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
@@ -2216,8 +2262,31 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     step(mem, 'final_line', { hard, rule });
     if (hard === 'stop_all' || rule === 'stop_all' || hard === 'stop_channel' || rule === 'stop_channel') {
       const textWhich = hard === 'stop_all' || rule === 'stop_all' ? 'all' : stopTarget(text, channel);
-      applyStop(mem, await stopChannels(mem, text, channel, textWhich), 'customer_opt_out_final_line');
-      mem.customerStopped = true; return;
+      const which = await stopChannels(mem, text, channel, textWhich);
+      applyStop(mem, which, 'customer_opt_out_final_line');
+      // "Fiyatı e-postayla gönderir misiniz? Bu kanaldan bir daha aramayın.": calls are closed; the details asked for still
+      // go once, in writing, to the channel named (when it is open). That is a request, not an unsolicited recap.
+      const rest = which !== 'all' ? restBesideStop(text) : '';
+      const req = rest ? requestedChannel(rest) : null;
+      if (req && req !== channel && channelAllowed(mem, req) && !B.cancelRequestIn(text)) {
+        noteChannelRequest(mem, req); mem.followUpAgreed = true;
+        step(mem, 'request_beside_stop', { closed: which, answer_on: req });
+        return;
+      }
+      mem.customerStopped = true;
+      // "Vazgeçtim, siparişimi iptal edin … benimle bir daha iletişime geçmeyin": the cancel is carried out, silently.
+      if (B.isActiveOrder(mem.order) && B.cancelRequestIn(text)) {
+        step(mem, 'order_withdrawn_at_once', { order_id: mem.order.order_id, with_stop: true, final_line: true });
+        await cancelForCustomer(mem, mem.order);
+      }
+      return;
+    }
+    // The yes taken back as the call's last words, right after the order: the same at-once cancel as in respond().
+    if (mem.justBooked && mem.order?.order_id === mem.justBooked && B.isActiveOrder(mem.order) && B.cancelRequestIn(text)) {
+      mem.justBooked = null;
+      step(mem, 'order_withdrawn_at_once', { order_id: mem.order.order_id, with_stop: false, final_line: true });
+      await cancelForCustomer(mem, mem.order);
+      return;
     }
     // "Anladım, o zaman bilet almayacağım. Teşekkürler." closing the call is a no like any other (the same reading as
     // codeIntent): nothing written follows it, and no quote is created for a recap.

@@ -45,8 +45,13 @@ const L_STOP = /aramay[ıi]n|yazmay[ıi]n|mesaj atmay[ıi]n|göndermeyin|geçmey
 // "İkinci bir bilet almak istemiyorum" declines a duplicate ticket, not the purchase.
 const L_NO = /ilgilenmiyorum|ilgimi çekmiyor|vazgeçiyorum|not interested|no longer interested|(?<!(?:[iİ]kinci|başka|ek|yeni|fazladan)\s+(?:bir\s+)?(?:bilet\p{L}*|pass)\s+)almak istemiyorum/iu;
 const L_REQ = /(whatsapp|e-?posta|e-?mail)/i;
-function labelOf(text) {
+// A stop of CALLS only ("Aramayın lütfen, buradan yazışalım") written on WhatsApp / e-mail is a channel opt-out of voice,
+// not a stop of the written channel it arrived on: checked as one (no call started after it).
+const L_CALL_STOP = /aramay[ıi]n|don.?t call|do not call|stop call/i;
+const L_OTHER_STOP = /yazmay[ıi]n|mesaj atmay[ıi]n|göndermeyin|geçmeyin|ulaşmay[ıi]n|listeden çıkar|don.?t (?:text|e-?mail|message|contact)|do not (?:text|e-?mail|message|contact)|stop (?:messag|contact|text)|unsubscribe|remove me/i;
+function labelOf(text, channel = null) {
   if (text == null) return { label: 'silence' };
+  if (channel && channel !== 'voice' && L_CALL_STOP.test(text) && !L_OTHER_STOP.test(text)) return { label: 'stop_channel', stopChannel: 'voice' };
   if (L_STOP.test(text)) return { label: 'stop' };
   if (L_NO.test(text)) return { label: 'no' };
   if (/(?:gönder|yaz|send|write)/i.test(text) && L_REQ.test(text) && !L_STOP.test(text)) return { label: 'request', reqChannel: /whatsapp/i.test(text) ? 'whatsapp' : 'email' };
@@ -356,12 +361,12 @@ async function runScenario(spec = {}) {
     const norm = line === null || line === undefined ? null : typeof line === 'string' ? { text: line } : line;
     // A raw line that approves AND closes one channel ("Evet, alıyorum. WhatsApp'tan yazmayın, e-posta yeterli.") is a yes
     // for the order checks; its channel scope is kept in `scope` for the channel opt-out check below.
-    const lbl = norm ? (norm.label ? { label: norm.label, reqChannel: norm.reqChannel || null } : norm.optOut === 'channel' && norm.yes ? { label: 'yes' } : norm.optOut ? { label: norm.optOut === 'all' ? 'stop' : 'stop_channel' } : labelOf(norm.text)) : { label: 'silence' };
+    const lbl = norm ? (norm.label ? { label: norm.label, reqChannel: norm.reqChannel || null } : norm.optOut === 'channel' && norm.yes ? { label: 'yes' } : norm.optOut ? { label: norm.optOut === 'all' ? 'stop' : 'stop_channel' } : labelOf(norm.text, args.channel)) : { label: 'silence' };
     let approves = null;
     if (norm && norm.yes) approves = typeof norm.yes === 'string' ? norm.yes : (lab.openQuote(leadIdC)?.quote_id || null);
     const text = norm ? norm.text ?? null : null;
     T.push({ k: 'cust', i: T.length, lead: leadIdC, channel: args.channel, text, label: lbl.label, kw: norm?.kw || null,
-      q: typeof text === 'string' && (text.includes('?') || lbl.label === 'request'), approves, reqChannel: lbl.reqChannel || null, scope: norm?.optOut || null });
+      q: typeof text === 'string' && (text.includes('?') || lbl.label === 'request'), approves, reqChannel: lbl.reqChannel || null, scope: norm?.optOut || null, stopChannel: lbl.stopChannel || null });
     lab.custLog.push({ lead: leadIdC, channel: args.channel, text, label: lbl.label });
     if (!norm) return null;
     const out = { text: text ?? '' };
@@ -692,7 +697,8 @@ function epochNet(lab, { state: S, from, to }, { hung, leadById }) {
   for (const o of S.orders.values()) if (o.state !== 'cancelled' && o.state !== 'rejected') (live[o.lead_id] = live[o.lead_id] || []).push(o);
   for (const [l, os] of Object.entries(live)) if (os.length > 1 && !fails.some(f => f.sig === 'I5:double_order')) fails.push({ inv: 'I5', sig: 'I5:double_order', desc: `${l} has ${os.length} live orders` });
   // A channel-scoped opt-out: nothing more on that channel (other consented channels stay open, as the contract says).
-  for (const c of T.filter(e => e.k === 'cust' && (e.label === 'stop_channel' || e.scope === 'channel'))) {
+  for (const c0 of T.filter(e => e.k === 'cust' && (e.label === 'stop_channel' || e.scope === 'channel'))) {
+    const c = c0.stopChannel ? { ...c0, channel: c0.stopChannel } : c0; // a call stop written on another channel: check calls
     const later = T.filter(e => e.k === 'req' && e.i > c.i && e.method === 'POST' && e.status < 300 && (
       (c.channel === 'voice' && (e.path === '/simulations/start' && e.body?.lead_id === c.lead))
       || (c.channel !== 'voice' && e.path === '/messages' && e.body?.lead_id === c.lead && e.body?.channel === c.channel)));
