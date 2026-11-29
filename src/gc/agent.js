@@ -2940,7 +2940,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // A repeated goodbye becomes another goodbye, never a sales or fallback line.
       const bye = [L.goodbyeNo, L.goodbyeStop, L.goodbyeEnd, L.goodbyeEndNoFollow].includes(String(text).trim());
       const pool = bye ? [L.goodbyeEndNoFollow, ...L.goodbyes] : [L.fallback, ...L.fallbacks];
-      text = unusedLine(mem, pool.map(x => `${key}${x}`)).slice(key.length);
+      // A substantive answer asked for again is said again with a pointer back, never swapped for a vaguer filler line.
+      const again = !bye && ![L.fallback, ...L.fallbacks].includes(String(text).trim()) ? `${mem.language === 'tr' ? 'Daha önce yazdığım gibi: ' : 'As I wrote earlier: '}${String(text).trim()}` : null;
+      text = again && !mem.sentTexts.has(`${key}${again}`) && !mem.sentBodies.has(again) ? again : unusedLine(mem, pool.map(x => `${key}${x}`)).slice(key.length);
     }
     text = keptPromises(mem, text, channel);
     // Dropping a promise can leave a line already sent ("Thank you." twice): a line that promises nothing and is new instead.
