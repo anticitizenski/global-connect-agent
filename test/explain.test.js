@@ -12,7 +12,7 @@ const line = (turn, extra = {}) => ({ v: 1, run_id: 'r', lead_id: 'lead_x', turn
 
 test('the last conversation of a customer starts at its last "turn 1"; outcome lines are attached to their turn', () => {
   const rows = [line(1), line(2), { kind: 'outcome', lead_id: 'lead_x', turn: 2, actual_label: 'no', hit: false },
-    line(1, { customer_line: 'second call' }), { kind: 'outcome', lead_id: 'lead_x', turn: 1, actual_label: 'yes', hit: true }, { ...line(1), lead_id: 'lead_y' }];
+    line(1, { customer_line: 'second call', readiness: { p: 0.4, prev: 0.1, threshold: 0.3, contrib: [{ quote: 'second call', delta: 0.3, signal: 's_asks_price' }] } }), { kind: 'outcome', lead_id: 'lead_x', turn: 1, actual_label: 'yes', hit: true }, { ...line(1), lead_id: 'lead_y' }];
   const conv = lastConversation(rows, 'lead_x');
   assert.equal(conv.filter(r => r.decision).length, 1);
   const out = [];
