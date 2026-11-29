@@ -48,6 +48,7 @@ export function LiveRun() {
       <header className="rn-head">
         <div className="fs-title">
           <h1>{fmtInt(total)} customers, one agent, {audit === null ? '—' : audit === 0 ? 'zero' : fmtInt(audit)} violations</h1>
+          <p className="lr-lede">Live: our AI sales agent working the organizers’ sandbox right now. Orders, revenue and the audit log are read from the organizers’ server; every decision from the agent’s own log. Click a customer to see the conversation and why.</p>
         </div>
         <div className="rn-kpis">
           <Kpi label="Confirmed" title={`Confirmed orders on the organizers’ server · read ${srv?.age_s ?? '—'} s ago`}>

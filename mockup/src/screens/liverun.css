@@ -55,3 +55,6 @@
   .lr-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .lr .rn-lane-title svg { display: none; }
+.lr .fs-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lr-lede { margin: 0; max-width: 760px; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-muted); }
+.lr .rn-head { align-items: flex-end; }

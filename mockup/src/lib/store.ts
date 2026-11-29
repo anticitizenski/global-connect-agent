@@ -45,6 +45,8 @@ function normal(r: Route): Route {
 }
 
 function parse(hash: string): Route {
+  // the bare address (a judge opening the site) lands on the live run; #/run/idle still opens the Launch path
+  if (!hash.replace(/^#\/?/, '')) return { screen: 'run', state: 'running' };
   const [, screen, state, arg] = hash.replace(/^#/, '').split('/');
   return normal(translate(screen || 'run', state, arg));
 }

@@ -76,6 +76,7 @@ cd /Volumes/KIOXIA/Projects/openai-hackathon/mockup && npm run dev
   на VPS — `/etc/caddy/Caddyfile.d/zz-muztahtasi.active.caddy` (`reverse_proxy 127.0.0.1:4812`), DNS — A-запись
   `muztahtasi` → 159.195.249.12 (Proxied) в Cloudflare. Сайт и туннель запущены задачами диспетчера. Убрать: удалить
   файл Caddy и перезагрузить Caddy, остановить задачи, удалить DNS-запись.
+- Адрес без `#…` (так его откроют судьи) сразу показывает живую доску с одной строкой пояснения; Launch — `#/run/idle`.
 - Проверка: `node --test test/mockup-live.test.js` (разбор строк, тень, выбор следа, GET/`/dev`/лимит).
 
 ## Экраны и состояния
