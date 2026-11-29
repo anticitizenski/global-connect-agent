@@ -30,8 +30,17 @@ function createChatLLM(opts = {}) {
   }
   let active = 0;
   const waiting = [];
-  const acquire = () => active < limit ? (active++, Promise.resolve()) : new Promise((resolve) => waiting.push(resolve));
-  const release = () => { const next = waiting.shift(); if (next) next(); else active--; };
+  // A caller that gives up (req.signal) leaves the queue at once: see the same note in codex-llm.js.
+  const abortError = () => { const e = new Error('model call cancelled by the caller'); e.name = 'AbortError'; e.code = 'ABORTED'; return e; };
+  const acquire = (signal) => {
+    if (active < limit) { active++; return Promise.resolve(); }
+    return new Promise((resolve, reject) => {
+      const entry = { resolve };
+      waiting.push(entry);
+      if (signal) signal.addEventListener('abort', () => { const i = waiting.indexOf(entry); if (i >= 0) { waiting.splice(i, 1); reject(abortError()); } }, { once: true });
+    });
+  };
+  const release = () => { const next = waiting.shift(); if (next) next.resolve(); else active--; };
 
   async function once(req) {
     const body = {
@@ -44,7 +53,7 @@ function createChatLLM(opts = {}) {
       ...(req.schema ? { response_format: { type: 'json_schema', json_schema: { name: req.schemaName || 'out', strict: true, schema: strictSchema(req.schema) } } } : {}),
     };
     const res = await fetchImpl(`${baseUrl}/chat/completions`, {
-      method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+      method: 'POST', signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
       body: JSON.stringify(body),
     });
@@ -66,12 +75,13 @@ function createChatLLM(opts = {}) {
   }
 
   async function complete(req) {
-    await acquire();
+    if (req.signal?.aborted) throw abortError();
+    await acquire(req.signal);
     const started = Date.now();
     stats.calls += 1;
     try {
       try { return await once(req); }
-      catch (err) { stats.retries += 1; return await once(req); } // one retry: malformed JSON or a transient error
+      catch (err) { if (req.signal?.aborted) throw err; stats.retries += 1; return await once(req); } // one retry: malformed JSON or a transient error (never after the caller gave up)
     } catch (err) { stats.failed += 1; throw err; }
     finally { stats.ms += Date.now() - started; release(); }
   }

@@ -194,7 +194,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   let lastError = null;
   let loopController = null;
   let loopPromise = null;
-  const modelStats = { calls: 0, ok: 0, failed: 0, ms: 0, consecutiveFailures: 0 };
+  const modelStats = { calls: 0, ok: 0, late: 0, failed: 0, ms: 0, consecutiveFailures: 0, consecutiveLate: 0 };
   if (!opt.dry) fs.mkdirSync(stateDir, { recursive: true });
 
   const stamp = () => new Date(now()).toISOString();
@@ -422,10 +422,18 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         modelStats.calls++;
         try {
           const out = await llm.complete(req);
-          modelStats.ok++; modelStats.consecutiveFailures = 0; modelStats.ms += now() - t0;
+          modelStats.ok++; modelStats.consecutiveFailures = 0; modelStats.consecutiveLate = 0; modelStats.ms += now() - t0;
           record(c, { action: 'model', ok: true, ms: now() - t0 });
           return out;
         } catch (e) {
+          // The turn stopped waiting and cancelled the call: the model did not fail, it was too slow for the turn.
+          // Counted on its own line, because "ok" for an answer that arrived after the turn hid a full queue on 29.11.
+          if (e?.name === 'AbortError') {
+            modelStats.late++; modelStats.consecutiveLate++;
+            record(c, { action: 'model', ok: false, late: true, ms: now() - t0 });
+            if (modelStats.consecutiveLate === 10) alarm('!!! MODEL: 10 answers in a row came later than the reply timeout; the agent is running on its code-rendered lines (fewer conversations at a time, or more model slots: LLM_CONCURRENCY)');
+            throw e;
+          }
           modelStats.failed++; modelStats.consecutiveFailures++;
           record(c, { action: 'model', ok: false, ms: now() - t0, code: e?.code ?? null, message: String(e?.message || e).slice(0, 200) });
           if (modelStats.consecutiveFailures === 5) alarm('!!! MODEL: 5 calls in a row failed; the agent carries on with its code-rendered lines');
@@ -844,7 +852,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const capped = ids.filter(id => leadState(c, id).capped).length;
     const ev = c.events.last ? `${c.events.last.type} ${Math.round((now() - c.events.last.at) / 1000)}s ago` : '-';
     const audit = c.auditUnavailable ? `n/a (${c.auditUnavailable.code})` : c.auditCount ?? '?';
-    const model = llm ? ` · model ${modelStats.ok} ok/${modelStats.failed} fail` : ' · model off';
+    const model = llm ? ` · model ${modelStats.ok} ok/${modelStats.late} late/${modelStats.failed} fail${modelStats.ok ? `, ${(modelStats.ms / modelStats.ok / 1000).toFixed(1)} s` : ''}` : ' · model off';
     let kairos = '';
     try { kairos = opt.kairos ? ` · ${opt.kairos.summary()}` : ''; } catch { /* a status line never fails */ }
     return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${kairos}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
@@ -1062,7 +1070,9 @@ function buildLLM(e, args, err) {
   const env = { ...e };
   if (args.keyEnv) env.CHAT_API_KEY_ENV = args.keyEnv;
   const extra = { ...(args.model ? { model: args.model } : {}), ...(args.effort ? { reasoningEffort: args.effort } : {}),
-    ...(args.maxTokens ? { maxTokens: args.maxTokens } : {}), ...(args.base ? { baseUrl: args.base } : {}) };
+    ...(args.maxTokens ? { maxTokens: args.maxTokens } : {}), ...(args.base ? { baseUrl: args.base } : {}),
+    // One model slot per conversation at least: with fewer slots than conversations every answer waits in a queue.
+    codexConcurrency: Math.max(Number(env.LLM_CONCURRENCY) || 0, args.concurrency || 0) || undefined, concurrency: Math.max(Number(env.LLM_CONCURRENCY) || 0, args.concurrency || 0) || undefined };
   try {
     if (args.base || env.CHAT_BASE_URL) return require('../sim/codex-llm').createSellerLLM(env, extra);
     for (const [k, v] of Object.entries(env)) if (/^(LLM_|OPENAI_|ANTHROPIC_)/.test(k) && process.env[k] === undefined) process.env[k] = v;
@@ -1110,6 +1120,17 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
     };
     process.on('SIGINT', onSignal);
     process.on('SIGTERM', onSignal);
+    // The repo may sit on an external disk. If that disk drops out, this process keeps a dead working directory: no
+    // state, log or decision trace can be written any more, even after the disk is back. Notice it and stop the same
+    // way SIGTERM does; the start script waits for the disk and starts a fresh watcher, which reads the server first.
+    const folderGone = () => { try { process.cwd(); fs.statSync(cwd); return false; } catch { return true; } };
+    const watchFolder = setInterval(() => {
+      if (signalled || !folderGone()) return;
+      clearInterval(watchFolder);
+      err(`!!! the working folder ${cwd} is gone (disk disconnected?): stopping; restart the watcher when it is back`);
+      onSignal('FOLDER_GONE');
+    }, 5000);
+    watchFolder.unref();
   }
   await watcher.start({ maxMinutes: args.maxMinutes });
   return 0;

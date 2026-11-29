@@ -50,6 +50,7 @@ function assertNoSecrets(value) {
   return value;
 }
 
+function abortError() { const e = new Error('model call cancelled by the caller'); e.name = 'AbortError'; e.code = 'ABORTED'; return e; }
 class LimitError extends Error { constructor(msg) { super(msg); this.name = 'LimitError'; this.code = 'LIMIT'; } }
 
 function createCodexLLM(opts = {}) {
@@ -59,11 +60,24 @@ function createCodexLLM(opts = {}) {
   const effort = opts.reasoningEffort || process.env.CODEX_EFFORT || 'low';
   const timeoutMs = opts.timeoutMs || 90000;
   const limit = opts.concurrency || Number(process.env.LLM_CONCURRENCY) || 6;
-  const stats = { calls: 0, failed: 0, retries: 0, ms: 0, limit_errors: 0 };
+  const stats = { calls: 0, failed: 0, retries: 0, ms: 0, limit_errors: 0, aborted: 0, dropped_in_queue: 0 };
   let active = 0;
   const waiting = [];
-  const acquire = () => active < limit ? (active++, Promise.resolve()) : new Promise((resolve) => waiting.push(resolve));
-  const release = () => { const next = waiting.shift(); if (next) next(); else active--; };
+  // A caller that stops waiting (req.signal aborts) must give its place back: a request left in the queue, or a process
+  // left running, for an answer nobody will read holds up every later call. With more conversations than slots that
+  // is a queue that only grows (seen live on 29.11: 14 conversations, 6 slots, every answer about 70 s late).
+  const acquire = (signal) => {
+    if (active < limit) { active++; return Promise.resolve(); }
+    return new Promise((resolve, reject) => {
+      const entry = { resolve };
+      waiting.push(entry);
+      if (signal) signal.addEventListener('abort', () => {
+        const i = waiting.indexOf(entry);
+        if (i >= 0) { waiting.splice(i, 1); stats.dropped_in_queue += 1; reject(abortError()); }
+      }, { once: true });
+    });
+  };
+  const release = () => { const next = waiting.shift(); if (next) next.resolve(); else active--; };
 
   function render(req) {
     const lines = [String(req.system || '').trim(), '', 'CONVERSATION SO FAR'];
@@ -74,6 +88,7 @@ function createCodexLLM(opts = {}) {
 
   function once(req) {
     return new Promise((resolve, reject) => {
+      if (req.signal?.aborted) return reject(abortError());
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-llm-'));
       const schemaFile = path.join(dir, 'schema.json');
       const outFile = path.join(dir, 'out.json');
@@ -92,10 +107,19 @@ function createCodexLLM(opts = {}) {
       let done = false;
       const finish = (err, value) => {
         if (done) return; done = true; clearTimeout(timer);
+        if (req.signal) req.signal.removeEventListener('abort', onAbort);
         try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temp folder */ }
         if (err) reject(err); else resolve(value);
       };
       const timer = setTimeout(() => { child.kill('SIGKILL'); const e = new Error('codex timeout'); e.name = 'TimeoutError'; finish(e); }, timeoutMs);
+      // The caller gave up: stop the CLI (its launcher forwards SIGTERM to the real process) and free the slot now.
+      function onAbort() {
+        try { child.kill('SIGTERM'); } catch { /* already gone */ }
+        const hard = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } }, 2000);
+        if (hard.unref) hard.unref();
+        finish(abortError());
+      }
+      if (req.signal) req.signal.addEventListener('abort', onAbort, { once: true });
       child.stderr.on('data', (d) => { if (stderr.length < 8000) stderr += d; });
       child.on('error', (err) => finish(err));
       child.on('close', (code) => {
@@ -115,13 +139,18 @@ function createCodexLLM(opts = {}) {
   }
 
   async function complete(req) {
-    await acquire();
+    if (req.signal?.aborted) throw abortError();
+    await acquire(req.signal); // rejects with AbortError when the caller gives up while still in the queue (no slot taken)
     const started = Date.now();
     stats.calls += 1;
     try {
       try { return await once(req); }
-      catch (err) { if (err.code === 'LIMIT' || err.code === 'SECRET_IN_ANSWER') throw err; stats.retries += 1; return await once(req); }
-    } catch (err) { stats.failed += 1; if (err.code === 'LIMIT') stats.limit_errors += 1; throw err; }
+      catch (err) { if (err.code === 'LIMIT' || err.code === 'SECRET_IN_ANSWER' || err.name === 'AbortError') throw err; stats.retries += 1; return await once(req); }
+    } catch (err) {
+      if (err.name === 'AbortError') stats.aborted += 1;
+      else { stats.failed += 1; if (err.code === 'LIMIT') stats.limit_errors += 1; }
+      throw err;
+    }
     finally { stats.ms += Date.now() - started; release(); }
   }
 
@@ -132,7 +161,7 @@ function createCodexLLM(opts = {}) {
 // A paid endpoint is metered against the shared budget (LLM_BUDGET_USD in .env, ledger in .runs/budget/);
 // when the budget is used up, or the provider reports no credit, calls continue on the subscription.
 function createSellerLLM(env = process.env, extra = {}) {
-  const codexOpts = { bin: env.CODEX_BIN, model: stripProvider(extra.model || env.CHAT_MODEL), cheapModel: stripProvider(env.CHAT_MODEL_CHEAP), reasoningEffort: extra.reasoningEffort || env.CODEX_EFFORT, concurrency: extra.codexConcurrency || Math.min(6, extra.concurrency || 6), timeoutMs: extra.codexTimeoutMs };
+  const codexOpts = { bin: env.CODEX_BIN, model: stripProvider(extra.model || env.CHAT_MODEL), cheapModel: stripProvider(env.CHAT_MODEL_CHEAP), reasoningEffort: extra.reasoningEffort || env.CODEX_EFFORT, concurrency: extra.codexConcurrency || Number(env.LLM_CONCURRENCY) || Math.min(6, extra.concurrency || 6), timeoutMs: extra.codexTimeoutMs };
   if (String(extra.baseUrl || env.CHAT_BASE_URL || '').toLowerCase() === 'codex') return createCodexLLM({ ...codexOpts, timeoutMs: extra.timeoutMs });
   const { createChatLLM } = require('./chat-llm');
   const { createBudget, meteredFetch } = require('./budget');

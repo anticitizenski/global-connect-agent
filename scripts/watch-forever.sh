@@ -4,7 +4,8 @@
 # Stop:   scripts/watch-forever.sh stop       (the watcher finishes open calls for up to 60 s, saves its state, exits)
 # Restart after a code change: stop, then start. Restarts are safe: every lead is checked against the server first.
 # Only one copy may run for the whole team (two agents would contact the same customers twice).
-cd "$(dirname "$0")/.." || exit 1
+ROOT="${0:A:h:h}"                              # absolute: the loop must find the repo again after the disk reconnects
+cd "$ROOT" || exit 1
 mkdir -p .runs/serve
 if [ "$1" = "stop" ]; then
   [ -f .runs/serve/loop.pid ] && kill "$(cat .runs/serve/loop.pid)" 2>/dev/null
@@ -14,13 +15,22 @@ fi
 if [ -f .runs/serve/watch.pid ] && kill -0 "$(cat .runs/serve/watch.pid)" 2>/dev/null; then
   echo "a watcher is already running (pid $(cat .runs/serve/watch.pid)); stop it first: scripts/watch-forever.sh stop"; exit 1
 fi
-echo $$ > .runs/serve/loop.pid
 # Conversations at a time (GC_CONCURRENCY, default 3) and model calls at a time (LLM_CONCURRENCY, default the same).
 # The API allows 600 requests a minute; one conversation needs about 30. GC_EXTRA: more serve.js flags, e.g.
 # GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
 CONC="${GC_CONCURRENCY:-3}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
+# The repo is on an external disk. When that disk drops out and comes back (29.11, twice in three minutes), a process
+# keeps a dead working directory: every relative path fails for good. So the loop does not stand on the disk, enters
+# the repo anew before every start and waits while the disk is away; the watcher stops itself when its folder is gone.
+cd /
 while true; do
+  if ! cd "$ROOT" 2>/dev/null || [ ! -f src/gc/serve.js ]; then
+    echo "$(date '+%H:%M:%S') the repo at $ROOT is not reachable (disk disconnected?); waiting"   # to the caller's log
+    cd /; sleep 5; continue
+  fi
+  mkdir -p .runs/serve
+  echo $$ > .runs/serve/loop.pid
   echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD) ---" >> .runs/serve/watch.out
   /opt/homebrew/bin/node src/gc/serve.js --decider control --lessons src/gc/kairos/lessons.json \
     --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
@@ -29,6 +39,9 @@ while true; do
   echo $pid > .runs/serve/watch.pid          # the watcher itself (SIGTERM goes here), not a wrapper
   caffeinate -is -w $pid &                   # keeps the Mac awake for as long as the watcher lives
   wait $pid
-  echo "--- watcher exited with $? at $(date '+%H:%M:%S'); restarting in 5 s ---" >> .runs/serve/watch.out
+  code=$?
+  cd /
+  echo "--- watcher exited with $code at $(date '+%H:%M:%S'); restarting in 5 s ---" >> "$ROOT/.runs/serve/watch.out" 2>/dev/null \
+    || echo "$(date '+%H:%M:%S') watcher exited with $code; its log is not reachable"
   sleep 5
 done

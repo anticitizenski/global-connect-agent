@@ -215,11 +215,12 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
   lessons = null, kairos = null, foreignWaitMs = 8000 } = {}) {
   if (!client) throw new Error('client required');
   // A call that does not come back in time is abandoned (it may still finish in the background; its writes are refused
-  // once the cycle closes its run gate), so no await in the cycle can stall it.
+  // once the cycle closes its run gate), so no await in the cycle can stall it. The timer keeps the process alive on
+  // purpose: unreferenced, a call that hangs with nothing else open let Node exit before the timeout could fire.
   const withTimeout = (promise, ms, what) => {
     let t;
     return Promise.race([Promise.resolve(promise).finally(() => clearTimeout(t)),
-      new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`), { code: 'CYCLE_TIMEOUT' })), Math.max(0, ms)); t.unref?.(); })]);
+      new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`${what}: no answer in ${Math.round(ms / 1000)} s`), { code: 'CYCLE_TIMEOUT' })), Math.max(0, ms)); })]);
   };
   const files = safeFiles(outDir, log);
   const nextN = () => { const t = files.read('cycles.jsonl'); return (t ? t.trim().split('\n').filter(Boolean).length : 0) + 1; };

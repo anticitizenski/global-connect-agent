@@ -1283,10 +1283,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (!messages.length) messages.push({ role: 'user', content: `[system] Write the first ${ctx.channel} message to this customer.` });
     // customer_text_en is asked for only while Kairos is on (its trace is the only reader): with the hook off the model
     // sees exactly the schema it saw before.
-    const call = llm.complete({ system: systemPrompt(mem, ctx), messages, schema: deciderMode === 'off' ? TURN_SCHEMA_CORE : TURN_SCHEMA, schemaName: 'sales_turn', cheap: false });
+    // The turn waits for the model only so long. When it stops waiting it cancels the call (signal), so an answer nobody
+    // will read does not keep a place in the model queue ahead of the next turn's call.
+    const ac = new AbortController();
+    const call = llm.complete({ system: systemPrompt(mem, ctx), messages, schema: deciderMode === 'off' ? TURN_SCHEMA_CORE : TURN_SCHEMA, schemaName: 'sales_turn', cheap: false, signal: ac.signal });
     const ms = timeoutMs ?? opt.replyTimeoutMs;
     let out;
-    try { out = await withTimeout(call, ms); } catch (err) {
+    try { out = await withTimeout(call, ms, ac); } catch (err) {
       if (err?.modelTimeout) step(mem, 'model_timeout', { ms });
       throw err;
     }
@@ -3547,10 +3550,15 @@ function sessionOver(res) {
   const s = String(res?.state ?? res?.status ?? res?.simulation?.state ?? '').toLowerCase();
   return ['completed', 'ended', 'timed_out', 'timeout', 'closed', 'capped', 'failed'].includes(s) || res?.done === true;
 }
-function withTimeout(promise, ms) {
+function withTimeout(promise, ms, controller = null) {
   if (!ms) return promise;
   let t;
-  return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(Object.assign(new Error(`model reply timeout after ${ms} ms`), { modelTimeout: true, ms })), ms); })])
+  // The cancelled call rejects after the race is decided; that late rejection is expected, not an unhandled one.
+  if (controller) Promise.resolve(promise).catch(() => {});
+  return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => {
+    reject(Object.assign(new Error(`model reply timeout after ${ms} ms`), { modelTimeout: true, ms }));
+    if (controller) controller.abort();
+  }, ms); })])
     .finally(() => clearTimeout(t));
 }
 
