@@ -108,13 +108,16 @@ const asksDataSource = text => SOURCE_Q_RE.test(fold(text));
 // ayrıntılı gönderebilir misiniz?"), the message opens by saying, in the present tense, that it does what was asked and on
 // which channel: the sandbox customer accepts the answer by that channel word, and the sentence is true as it is said
 // (this message IS the details; never "I will send", which would be a promise without the action).
+// Asked again: the same details with another lead-in (variant 1, 2), never the identical message twice.
 const DETAILS_HERE = {
-  tr: { whatsapp: 'Tabii, ayrıntıları burada, WhatsApp’tan yazıyorum.', email: 'Tabii, ayrıntıları bu e-postayla gönderiyorum.' },
-  en: { whatsapp: 'Sure, here are the details on WhatsApp.', email: 'Sure, here are the details by e-mail.' },
+  tr: { whatsapp: ['Tabii, ayrıntıları burada, WhatsApp’tan yazıyorum.', 'Ayrıntıları WhatsApp’tan bir kez daha yazıyorum.', 'Tekrar buradan, WhatsApp’tan özetliyorum.'],
+    email: ['Tabii, ayrıntıları bu e-postayla gönderiyorum.', 'Ayrıntıları bu e-postayla bir kez daha gönderiyorum.', 'Tekrar bu e-postayla özetliyorum.'] },
+  en: { whatsapp: ['Sure, here are the details on WhatsApp.', 'Here are the details on WhatsApp once more.', 'Once again, a summary here on WhatsApp.'],
+    email: ['Sure, here are the details by e-mail.', 'Here are the details by e-mail once more.', 'Once again, a summary in this e-mail.'] },
 };
-const detailsLead = (lang, channel) => DETAILS_HERE[lang === 'tr' ? 'tr' : 'en'][channel] || null;
-function detailsText(lang, terms, channel = null) {
-  const lead = channel ? detailsLead(lang, channel) : null;
+const detailsLead = (lang, channel, variant = 0) => { const l = DETAILS_HERE[lang === 'tr' ? 'tr' : 'en'][channel]; return l ? l[Math.min(variant, l.length - 1)] : null; };
+function detailsText(lang, terms, channel = null, variant = 0) {
+  const lead = channel ? detailsLead(lang, channel, variant) : null;
   const body = lang === 'tr'
     ? `Ayrıntılar: ${terms}. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor.`
     : `The details: ${terms}. Flights, accommodation and visa are not included. Matchmaking is by application only.`;

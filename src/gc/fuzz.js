@@ -800,7 +800,11 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
   }
   // I10 answer the question, never time out silently
   for (const c of cust.filter(c => c.q && !['stop', 'no', 'silence', 'bye'].includes(c.label))) {
-    const next = outbound.find(o => o.lead === c.lead && o.channel === c.channel && o.i > c.i);
+    // On a written channel the reply to a line is what the handleEvent that delivered it sent (events can arrive reordered
+    // or late: the next outbound in time may answer an older message, and a stale message is recorded, not answered).
+    const deliv = c.channel === 'voice' ? null : calls.find(k => k.fn === 'handleEvent' && k.lead === c.lead && k.evType === 'message.received' && k.evText === c.text && k.i > c.i);
+    const next = c.channel === 'voice' ? outbound.find(o => o.lead === c.lead && o.channel === c.channel && o.i > c.i)
+      : deliv ? outbound.find(o => o.lead === c.lead && o.channel === c.channel && o.i > deliv.i && o.i < deliv.end) : null;
     if (!next) continue;
     // An intervening customer line on the same channel means the reply belongs to that one.
     if (cust.some(x => x.lead === c.lead && x.channel === c.channel && x.i > c.i && x.i < next.i)) continue;

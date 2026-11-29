@@ -69,3 +69,13 @@ test('words that only mention a channel are no request (a refusal, a remark, a s
   for (const t of ['WhatsApp’tan yazmayacağınızı biliyorum.', 'Bunu WhatsApp’tan yazmayın.', 'E-postayı okudum, teşekkürler.', 'I wonder whether you read my e-mail.'])
     assert.equal(requestedChannel(t), null, t);
 });
+
+// Seed 1249901720: asked twice on WhatsApp for the details; the second details message was identical to the first, so the
+// no-repeat rule turned it into "Teşekkür ederim … kesin ayrıntıları ayrıca ileteceğim." (no channel word, a promise).
+test('the details asked for twice on one channel: both replies carry them and name the channel, never the same text twice', async () => {
+  const r = await runScenario({ name: 'details twice', lead: WA,
+    customer: { whatsapp: ['Detayları WhatsApp ile gönderirseniz memnun olurum.', 'Bu cevap işime yaradı. Şu an uzun konuşamam, detayları WhatsApp’tan yazabilir misiniz?', C.bye()] } });
+  const a = replyTo(r, /^Detayları WhatsApp ile/), b = replyTo(r, /^Bu cevap işime/);
+  for (const x of [a, b]) { assert.match(x.text, /WhatsApp/, x.text); assert.match(x.text, /toplam \d+(?:[.,]\d+)? USD/, x.text); assert.equal(G.promiseSentences(x.text).length, 0, x.text); }
+  assert.notEqual(a.text, b.text);
+});

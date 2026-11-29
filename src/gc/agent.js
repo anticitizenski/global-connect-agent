@@ -2747,8 +2747,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // A request for a channel without consent keeps its "no permission for WhatsApp; the details come by e-mail" line.
     if (asked === channel && (channel === 'email' || channel === 'whatsapp')) {
       const kept = G.sentencesOf(String(text || '')).filter(s => !(G.isPromise(s) && DETAILS_WORD_RE.test(s)) && s.trim() !== L.channelAck(channel)).join(' ').trim();
-      const lead = mentionsChannel(kept, channel) ? null : CH.detailsLead(mem.language, channel);
-      return [lead, kept, CH.detailsText(mem.language, terms)].filter(Boolean).join(' ');
+      const named = mentionsChannel(kept, channel);
+      const variants = [0, 1, 2].map(v => [named ? null : CH.detailsLead(mem.language, channel, v), kept, CH.detailsText(mem.language, terms)].filter(Boolean).join(' '));
+      return unusedLine(mem, [...new Set(variants)]);
     }
     const bare = !text || text.trim() === L.channelAck(channel);
     return bare ? CH.detailsText(mem.language, terms) : `${text} ${CH.detailsText(mem.language, terms)}`;
