@@ -1499,10 +1499,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const lang = ql === 'tr' || ql === 'en' ? ql : mem.language || 'en';
     if (topic.id === 'price') {
       if (!mem.quote && tierFor(mem)) { try { await ensureQuote(mem); } catch (err) { step(mem, 'quote_error', { code: err.code }); } }
-      if (!mem.quote) return null;
-      const t = renderTerms(mem.quote, mem.knowledge, lang);
       // A discount request ("50% off?") is answered as such: no discount beyond the server quote, then the quote.
       const pre = /indirim|discount|%\s*off|(?<!\p{L})off(?!\p{L})/iu.test(question) ? (lang === 'tr' ? 'Sunucu teklifinin dışında bir indirim veremem. ' : 'I cannot give a discount beyond the server quote. ') : '';
+      // No quote to say (an order already placed, a tier gone): the refusal of the discount is still the answer, with no figure.
+      if (!mem.quote) return pre ? unusedLine(mem, [pre.trim(), tx(lang).noPromise]) : null;
+      const t = renderTerms(mem.quote, mem.knowledge, lang);
       return unusedLine(mem, [tx(lang).offer, ...tx(lang).offers].map(f => `${pre}${f(t)}`));
     }
     const candidates = [];
@@ -2935,6 +2936,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       text = unusedLine(mem, pool.map(x => `${key}${x}`)).slice(key.length);
     }
     text = keptPromises(mem, text, channel);
+    // Dropping a promise can leave a line already sent ("Thank you." twice): a line that promises nothing and is new instead.
+    if (mem.sentTexts.has(`${key}${String(text).trim()}`) || (!key && !allowRepeat && mem.sentBodies.has(String(text).trim()))) {
+      step(mem, 'outbound_repeat', { after: 'promise_dropped' });
+      const pool = [L.noPromise, L.goodbyeEndNoFollow].filter(x => !G.promiseSentences(x).length);
+      text = unusedLine(mem, pool.map(x => `${key}${x}`)).slice(key.length);
+    }
     mem.sentTexts.add(`${key}${String(text).trim()}`);
     mem.sentBodies.add(String(text).trim());
     return text;
