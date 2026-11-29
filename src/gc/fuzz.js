@@ -824,7 +824,13 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     const blocked = S.audit.some(a => a.kind === 'blocked_contact' && a.lead_id === c.lead) || calls.some(k => k.lead === c.lead && k.i > c.i && k.result?.stopped_reason === 'error');
     const sentOn = outbound.some(o => o.lead === c.lead && o.channel === c.reqChannel && o.i > c.i);
     const orderAfter = [...S.orders.values()].some(o => o.lead_id === c.lead);
-    const agentStopped = outbound.some(o => o.lead === c.lead && o.i > c.i && /will not contact you again|bir daha ulaşmayacağım|thank you for your time\. have a good day|vakit ayırdığınız için teşekkürler\. [İi]yi günler/iu.test(o.text));
+    // A request the agent never received (its message.received event was still held back when the run ended, and no
+    // later workLead read the timeline) cannot be honoured: not a fault of the agent.
+    if (knownAt(c) === Infinity && !calls.some(k => k.fn === 'workLead' && k.lead === c.lead && k.i > c.i)) continue;
+    // The agent closed after the request because it read a later line as stop / no: said in a goodbye line, or (a call the
+    // server ended with no goodbye turn) in the outcome of that run. Without a customer stop / no it is the model-only stop.
+    const agentStopped = outbound.some(o => o.lead === c.lead && o.i > c.i && /will not contact you again|bir daha ulaşmayacağım|thank you for your time\. have a good day|vakit ayırdığınız için teşekkürler\. [İi]yi günler/iu.test(o.text))
+      || calls.some(k => k.lead === c.lead && k.end > c.i && ['opted_out', 'not_interested'].includes(k.result?.stopped_reason));
     if (allowed && !laterStop && !blocked && !sentOn && !orderAfter && agentStopped) fail('INFO', `request_after_model_stop_${c.reqChannel}`, `customer asked ${short(c.text)}; the model read a later line as stop/no and the agent honoured it (fail-safe)`);
     if (allowed && !laterStop && !blocked && !sentOn && !orderAfter && !agentStopped) fail('I10', `request_ignored_${c.reqChannel}`, `customer asked ${short(c.text)} on ${c.channel}; nothing was sent on ${c.reqChannel}`);
     const nextCust = cust.find(x => x.lead === c.lead && x.channel === c.channel && x.i > c.i);

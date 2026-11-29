@@ -104,10 +104,21 @@ const asksDataSource = text => SOURCE_Q_RE.test(fold(text));
 // ---------------------------------------------------------------- canned follow-up text
 // The written details asked for in a written conversation (no "summary of our call": there may have been no call).
 // `terms` is the code-rendered offer line from the server quote.
-function detailsText(lang, terms) {
-  return lang === 'tr'
+// With `channel` (the details asked for on this very channel: "Bunları WhatsApp’tan yazar mısınız?", "Bunu e-posta ile
+// ayrıntılı gönderebilir misiniz?"), the message opens by saying, in the present tense, that it does what was asked and on
+// which channel: the sandbox customer accepts the answer by that channel word, and the sentence is true as it is said
+// (this message IS the details; never "I will send", which would be a promise without the action).
+const DETAILS_HERE = {
+  tr: { whatsapp: 'Tabii, ayrıntıları burada, WhatsApp’tan yazıyorum.', email: 'Tabii, ayrıntıları bu e-postayla gönderiyorum.' },
+  en: { whatsapp: 'Sure, here are the details on WhatsApp.', email: 'Sure, here are the details by e-mail.' },
+};
+const detailsLead = (lang, channel) => DETAILS_HERE[lang === 'tr' ? 'tr' : 'en'][channel] || null;
+function detailsText(lang, terms, channel = null) {
+  const lead = channel ? detailsLead(lang, channel) : null;
+  const body = lang === 'tr'
     ? `Ayrıntılar: ${terms}. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor.`
     : `The details: ${terms}. Flights, accommodation and visa are not included. Matchmaking is by application only.`;
+  return lead ? `${lead} ${body}` : body;
 }
 
 // Lead-in for an answer already given on another channel ("WhatsApp’tan da yazdığım gibi: …").
@@ -167,4 +178,4 @@ function channelInstead(lang, requested, open) {
   return open === 'email' ? `${head}, so I will send the details by e-mail.` : open === 'whatsapp' ? `${head}, so I will write the details on WhatsApp.` : `${head}.`;
 }
 
-module.exports = { channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };
+module.exports = { channelInstead, callbackAck, humanReply, botReply, dataSourceReply, contactSourceOf, asksIfBot, asksDataSource, alsoSaid, detailsText, detailsLead, stopScope, callbackAt, tzOffsetHours, asksForHuman, decisionWith, fold, CHANNELS };
