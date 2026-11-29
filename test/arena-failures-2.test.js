@@ -254,3 +254,17 @@ test('arena 220 negative: a yes naming the quoted total (or a budget) books once
   assert.deepEqual(B.yesAmounts('Yes, I will buy it for $199.'), [199]);
   assert.equal(B.yesForOtherAmount('Evet, 289 dolar yerine 231,20 dolara alıyorum.', { final_price_usd: 231.2 }), false);
 });
+
+// ---------------------------------------------------------------- 10. "the amount and terms you stated" accepts them
+// Round 260 (H038): "Evet, belirttiğiniz tutar ve koşullarla bir Founder Pass satın almayı onaylıyorum." was read as a
+// conditional yes (only "fiyat ve koşullar" was a reference to the presented terms); nothing was booked and the model then
+// told the customer the order "waits for the organizer's review".
+test('arena 260: "belirttiğiniz tutar ve koşullarla … onaylıyorum" books once', async () => {
+  const r = await runScenario({ name: 'amount and terms', lead: TR_FOUNDER(WA_ONLY), model: modelReads(/satın almayı onaylıyorum/, 'yes'),
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', C.yes('Evet, belirttiğiniz tutar ve koşullarla bir Founder Pass satın almayı onaylıyorum.'), C.bye()] } });
+  check(r).exactlyOneOrder({ tier: 'pass_founder' }).noAudit();
+});
+test('arena 260 negative: "not on those terms" or "if the amount suits" stays conditional (unit)', () => {
+  for (const s of ['Evet, belirttiğiniz tutar ve koşullarla değil, indirimle alırım.', 'Evet, tutar ve koşullar uygunsa alıyorum.'])
+    assert.equal(A.isUnconditionalYes(s, 'yes'), false, s);
+});
