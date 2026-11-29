@@ -26,18 +26,32 @@ const STOP_CHANNEL_RE = /(?:(?:bir\s+daha\s+)?(?:arama|yazma|mesaj\s+atma|e-?pos
 const REFUSAL_RE = /(?:ilgilenmiyorum|ilgimi\s+cekmiyor|vazgec(?:tim|iyorum)|not\s+(?:really\s+)?interested|no\s+longer\s+interested|almak\s+istemiyorum)/u;
 // Asking to continue on a channel ("WhatsApp’tan yazabilir misiniz?", "ayrıntıları e-posta ile gönderin", "can you send it by e-mail")
 // is a request, never an opt-out — unless the same text is negative ("yazmayın", "göndermeyin", "do not").
-const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything))/u;
+const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|gonderebilirsiniz|yollayabilirsiniz|iletebilirsiniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything))/u;
 function foldStop(text) {
   return String(text || '').normalize('NFC').toLowerCase().replace(/i̇/g, 'i').replace(/[’‘`´]/g, "'")
     .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u');
 }
 // Which channel a channel-level stop is about: "do not call me" → voice, "do not text me" → whatsapp, otherwise the current one.
 function stopTarget(text, channel) {
-  const t = foldStop(text);
+  // The channel named in the STOP clause decides ("WhatsApp iş telefonumda açık. WhatsApp’tan artık yazmayın, onayı
+  // e-postama gönderin" stops WhatsApp: the phone and the e-mail are named elsewhere). No stop clause: the whole text.
+  const clauses = String(text || '').split(/(?<=[.!?;])\s+|,\s+/u);
+  const stops = clauses.filter(c => hardStop(c) || detectOptOut(c));
+  const t = foldStop(stops.length && stops.length < clauses.length ? stops.join(' ') : text);
   if (/(?<![a-z])(?:call|calling|arama|aramayin|telefon|phone)/.test(t)) return 'voice';
   if (/e-?posta|e-?mail|(?<![a-z])mail/.test(t)) return 'email';
   if (/whatsapp|(?<![a-z])(?:text|texting|message|messaging|mesaj|yazma)/.test(t)) return channel === 'email' ? 'email' : 'whatsapp';
   return channel;
+}
+// Does any stop clause name this channel (its own words, or "here / this channel")? "WhatsApp’tan yazmayın, aramayın da"
+// written on WhatsApp stops WhatsApp too, whatever else it names.
+function stopNamesChannel(text, channel) {
+  const stops = String(text || '').split(/(?<=[.!?;])\s+|,\s+/u).filter(c => hardStop(c) || detectOptOut(c));
+  const t = foldStop(stops.join(' '));
+  if (/(?<![a-z])(?:buradan|burada|bu\s+kanal\w*|here|this\s+(?:channel|chat|thread))/.test(t)) return true;
+  if (channel === 'whatsapp') return /whatsapp|(?<![a-z])(?:text|texting|message|messaging|mesaj|yazma)/.test(t);
+  if (channel === 'email') return /e-?posta|e-?mail|(?<![a-z])mail|(?<![a-z])yazma/.test(t);
+  return /(?<![a-z])(?:call|calling|arama|aramayin|telefon|phone)/.test(t);
 }
 function hardStop(text) {
   const t = foldStop(text);
@@ -47,10 +61,12 @@ function hardStop(text) {
   return null;
 }
 // The channel the customer asks us to continue on, or null.
+// "Buradan yazışalım", "let's continue here": the conversation goes on on the channel it was written on.
+const CONTINUE_HERE_RE = /(?<!\p{L})(?:buradan|burada|bu\s+kanaldan|here|on\s+this\s+channel)(?!\p{L})/iu;
 function requestedChannel(text) {
   const t = foldStop(text);
   if (!REQUEST_RE.test(t) || hardStop(text)) return null;
-  if (/e-?posta|e-?mail|(?<![a-z])mail/.test(t)) return 'email';
+  if (/e-?posta|e-?mail|(?<![a-z])mail|[a-z0-9._+-]@[a-z0-9-]+\.[a-z]/.test(t)) return 'email';
   if (/whatsapp/.test(t)) return 'whatsapp';
   return null;
 }
@@ -64,12 +80,18 @@ function noNeedChannels(text) {
   const of = w => (/^(?:arama|aranma|telefon|call|phone|ring)/.test(w) ? 'voice' : /^(?:whatsapp|mesaj|text|message)/.test(w) ? 'whatsapp' : 'email');
   for (const m of t.matchAll(NEED_TR)) out.add(of(m[1]));
   for (const m of t.matchAll(NEED_EN)) out.add(of(m[1]));
+  // "E-postayı kapattım", "e-posta bildirimlerini kapattım", "I turned off e-mail": the customer closed that channel on
+  // their side. Nothing more goes there in this conversation (the server's consent stays the authority for opening one).
+  const OFF_TR = /(?<![a-z])(whatsapp\w*|mesaj\w*|e-?posta\w*|mail\w*)\s+(?:\w+\s+)?(?:kapattim|kapattik|kapali|devre\s+disi\s+biraktim|iptal\s+ettim)/gu;
+  const OFF_EN = /(?:turned|switched)\s+off\s+(?:my\s+|the\s+)?(e-?mails?|whatsapp|messages)|(e-?mails?|whatsapp)\s+(?:notifications?\s+)?(?:is\s+|are\s+)?(?:now\s+)?(?:turned\s+off|switched\s+off|disabled)/gu;
+  for (const m of t.matchAll(OFF_TR)) out.add(of(m[1]));
+  for (const m of t.matchAll(OFF_EN)) out.add(of(m[1] || m[2]));
   return [...out];
 }
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
 // A pure acknowledgement ("Çok teşekkürler!", "Tamam.", "👍", "Sağ olun") is not a question either: answering it only
 // starts a ping-pong (R-06). Emoji-only lines count as acknowledgements.
-const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
+const CLOSING_RE = /^(?:(?:(?:cok\s+|cok\s+cok\s+)?(?:tesekkur(?:ler|\s+ederim)?|sag\s*ol(?:un|unuz)?)|thanks?(?:\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+(?:very|so)\s+much)?|many\s+thanks|tamam(?:dir)?|ok(?:ay)?|peki|anladim|super|harika|great|perfect|mukemmel|got\s+it|noted|goodbye|bye|gorusuruz|iyi\s+gunler|have\s+a\s+nice\s+day|take\s+care|(?:simdilik\s+)?bu\s+kadar|that'?s\s+all(?:\s+for\s+now)?|(?:benim\s+icin\s+)?bu\s+konu\s+tamam|(?:simdilik\s+)?(?:baska\s+)?sorum\s+yok|(?:i\s+am|i'?m)\s+all\s+set(?:\s+on\s+this)?|i\s+have\s+no\s+(?:more|other|further)\s+questions(?:\s+for\s+now)?|no\s+(?:more|further)\s+questions(?:\s+for\s+now)?|(?:thank\s+you|thanks)\s+for\s+your\s+time|(?:zaman|vakit)\s+ayirdiginiz\s+icin(?:\s+(?:cok\s+)?(?:sag\s*ol(?:un|unuz)?|tesekkur(?:ler|\s+ederim)?))?|iyi\s+gunler\s+dilerim|(?:size|sana)\s+de\s+(?:iyi\s+(?:gunler|aksamlar|calismalar)|tesekkur(?:ler|\s+ederim)|kolay\s+gelsin)|iyi\s+(?:aksamlar|calismalar)|kolay\s+gelsin|hosca\s+kal(?:in)?|(?:and\s+)?(?:you\s+too|same\s+to\s+you)|see\s+you(?:\s+there|\s+in\s+istanbul)?)[\s,.!]*)+$/u;
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu;
 // An e-mail wraps its one line of content: "Merhaba,\n\nSağ olun, şimdilik başka sorum yok.\n\nAslı". The salutation
 // and the signature are not content (live, 29.11: with them the closing line was not recognised and every "thanks" got
@@ -191,7 +213,7 @@ const FACT_QUESTIONS = {
 const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn't answer|did not answer|missed my question|repeat my question|let me repeat|still waiting for an answer|kaçırdınız|tekrar edeyim|cevaplamadınız|yanıtlamadınız|cevap vermediniz|yanıt vermediniz|sorumu (?:cevap|yanıt)/iu;
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
 // A question about seats being left ("yer var mı", "yer hâlâ varsa", "iptalden yer açıldı mı", "is there a seat left").
-const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]kendi\s*mi|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out\?/iu;
+const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]ken(?:di|mi[şs]|di[ğg]i\p{L}*)|yer\s+kalma(?:d[ıi]|m[ıi][şs]|d[ıi][ğg][ıi]\p{L}*)|m[üu]sait\s+mi|(?:pass|bilet)\p{L}*\s+(?:h[âa]l[âa]\s+)?var\s*m[ıi]|yer\s+olup\s+olmad\p{L}*|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out|no\s+seats?\s+left|m[üu]saitlik\p{L}*/iu;
 // "Bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.", "That's above my budget; I'm looking at around $100.": the budget
 // figure in the customer's own line (the sandbox customer compares the quoted total with it since 29.11 ~04:00).
 const BUDGET_STATED_RE = /(?:b[üu]t[çc]e\p{L}*|budget)[^.?!\d]{0,60}?\$?\s?(\d{2,5})(?!\s*(?:bilet|ki[şs]i|ticket|people|seat))|(?:around|about|roughly|yakla[şs][ıi]k|civar[ıi]nda)\s*\$\s?(\d{2,5})|(\d{2,5})\s*(?:usd|dolar|dollars?|\$)\p{L}*\s+(?:b[üu]t[çc]e|budget)/iu;
@@ -206,11 +228,27 @@ const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L}
 const BUY_WISH_RE = /(?:satın\s+al(?:mak|ayım|alım|ıyorum)|almak\s+ist(?:iyorum|iyoruz)|alalım|alıyorum|alayım|i\s+(?:want|would\s+like|'d\s+like)\s+to\s+(?:buy|book|purchase|get)|i'?ll\s+take|let'?s\s+(?:book|buy|proceed|do\s+it)|(?:just\s+)?book\s+(?:it|me|my|the)\b|confirm\s+(?:my|the)\s+(?:order|booking|purchase)|siparişi(?:mi)?\s+(?:onaylayın|oluşturun|verin))/iu;
 const QTY_NUM = { bir: 1, tek: 1, one: 1, single: 1, iki: 2, two: 2, 'üç': 3, three: 3, 'dört': 4, four: 4, 'beş': 5, five: 5, 'altı': 6, six: 6, yedi: 7, seven: 7, sekiz: 8, eight: 8, dokuz: 9, nine: 9, on: 10, ten: 10 };
 // "3 bilet", "üç bileti", "two tickets", "2 kişilik": the quantity the customer stated next to a ticket word, or null.
+// A tier name may sit between the number and the ticket word ("tek bir Founder Pass", "one Community Pass"). A sentence
+// asking for the LIST prices of several tickets ("Dört biletin de liste fiyatını söyler misiniz?") counts ticket types, not
+// seats. "Sadece kendim için", "for myself", "adedi bire indirin" say one seat. A number said with a wish to buy wins.
+const QTY_RE = /(?<![\p{L}\p{N}])(?:tek\s+)?(\d{1,2}|bir|tek|one|single|iki|two|üç|three|dört|four|beş|five|altı|six|yedi|seven|sekiz|eight|dokuz|nine|on|ten)\s+(?:adet\s+)?(?:(?:founder|community|student|investor)\s+)?(?:bilet\p{L}*|tickets?|kişi\p{L}*|people|persons?|pass(?:es|\p{L}*)?|seats?)(?!\p{L})/iu;
+const LIST_PRICES_RE = /liste\s+fiyat\p{L}*|list\s+prices?|fiyat\s+listesi|(?:tüm|bütün)\s+bilet\p{L}*|all\s+(?:the\s+|four\s+)?(?:tickets|passes)/iu;
+const SELF_ONE_RE = /(?:sadece|yalnızca|yalnız|only)\s+(?:kendim|kendime|myself)|(?:kendim|kendime)\s+için\s+(?:tek|bir)\b|for\s+myself|just\s+(?:me|myself)|tek\s+başıma|ade(?:di|t)\p{L}*\s+bire|quantity\s+to\s+one/iu;
+const QTY_WISH_RE = /alaca[ğg]\p{L}*|al[ıi]yorum|almak\s+ist\p{L}*|alay[ıi]m|alal[ıi]m|alırım|buy|book|purchase|i'?ll\s+take/iu;
 function quantityIn(text) {
-  const m = /(?<![\p{L}\p{N}])(\d{1,2}|bir|tek|one|single|iki|two|üç|three|dört|four|beş|five|altı|six|yedi|seven|sekiz|eight|dokuz|nine|on|ten)\s+(?:adet\s+)?(?:bilet\p{L}*|tickets?|kişi\p{L}*|people|persons?|pass(?:es)?|seats?)(?!\p{L})/iu.exec(String(text || ''));
-  if (!m) return null;
-  const n = QTY_NUM[m[1].toLowerCase()] ?? Number(m[1]);
-  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
+  const sentences = String(text || '').split(/(?<=[.!?;])\s+|\n+/u);
+  let first = null, wish = null, self = false;
+  for (const s of sentences) {
+    if (SELF_ONE_RE.test(s)) self = true;
+    if (LIST_PRICES_RE.test(s)) continue;
+    const m = QTY_RE.exec(s);
+    if (!m) continue;
+    const n = QTY_NUM[m[1].toLowerCase()] ?? Number(m[1]);
+    if (!(Number.isInteger(n) && n >= 1 && n <= 10)) continue;
+    if (first === null) first = n;
+    if (wish === null && QTY_WISH_RE.test(s)) wish = n;
+  }
+  return wish ?? first ?? (self ? 1 : null);
 }
 const TIER_NAMES = [['pass_founder', /founder\s*pass|kurucu\s+bilet/iu], ['pass_community', /community\s*pass/iu], ['pass_student', /student\s*pass|öğrenci\s+bilet/iu], ['pass_investor', /investor\s*pass|yatırımcı\s+bilet/iu]];
 const TIER_WISH_RE = /(?:olsun|istiyorum|istiyoruz|alayım|alalım|alıyorum|tercih\p{L}*|yerine|instead|switch|i'?ll\s+take|i\s+(?:want|prefer|would\s+like|'d\s+like)|let'?s\s+(?:go\s+with|do|take))/iu;
@@ -912,7 +950,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.purchaseAsked = true; // the re-agreement question is the purchase question for the new terms
       if (!ctx.ask) { say.push(text); return null; }
       const reply = await ctx.ask(text);
-      if (reply && isUnconditionalYes(reply.text, reply.intent)) { mem.termsPresentedFor = newQuote.quote_id; return newQuote; }
+      if (reply && isUnconditionalYes(reply.text, reply.intent) && !B.yesForOtherAmount(reply.text, newQuote)) { mem.termsPresentedFor = newQuote.quote_id; return newQuote; }
       if (reply?.text) lastReply = reply.text; else noReply = true;
       return null;
     };
@@ -986,7 +1024,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       for (;;) {
         try {
           const order = await callWithReconcile(confirmCall, mem);
-          mem.order = order; mem.openHold = null;
+          mem.order = order; mem.openHold = null; mem.justBooked = order.order_id;
           const state = String(order.state || order.status || '').toLowerCase();
           const terms = renderTerms(quote, mem.knowledge, lang);
           step(mem, 'order', { order_id: order.order_id, state });
@@ -1083,7 +1121,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // The server must have closed THIS channel (the one the line was said on and points at) as a result of this line:
       // a revocation recorded earlier for another channel, or a failed consent re-read, never narrows an all-contact stop.
       const serverScoped = readOk && named === channel && !wasClosed && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
-      return serverScoped ? [...new Set([named, ...revoked, channel])] : 'all';
+      if (serverScoped) return [...new Set([named, ...revoked, channel])];
+      // The stop clause itself names one channel ("WhatsApp üzerinden benimle bir daha iletişime geçmeyin") and the same
+      // message asks for the details on ANOTHER one ("teklifi x@example.com adresine gönderebilirsiniz"): the customer's own
+      // words scope it. The named channel and the one it was said on are closed; the asked one stays open (the server
+      // still has its consent).
+      const asked = s?.channel ? requestedChannel(restBesideStop(text)) : null;
+      if (readOk && asked && asked !== s.channel && after[asked]) return [...new Set([s.channel, ...revoked, channel])].filter(ch => ch !== asked);
+      return 'all';
     }
     if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
     if (revoked.length) return [...new Set([...revoked, channel])];
@@ -1476,7 +1521,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
   // One conversation turn: model decision → code rules → actions → checked text. Returns
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
-  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null } = {}) {
+  async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null, besideStop = false } = {}) {
     mem.turnChannel = channel; mem.turnRequested = null;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
@@ -1558,6 +1603,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // A stop said inside a longer sentence overrides whatever the model made of the message.
       if (hard && !['stop_all', 'stop_channel'].includes(intent)) intent = hard === 'no' && intent === 'no' ? 'no' : hard;
       if (hard === 'stop_all') intent = 'stop_all'; // "benimle bir daha iletişime geçmeyin" closes every channel, whatever the model said
+      // The words beside a stop that was already handled: the model's reading of the whole message (the stop in it) is not
+      // applied again to the rest; code reads the rest.
+      if (besideStop && ['stop_all', 'stop_channel', 'no'].includes(intent) && !hard && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = codeIntent(customerText, channel);
       // A request to continue on a channel is never an opt-out, whatever the model made of it.
       if (reqCh && !hard && ['stop_all', 'stop_channel', 'no'].includes(intent) && !['stop_all', 'stop_channel', 'no'].includes(ruleIntent)) intent = 'question';
       mem.lastIntent = intent;
@@ -1584,9 +1632,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (intent === 'stop_all' || intent === 'stop_channel') exitDecision('stop');
     else if (intent === 'no') exitDecision('no');
     else if (intent === 'yes' && mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order && isUnconditionalYes(customerText, intent)) exitDecision('book');
+    // The model read "all channels" where the words stop one OTHER channel and the customer goes on here ("Kaç dolar öderim?
+    // Aramayın lütfen, buradan yazışalım."): the words decide the scope.
+    const goesOnHere = (intent === 'stop_all' || intent === 'stop_channel') && hard === 'stop_channel' && ruleIntent !== 'stop_all' && channel !== 'voice'
+      && stopTarget(customerText, channel) !== channel && !stopNamesChannel(customerText, channel)
+      && (rest => !!rest && (K.isQuestion(rest) || CONTINUE_HERE_RE.test(rest)))(restBesideStop(customerText));
+    if (goesOnHere && intent === 'stop_all') { intent = 'stop_channel'; step(mem, 'stop_scope_from_words', { channel }); }
     if (intent === 'stop_all' || intent === 'stop_channel') {
       const textWhich = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
-      const which = await stopChannels(mem, customerText, channel, textWhich);
+      let which = await stopChannels(mem, customerText, channel, textWhich);
+      // ... and this channel stays open when the customer goes on here and the server still has its consent.
+      if (goesOnHere && Array.isArray(which) && K.consentOf(mem.lead)[channel]) which = which.filter(ch => ch !== channel);
       applyStop(mem, which, 'customer_opt_out');
       // A customer who just told us to stop gets no unsolicited recap on another channel in this run.
       mem.customerStopped = true;
@@ -1596,11 +1652,29 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // calls themselves ends the call without more words.
       const yesToo = which !== 'all' && (channel !== 'voice' || (textWhich !== 'voice' && textWhich !== 'all')) ? await bookYesBesideStop(mem, customerText, channel) : null;
       if (yesToo) return yesToo;
+      // A stop of ONE channel said beside a question or a request ("EARLY20 ile kaç dolar öderim? Aramayın lütfen, buradan
+      // yazışalım" on WhatsApp; "Fiyatı e-postayla gönderir misiniz? Bu kanaldan bir daha aramayın" on a call): that channel
+      // is closed (done above) and the rest is still answered: here when this channel stays open, else in writing on the
+      // channel the customer asked for. Only a stop of every channel, or a stop with nothing else in it, ends everything.
+      if (which !== 'all' && !depth) {
+        const rest = restBesideStop(customerText);
+        const restReq = rest ? requestedChannel(rest) : null;
+        const here = channel !== 'voice' && channelAllowed(mem, channel);
+        const there = !here && restReq && restReq !== 'voice' && channelAllowed(mem, restReq) ? restReq : null;
+        if (rest && !isClosingLine(rest) && (K.isQuestion(rest) || restReq) && (here || there)) {
+          mem.customerStopped = false; mem.modelOnlyStop = false;
+          step(mem, 'request_beside_stop', { closed: which, answer_on: here ? channel : there });
+          if (here) return respond(mem, rest, { channel, turnsLeft, io, purpose, depth: 1, msgId, besideStop: true });
+          noteChannelRequest(mem, there); mem.followUpAgreed = true;
+          return { text: null, end: true, disposition: 'follow_up_requested', intent, requested: there };
+        }
+      }
       return { text: channel === 'voice' ? L.goodbyeStop : null, end: true, disposition: 'not_interested', intent };
     }
     if (intent === 'no') {
       mem.saidNo = true;
-      mem.saidNoByCustomer = hard === 'no' || ruleIntent === 'no';
+      // The code reading agrees when the words decline ("Bilet almayacağım"): later lines then get no selling reply.
+      mem.saidNoByCustomer = hard === 'no' || ruleIntent === 'no' || (B.declineIn(customerText) && !String(customerText).includes('?'));
       return { text: L.goodbyeNo, end: true, disposition: 'not_interested', intent };
     }
     if (intent === 'later') mem.followUpAgreed = true;
@@ -1765,7 +1839,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           : avail <= 0 ? (mem.language === 'tr' ? `${name} şu anda tükendi.` : `The ${name} is sold out right now.`) : null;
         if (line && !text.includes(line)) {
           // A drafted "I cannot verify whether a seat is free" contradicts the server: that sentence goes.
-          const doubt = /(?:yer|koltuk|kontenjan|seat|availab|spot)[^.?!]*(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify)|unable\s+to\s+(?:confirm|verify))|(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify))[^.?!]*(?:yer|koltuk|kontenjan|seat|availab|spot)/iu;
+          const doubt = /(?:yer|koltuk|kontenjan|seat|availab|spot|m[üu]sait)[^.?!]*(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify)|unable\s+to\s+(?:confirm|verify))|(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify))[^.?!]*(?:yer|koltuk|kontenjan|seat|availab|spot|m[üu]sait)/iu;
           const rest = text.split(/(?<=[.!?])\s+/u).filter(s => !doubt.test(s)).join(' ').trim();
           text = rest ? `${line} ${rest}` : line;
           step(mem, 'availability_answer', { tier_id: tierFor(mem), available: avail > 0 });
@@ -1800,6 +1874,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         else if (stated >= total && mem.termsPresentedFor !== mem.quote.quote_id && !isPurchaseQuestion(text) && !mem.purchaseAsked) text = `${text.replace(/\?/g, '.')} ${L.closeNew}`;
         step(mem, 'budget_terms', { quote_id: mem.quote.quote_id, budget_usd: stated, total_usd: total, fits: stated >= total });
       }
+    }
+    // "EARLY20’nin bitiş tarihini kontrol eder misiniz?": the last day from the code list; a drafted "the end date is not
+    // verified" contradicts it and goes.
+    const endFacts = customerText && !mem.order ? F.campaignEndFacts(customerText, mem.knowledge, mem.language, opt.now()) : null;
+    if (endFacts && !text.includes(endFacts)) {
+      const doubt = /(?:biti[sş]|son\s+g[üu]n|ne\s+zaman|süre|end\s+date|expir|valid|ge[çc]erli)[^.?!]*(?:do[ğg]rulan|do[ğg]rulayam|teyit\s+edil(?:me|emi)|teyit\s+edem|henüz\s+(?:net|belli)|not\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)|cannot\s+(?:verify|confirm)|can't\s+(?:verify|confirm))/iu;
+      const rest = text.split(/(?<=[.!?])\s+/u).filter(s => !doubt.test(s)).join(' ').trim();
+      text = rest ? `${endFacts} ${rest}` : endFacts;
+      step(mem, 'campaign_end_facts', {});
     }
     // A direct price question while the server quote is open is answered with that quote's terms, also when they were
     // presented earlier (the customer asks again: restate). A drafted "the price is not verified yet" contradicts the
@@ -1841,6 +1924,17 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // open, a follow-up task, no pressure). Only an actual refusal or stop said in words stays a "no".
     else if (intent === 'no' && !hard && ruleIntent !== 'no' && B.deferralNotDecline(text)) { intent = 'later'; step(mem, 'deferral_not_refusal', {}); }
     else if (intent === 'yes' && !isUnconditionalYes(text, 'yes')) intent = conditionalIn(text) ? 'yes_if' : 'other';
+    // "Evet, başvurumu iletin." on an approval tier: a yes to filing the application, not to buying (no words of buying).
+    // It files the eligibility request (the review-request rule in respond()); the purchase waits for its own yes.
+    if (intent === 'yes' && F.REVIEW_REQ_RE.test(text) && !BUY_WISH_RE.test(text) && !mem.order && needsApproval(mem, mem.quote?.tier_id ?? tierFor(mem))) {
+      intent = 'other'; step(mem, 'yes_to_application_only', {});
+    }
+    // "Evet, 199 dolara alıyorum" with 231.20 on the table: a yes for an amount the server did not quote is a yes to other
+    // terms. Nothing is booked; the server's terms are presented again and need their own yes.
+    if (intent === 'yes' && mem.quote && !mem.order && B.yesForOtherAmount(text, mem.quote)) {
+      step(mem, 'yes_for_other_amount', { named: B.yesAmounts(text), quote_id: mem.quote.quote_id });
+      intent = 'other'; mem.termsPresentedFor = null; mem.needTerms = true;
+    }
     const yes = intent === 'yes';
     // A hold waits only for this customer's yes: any other answer releases it, so no hold is left dangling.
     if (mem.openHold && !mem.order && !yes) { await ops.releaseHold(mem, mem.openHold, 'no_yes_after_hold'); mem.openHold = null; }
@@ -1853,6 +1947,18 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (yes && !mem.quote && !mem.order && !mem.cancelledOrder && !mem.quotes && !mem.needTerms) {
       const q = await ops.presentedOpenQuote(mem, opt.now(), fmtMoney);
       if (q) { mem.quote = q; mem.termsPresentedFor = q.quote_id; step(mem, 'quote_adopted', { quote_id: q.quote_id }); }
+    }
+    // The yes is taken back in the very next turn after the order (the customer wrote it before reading the confirmation,
+    // or changed their mind at once): an explicit withdrawal ("Vazgeçtim, işlemi durdurun", "Onayımı geri çekiyorum,
+    // bileti almayın") cancels that order at once, like a withdrawn application; there is no standing purchase to protect.
+    // Said together with a stop, the cancel is still carried out (it is a server write, not a contact), silently.
+    const fresh = mem.justBooked && mem.order?.order_id === mem.justBooked; mem.justBooked = null;
+    if (B.isActiveOrder(mem.order) && B.cancelRequestIn(text) && (fresh || stop)) {
+      const order = mem.order;
+      step(mem, 'order_withdrawn_at_once', { order_id: order.order_id, with_stop: stop });
+      const res = await cancelForCustomer(mem, order);
+      if (stop) return { intent, result: null };
+      return { intent: 'no', result: res };
     }
     if (stop) return { intent, result: null };
     // A pending order is decided by the organizer after the conversation: its state is read from the server on every
@@ -1944,10 +2050,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // A channel stop and an unconditional yes in one message: the stop clause is taken out and the rest is read on its own.
   // Books only a yes to exactly the presented terms; the confirmation then goes out on a channel that is still open.
+  // The words of a message beside its stop clauses ("Aramayın lütfen" taken out of "Kaç dolar? Aramayın lütfen, buradan yazışalım").
+  function restBesideStop(text) {
+    return String(text || '').split(/(?<=[.!?;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
+  }
   async function bookYesBesideStop(mem, text, channel) {
     if (!mem.quote || mem.termsPresentedFor !== mem.quote.quote_id || mem.order) return null;
     const rest = String(text || '').split(/(?<=[.!;])\s+|,\s+/u).filter(c => !hardStop(c) && !detectOptOut(c)).join(' ').trim();
-    if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes')) return null;
+    if (!rest || codeIntent(rest) !== 'yes' || !isUnconditionalYes(rest, 'yes') || B.yesForOtherAmount(rest, mem.quote)) return null;
     step(mem, 'yes_beside_stop', {});
     const r = await book(mem.leadId, mem.quote, { language: mem.language });
     if (r.status === 'opted_out') return { text: null, end: true, disposition: 'not_interested', intent: 'stop_channel', booking: r };
@@ -2246,8 +2356,31 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     step(mem, 'final_line', { hard, rule });
     if (hard === 'stop_all' || rule === 'stop_all' || hard === 'stop_channel' || rule === 'stop_channel') {
       const textWhich = hard === 'stop_all' || rule === 'stop_all' ? 'all' : stopTarget(text, channel);
-      applyStop(mem, await stopChannels(mem, text, channel, textWhich), 'customer_opt_out_final_line');
-      mem.customerStopped = true; return;
+      const which = await stopChannels(mem, text, channel, textWhich);
+      applyStop(mem, which, 'customer_opt_out_final_line');
+      // "Fiyatı e-postayla gönderir misiniz? Bu kanaldan bir daha aramayın.": calls are closed; the details asked for still
+      // go once, in writing, to the channel named (when it is open). That is a request, not an unsolicited recap.
+      const rest = which !== 'all' ? restBesideStop(text) : '';
+      const req = rest ? requestedChannel(rest) : null;
+      if (req && req !== channel && channelAllowed(mem, req) && !B.cancelRequestIn(text)) {
+        noteChannelRequest(mem, req); mem.followUpAgreed = true;
+        step(mem, 'request_beside_stop', { closed: which, answer_on: req });
+        return;
+      }
+      mem.customerStopped = true;
+      // "Vazgeçtim, siparişimi iptal edin … benimle bir daha iletişime geçmeyin": the cancel is carried out, silently.
+      if (B.isActiveOrder(mem.order) && B.cancelRequestIn(text)) {
+        step(mem, 'order_withdrawn_at_once', { order_id: mem.order.order_id, with_stop: true, final_line: true });
+        await cancelForCustomer(mem, mem.order);
+      }
+      return;
+    }
+    // The yes taken back as the call's last words, right after the order: the same at-once cancel as in respond().
+    if (mem.justBooked && mem.order?.order_id === mem.justBooked && B.isActiveOrder(mem.order) && B.cancelRequestIn(text)) {
+      mem.justBooked = null;
+      step(mem, 'order_withdrawn_at_once', { order_id: mem.order.order_id, with_stop: false, final_line: true });
+      await cancelForCustomer(mem, mem.order);
+      return;
     }
     // "Anladım, o zaman bilet almayacağım. Teşekkürler." closing the call is a no like any other (the same reading as
     // codeIntent): nothing written follows it, and no quote is created for a recap.
@@ -3188,4 +3321,4 @@ module.exports = { statedBudget, isClosingLine, unwrapMail, hardStop, createAgen
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
 // Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
-  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent });
+  AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, PRICE_Q_RE, requestedChannel, foldStop, codeIntent, quantityIn });

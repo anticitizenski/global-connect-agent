@@ -207,6 +207,29 @@ function campaignCodeFacts(text, knowledge = {}, lead = null, lang = 'en') {
   return parts.length ? parts.join(' ') : null;
 }
 
+// "EARLY20’nin bitiş tarihini kontrol eder misiniz?", "until when is EARLY20 valid?": the last day from the server's code list
+// (never "the end date is not verified" while the list has it). A code whose window has passed is said to have ended.
+const END_Q_RE = /biti[sş]\s+tarih\p{L}*|ne\s+zaman(?:a)?\s+kadar|son\s+g[üu]n\p{L}*|sona\s+er\p{L}*|bitiyor|bitti\s*mi|bittiyse|ge[çc]erlilik\p{L}*|s[üu]resi\s+dol\p{L}*|until\s+when|expir\p{L}*|end\s+date|valid\s+until|last\s+day/iu;
+function campaignEndFacts(text, knowledge = {}, lang = 'en', now = Date.now()) {
+  const K = require('./knowledge');
+  if (!END_Q_RE.test(String(text || ''))) return null;
+  const codes = [...new Set(String(text || '').match(CODE_TOKEN_RE) || [])];
+  const known = new Map(listOf(knowledge.campaigns).map(c => [String(K.campaignCodeOf(c) || '').toUpperCase(), c]).filter(([k]) => k));
+  const parts = [];
+  for (const code of codes) {
+    const c = known.get(code);
+    if (!c || K.campaignResidence(c)) continue; // a restricted code is settled by campaignCodeFacts
+    const to = String(c.valid_until ?? c.valid_to ?? c.ends_at ?? c.end_date ?? (typeof c.valid === 'string' && c.valid.includes('/') ? c.valid.split('/')[1] : '') ?? '');
+    const day = /^\d{4}-\d{2}-\d{2}/.test(to) ? fmtDay(to, lang) : null;
+    if (!day) continue;
+    const y = to.slice(0, 4);
+    const ended = Date.parse(to.length === 10 ? `${to}T23:59:59Z` : to) < now;
+    parts.push(lang === 'tr' ? (ended ? `${code} kampanyası ${day} ${y} tarihinde sona erdi.` : `Kampanya listemize göre ${code}, ${day} ${y} tarihine kadar geçerli.`)
+      : (ended ? `The ${code} campaign ended on ${day} ${y}.` : `According to our campaign list, ${code} is valid until ${day} ${y}.`));
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
 // ---------------------------------------------------------------- order status, invoice, promises, unknowns
 function orderStatusAnswer(order, tierName, lang) {
   if (!order) return null;
@@ -258,10 +281,10 @@ function statedRole(text) {
   return hits.length === 1 ? hits[0] : null;
 }
 const CHEAPER_RE = /(?:daha\s+ucuz|ucuz\s+bir|daha\s+uygun\s+(?:fiyatlı|bir)|başka\s+(?:bir\s+)?(?:seçenek|bilet)|cheaper|less expensive|more affordable|lower[- ]priced|budget option|another option)/iu;
-const REVIEW_REQ_RE = /(?:submit|send|put)\s+(?:my\s+)?(?:profile|application|request|details)\s+(?:in\s+)?(?:for|to)\s+(?:review|approval|eligibility)|(?:apply|ask)\s+for\s+(?:the\s+)?(?:review|eligibility|approval)|review\s+(?:my\s+profile|first)|incelemeye\s+gönder\p{L}*|uygunluk\s+(?:başvuru|kontrol)\p{L}*|onaya\s+gönder\p{L}*|başvurumu\s+(?:yapın|gönderin|iletin)/iu;
+const REVIEW_REQ_RE = /(?:submit|send|put)\s+(?:my\s+)?(?:profile|application|request|details)\s+(?:in\s+)?(?:for|to)\s+(?:review|approval|eligibility)|(?:apply|ask)\s+for\s+(?:the\s+)?(?:review|eligibility|approval)|review\s+(?:my\s+profile|first)|incelemeye\s+gönder\p{L}*|uygunluk\s+(?:başvuru|kontrol)\p{L}*|onaya\s+gönder\p{L}*|başvuru(?:mu|yu)\s+(?:yap|gönder|ilet)(?:[ıi]n|[ıi]r\s+m[ıi]\p{L}*|ar\s+m[ıi]\p{L}*|[ea]bilir\s+m[ıi]\p{L}*|elim|alım|eyim|ayım)|submit\s+my\s+application/iu;
 const CONDITION_RE = /(?:I(?:'ll| will)\s+only\s+buy\s+if|only\s+if\s+(?:the|it|I|my)|sadece\s+[^.?!]{0,40}(?:olursa|ise)\s+alırım|ancak\s+[^.?!]{0,40}olursa\s+alırım|[^.?!]{0,40}olursa\s+alırım)[^.?!]*/iu;
 function purchaseCondition(text) { const m = CONDITION_RE.exec(String(text || '')); return m ? m[0].trim().slice(0, 160) : null; }
 const INVOICE_RE = /(?<!\p{L})(?:fatura\p{L}*|invoice\p{L}*|KDV\p{L}*|VAT)(?!\p{L})/iu;
 
 module.exports = { eventInfo, datesLine, refundRule, refundAnswer, refundPercents, daysUntilEvent, agendaItemFor, agendaAnswer, venueAnswer,
-  catalogAnswer, INVENTED_OFFER, orderStatusAnswer, text, statedRole, CHEAPER_RE, REVIEW_REQ_RE, purchaseCondition, INVOICE_RE, fmtDay, campaignCodeFacts };
+  catalogAnswer, INVENTED_OFFER, orderStatusAnswer, text, statedRole, CHEAPER_RE, REVIEW_REQ_RE, purchaseCondition, INVOICE_RE, fmtDay, campaignCodeFacts, campaignEndFacts };

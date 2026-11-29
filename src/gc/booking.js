@@ -36,7 +36,7 @@ const STRONG_YES_RE = new RegExp(W([
 ].join('|')), 'u');
 // An explicit cancel request about the customer's own order, said as a request (never a question, a condition or a negation):
 // "Siparişimi iptal edin", "iptal etmek istiyorum", "şimdilik vazgeçiyorum", "Please cancel my order", "I can't attend, cancel it".
-const CANCEL_ACT_RE = new RegExp(W("iptal\\s+ed(?:in|iniz|elim)|iptal\\s+et(?:mek|menizi|tirmek)\\s+isti\\w*|iptal\\s+et|vazgec(?:iyorum|tim|iyoruz|tik)|(?:please\\s+)?cancel\\s+(?:my|the|it|this|our|that)|(?:i|we)\\s+(?:want|would\\s+like|'d\\s+like|need)\\s+to\\s+cancel|i'?m\\s+cancel+ing"), 'u');
+const CANCEL_ACT_RE = new RegExp(W("iptal\\s+ed(?:in|iniz|elim)|iptal\\s+et(?:mek|menizi|tirmek)\\s+isti\\w*|iptal\\s+et|iptal\\s+edip|vazgec(?:iyorum|tim|iyoruz|tik)|onay(?:im|imi|imizi)?\\s+geri\\s+(?:cekiyorum|cektim|cekiyoruz|aliyorum|aldim)|(?:bileti|biletimi|siparisi|siparisimi|islemi|yeri|yerimi)\\s+(?:almayin|olusturmayin|durdurun|tutmayin|kesinlestirmeyin|onaylamayin)|(?:i|we)\\s+withdraw\\s+(?:my|our)\\s+(?:approval|yes|consent|order)|(?:i|we)\\s+take\\s+(?:my|our|that|it)\\s+(?:yes\\s+)?back|(?:do\\s+not|don'?t)\\s+(?:book|process|place|confirm)\\s+(?:it|the\\s+order|my\\s+order|the\\s+ticket)|(?:please\\s+)?cancel\\s+(?:my|the|it|this|our|that)|(?:i|we)\\s+(?:want|would\\s+like|'d\\s+like|need)\\s+to\\s+cancel|i'?m\\s+cancel+ing"), 'u');
 const QUESTION_SENT_RE = /\?|(?<![a-z])(?:mi|mu|misiniz|miyim|miyiz|musunuz|muyum)(?![a-z])|^\s*(?:can|could|what|how|when|is|are|do|does|would|should|may|will)(?![a-z])/u;
 const CONDITION_SENT_RE = /(?<![a-z])(?:if|unless|in\s+case|eger|sayet|olursa|durumunda|gerekirse)(?![a-z])|(?:irse|arsa|erse)(?![a-z])/u;
 const NEGATED_CANCEL_RE = /(?:not|n't|never|no)\s+(?:\w+\s+){0,2}cancel|(?<![a-z])(?:don'?t|do\s+not)\s+cancel|iptal\s+et(?:mey\w*|miyor\w*|medi\w*|mem(?![a-z]))|vazgec(?:mey\w*|miyor\w*|medi\w*|mem(?![a-z]))/u;
@@ -73,10 +73,12 @@ const SIDE_TOPIC_RE = new RegExp(W([
   "whatsapp\\w*|e-?posta\\w*|e-?mail\\w*|mail\\w*|arama\\w*|aramak|arayin\\w*|ara(?:mayin|masaniz)\\w*|telefon\\w*|mesaj\\w*|sms|call\\w*|phone\\w*|text(?:ing)?|message\\w*|buradan|bu\\s+kanaldan|here|this\\s+(?:chat|thread|channel)",
   "tesekkur\\w*|sag\\s*ol\\w*|thanks?|thank\\s+you|iyi\\s+gunler\\w*|gorusuruz|have\\s+a\\s+(?:nice|good)\\s+day|bye",
   "fatura\\w*|invoice\\w*|receipt\\w*|makbuz\\w*",
+  // A request to write something down ("bunu da not eder misiniz?", "please note that I want to meet other founders").
+  "not\\s+(?:eder|alir|edebilir|alabilir)\\s*mi\\w*|not\\s+(?:edin|alin)\\w*|kaydeder\\s*mi\\w*|please\\s+note|(?:could|can)\\s+you\\s+note|make\\s+a\\s+note",
 ].join('|')), 'u');
 const SIDE_BLOCK_RE = new RegExp(W([
   "if|unless|but|only|provided|as\\s+long\\s+as|once|eger|sayet|ama|ancak|fakat|yeter\\s+ki|sartiyla|kosuluyla|varsa|olursa|ise",
-  "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekib\\w*|team\\w*|boss|patron\\w*|yonetici\\w*|manager",
+  "fiyat\\w*|ucret\\w*|tutar\\w*|price\\w*|fee\\w*|cost\\w*|indirim\\w*|discount\\w*|kampanya\\w*|campaign\\w*|kod\\w*|code\\w*|teklif\\w*|quote\\w*|offer\\w*|iade\\w*|refund\\w*|iptal\\w*|cancel\\w*|odeme\\w*|pay\\w*|dahil|includ\\w*|vergi\\w*|tax\\w*|kdv|onay\\w*|approv\\w*|garanti\\w*|guarant\\w*|butce\\w*|budget\\w*|karar\\w*|decid\\w*|ortag\\w*|partner\\w*|co-?founder\\w*|ekibim\\w*|(?:my|our)\\s+team\\w*|boss|patron\\w*|yonetici\\w*|manager",
 ].join('|')), 'u');
 const CONDITIONAL_SUFFIX_RE = /[a-z]{2,}(?:rs|ys|ys)[ae](?:niz|m|k|n|lar)?(?![a-z])/u;
 // Where the order confirmation should go ("onayı e-postama gönderin", "Onayı e-postayla gönderir misiniz?", "send the
@@ -93,7 +95,7 @@ function isSideRemark(clause) {
 // A reference to the terms already presented ("bu fiyata ve bu koşullarla", "söylediğiniz şartlarla", "koşulları kabul
 // ediyorum", "on these terms") accepts them; it is not a condition of the customer's own. A condition of their own keeps its
 // own words ("şu şartla", "koşuluyla", "şartıyla", "if", "ama", …) and stays conditional.
-const PRESENTED_TERMS_RE = /(?<!\p{L})(?:(?:bu|[sş]u|ayn[ıi]|t[uü]m|b[uü]t[uü]n|s[oö]yledi[gğ]iniz|belirtti[gğ]iniz|sundu[gğ]unuz|payla[sş]t[ıi][gğ][ıi]n[ıi]z|a[cç][ıi]klad[ıi][gğ][ıi]n[ıi]z|yazd[ıi][gğ][ıi]n[ıi]z|teklifteki|teklifinizdeki|mevcut)\s+(?:fiyat(?:a|la)?\s+ve\s+(?:bu\s+)?)?(?:ko[sş]ul|[sş]art)lar(?:la|[ıi]|[ıi]n[ıi]|a)?(?!\s+(?:de[gğ]il|olmaz|alma|isteme))|(?:ko[sş]ul|[sş]art)\p{L}*\s+(?:kabul|onayl)\p{L}*(?:\s+ed\p{L}*)?|(?:on|with|under)\s+(?:these|those|the\s+(?:same|stated|quoted|presented))\s+(?:terms|conditions))(?!\p{L})/giu;
+const PRESENTED_TERMS_RE = /(?<!\p{L})(?:(?:bu|[sş]u|ayn[ıi]|t[uü]m|b[uü]t[uü]n|s[oö]yledi[gğ]iniz|belirtti[gğ]iniz|sundu[gğ]unuz|payla[sş]t[ıi][gğ][ıi]n[ıi]z|a[cç][ıi]klad[ıi][gğ][ıi]n[ıi]z|yazd[ıi][gğ][ıi]n[ıi]z|teklifteki|teklifinizdeki|mevcut)\s+(?:(?:fiyat|tutar|[üu]cret)(?:[ıi]|a|la)?\s+ve\s+(?:bu\s+)?)?(?:ko[sş]ul|[sş]art)lar(?:la|[ıi]|[ıi]n[ıi]|a)?(?!\s+(?:de[gğ]il|olmaz|alma|isteme))|(?:ko[sş]ul|[sş]art)\p{L}*\s+(?:kabul|onayl)\p{L}*(?:\s+ed\p{L}*)?|(?:on|with|under)\s+(?:these|those|the\s+(?:same|stated|quoted|presented))\s+(?:terms|conditions))(?!\p{L})/giu;
 // The text without its side-remark clauses (clauses split at sentence ends, commas and semicolons) and without references
 // to the presented terms. Used only to judge whether a yes carries a purchase condition; the whole text is still read for
 // stops, deferrals and the yes itself.
@@ -104,6 +106,20 @@ function withoutSideRemarks(text) {
 }
 const hesitationIn = text => HESITATE_RE.test(fold(text)) || deferralIn(text);
 const strongYes = text => STRONG_YES_RE.test(fold(text));
+// The amount a yes is said FOR ("199 dolara alıyorum", "231,20 dolarlık fiyattan", "231.20 USD’ye", "for $199", "at 199 USD").
+// A budget ("bütçem 300 dolar") is not one. A yes for an amount that is not the presented quote's total is a yes to other
+// terms: nothing is booked on it, the server's terms are presented again.
+const AMOUNT_FOR_RE = /(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dolar|dollars?)(?:'|’)?(?:a|e|ya|ye|dan|den|tan|ten|lik|lık|luk|lük)(?![a-z])|(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:dolara|dolardan|dolarlik)|(?:for|at)\s+(?:\$\s*(\d{1,5}(?:[.,]\d{1,2})?)|(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dollars?))/gu;
+function yesAmounts(text) {
+  const t = fold(text).replace(/ı/g, 'i');
+  return [...t.matchAll(AMOUNT_FOR_RE)].map(m => Number(String(m[1] ?? m[2] ?? m[3] ?? m[4]).replace(',', '.'))).filter(Number.isFinite);
+}
+function yesForOtherAmount(text, quote) {
+  const fin = typeof quote?.final_price_usd === 'number' ? quote.final_price_usd : typeof quote?.total_usd === 'number' ? quote.total_usd : null;
+  const named = yesAmounts(text);
+  if (fin === null || !named.length) return false;
+  return !named.some(v => Math.abs(v - fin) < 0.01);
+}
 function cancelRequestIn(text) {
   return fold(text).split(/(?<=[.!?;])\s+|\n+/u).some(sent => CANCEL_ACT_RE.test(sent) && !QUESTION_SENT_RE.test(sent)
     && !CONDITION_SENT_RE.test(sent) && !NEGATED_CANCEL_RE.test(sent));
@@ -291,5 +307,5 @@ function createBookingOps({ client, step }) {
   return { releaseHold, preHoldScan, alreadyAnswered, presentedOpenQuote, orphanSession, cancelOrder };
 }
 
-module.exports = { fold, deferralIn, declineIn, deferralNotDecline, withoutSideRemarks, isSideRemark, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
+module.exports = { yesAmounts, yesForOtherAmount, fold, deferralIn, declineIn, deferralNotDecline, withoutSideRemarks, isSideRemark, hesitationIn, strongYes, cancelRequestIn, cancelTopicIn, orderTopics, falseClaim, isActiveOrder, isPendingOrder,
   isTransient, refundRule, text, orderTerms, createBookingOps };
