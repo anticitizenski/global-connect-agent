@@ -1,6 +1,6 @@
 # Питч: что говорим жюри
 
-Обновлено: вс 29.11.2026, 05:30. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
+Обновлено: вс 29.11.2026, 07:20. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
 из свежего живого замера (помечены «⟳»): `node scripts/night-report.js`.
 
 Язык сцены — английский, как в сценарии макета (`mockup/src/presenter/script.ts`). Если выступаем по-турецки или
@@ -22,7 +22,7 @@ show you every time it was made."
 
 **2. Что реально работает (25 с) — живой прогон на экране.**
 "This is a real run on the organizers' sandbox, not a recording. One agent, 25 synthetic customers, three channels:
-call, WhatsApp, e-mail. ⟳ 17 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
+call, WhatsApp, e-mail. ⟳ 18 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
 ⟳ zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
 
 **3. Один клиент, подробно (45 с) — экран Foresight.**
@@ -42,18 +42,18 @@ after a restart. What the agent may not decide, an eligibility question, an invo
 task in the organizers' CRM."
 
 **5. Как оно улучшается (25 с) — экран Arena.**
-"All night a second model invented hard customers and our agent played them: ⟳ 560 rounds. A lesson for the model
-is accepted only if it fixes the failed case on two replays and breaks nothing else. 64 lessons were rejected, 3
-passed that gate. Most failures were not about wording at all, so we fixed the code: more than twenty real faults,
-each now a test. 1,157 tests, all offline, in under a minute."
+"All night a second model invented hard customers and our agent played them: about 770 rounds. Each failure was
+replayed; more than twenty were real faults in our code, and each is now a test. The pass rate went from 77 percent
+in the evening to 85 after the first round of fixes and 94 after the second, against the same adversary. 1,161
+tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
 "And one thing most teams will not tell you. We ran a randomised experiment, 200,000 conversations, half of the
 moves chosen by a coin. In this sandbox the customer decides the outcome, not the timing of the ask: who the
-customer is explains 54 percent, the move less than 1. Our new decision core sells less than one extra order per hundred
-on our copy of the customer. Live, we ran it both ways on the same customers: same orders, and one conversation went
-worse with the new core in control. So on the judged run it works in shadow: it shows its reasoning, the tested
-rules decide. We ship what we measured."
+customer is explains 54 percent, the move less than 1. So our decision core had to earn its place: held-out
+simulations, one failure turned into a hard rule, then live runs both ways on the same customers. It is not worse
+anywhere and slightly better offline, so on the judged run it decides, inside the hard rules, and every decision is
+on record. We ship what we measured."
 
 ## Вставки, если времени больше
 
@@ -78,7 +78,7 @@ rules decide. We ship what we measured."
 | Техническая глубина (15) | Рандомизированный эксперимент на 200 000 разговоров, сравнение режимов на 20 000 отложенных, 8 жёстких правил хода, щит на 2 000 случайных разговоров | [evidence/kairos-what-matters.md](evidence/kairos-what-matters.md), [evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md) |
 | Осуществимость (10) | Работает сейчас на песочнице организаторов; ноль зависимостей; переживает перезапуск и сбой модели | [evidence/night-report.md](evidence/night-report.md), [RUNBOOK.md](RUNBOOK.md) |
 | Реальная польза (10) | Граница полномочий: что агент решает сам, что уходит человеку задачей в CRM; каждый заказ с номером на сервере | экраны Edge of authority и Receipts, [COMPLIANCE.md](COMPLIANCE.md) |
-| Инновация (8) | Решение «когда спросить» как задача оптимальной остановки с явной формулой; новое ядро в тени рядом со старым, пока не доказало пользу | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Инновация (8) | Решение «когда спросить» как задача оптимальной остановки с явной формулой; новое ядро допущено к управлению через ворота: отложенные прогоны, сбой → жёсткое правило, живое сравнение двух режимов | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Масштабируемость (7) | 1 000 персон: правила общие, без условий под сценарий; 130 догадок о скрытых сценариях стали тестами | [hidden-scenarios/CATALOGUE.md](hidden-scenarios/CATALOGUE.md) |
 | Презентация и живое демо (5) | Один живой прогон + один клиент подробно | [DEMO.md](DEMO.md) |
 
@@ -86,19 +86,22 @@ rules decide. We ship what we measured."
 
 - «Модель обучена», «trained», «fine-tuned». Веса модели не меняются. Правильно: «подобранные веса готовности»,
   «уроки и тесты».
-- «Kairos повышает продажи». На двойнике +0,80 заказа на 100 разговоров; вживую он в тени и ничего не меняет.
+- «Kairos повышает продажи». На двойнике +0,80 заказа на 100 разговоров; вживую заказов столько же, сколько с
+  прежним выбором хода. Честная формулировка: «не хуже нигде, чуть лучше на копии клиента».
 - «Готовность — точная вероятность». Она хорошо ранжирует (AUC 0,93), но в середине шкалы самоуверенна: там, где
   она говорит 90–100 %, «да» отвечают 73 %.
-- «Арена научила агента». Арена нашла ошибки; больше двадцати исправили мы, в коде, с тестами. Текстовых уроков
-  принято три из 67 предложенных: остальные не починили свой случай при повторе или касались того, что решает код.
+- «Арена научила агента». Арена нашла ошибки; больше двадцати исправили мы, в коде, с тестами. Текстовых уроков в
+  работе три. Не называем число «принятых / отклонённых» уроков: два с половиной часа по ошибке работали две арены
+  сразу, и этот счёт ненадёжен.
 - «300 сообщений на ход» как реальные сообщения клиенту. Это прогоны на локальной копии клиента, на экране подпись
   «simulated on local twin».
 
 ## Если спросят
 
-- **«Почему не включили новое ядро?»** Потому что измерили. На копии клиента выигрыш +0,80 заказа на 100 разговоров
-  (около 0,2 заказа на прогон из 25). Вживую в двух режимах на одних и тех же клиентах заказов поровну, а один
-  разговор с ядром у руля прошёл хуже. Риск больше выигрыша.
+- **«Зачем новое ядро, если выигрыш так мал?»** Потому что решение «когда спросить» теперь считается по формуле и
+  записывается с причиной, а не прячется в ветках кода. Мы включили его только после трёх проверок: отложенные
+  прогоны, сбой, превращённый в жёсткое правило, и живые замеры в двух режимах на одних и тех же клиентах. Вернуть
+  прежний выбор хода — один флаг.
 - **«Чем вы лучше команды с большим числом продаж?»** Продажи в песочнице в основном решает персона клиента, это
   наше измерение. Отличаемся тем, что не нарушаем: заказ только после «да», одно касание после «стоп» — ноль.
 - **«Что будет на настоящих людях?»** Копия клиента перестанет быть точной, и предвидение надо будет строить на

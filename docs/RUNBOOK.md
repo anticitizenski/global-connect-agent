@@ -45,15 +45,18 @@ This prints the current run (id, kind, `HIDDEN` banner), the knowledge it loaded
 
 ```sh
 mkdir -p .runs/serve
-nohup node src/gc/serve.js --kinds hidden,demo --decider shadow --lessons src/gc/kairos/lessons.json \
+nohup node src/gc/serve.js --kinds hidden,demo --decider control --lessons src/gc/kairos/lessons.json \
+  --base codex --model gpt-6.2-sol --effort medium \
   --interval 10 --concurrency 3 --persona auto --max-outbound 10 --grace 60 \
   >> .runs/serve/watch.out 2>&1 &
 echo $! > .runs/serve/watch.pid
 ```
 
-This is the judging command: `--kinds hidden,demo --decider shadow`. Shadow means Kairos is asked at every decision point
-and writes its trace, but the agent always uses its own (legacy) move, so the conversations are the same as with
-`--decider off`. `--decider control` lets Kairos pick the move. Use it only when the lead says so.
+This is the judging command: `--kinds hidden,demo --decider control`. Control means Kairos picks the move at every
+decision point, inside the hard rules (H1–H8), and writes its trace; it was promoted on 29.11 after held-out
+simulations and live cycles in both modes (docs/evidence/night-report.md). `--decider shadow` puts the hand-written
+move selection back in charge with the same trace; `--decider off` switches Kairos off. Never run `shadow` or
+`control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
 
 You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 

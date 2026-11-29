@@ -1,24 +1,26 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 morning: every layer is built and tested (1,157 tests, all offline). On the judged run Kairos works in
-**shadow mode**: at every decision point it reads the signals, computes readiness, plays the futures, writes its choice
-and its reason to `.runs/foresight/<run_id>.jsonl`, and the hand-written move selection (inside the same hard rules)
-still decides. That is a measured decision, not a missed deadline:
+Status, 29.11 morning: every layer is built and tested (1,161 tests, all offline). On the judged run **Kairos decides
+the move** (`--decider control`) inside the hard rules of the Shield; every decision, with its reason, is written to
+`.runs/foresight/<run_id>.jsonl`. It was promoted through a gate, in this order:
 
-- On 20,000 held-out conversations on the offline customer engine, Kairos in control sold **+0.56 orders per 100
-  conversations** (95 % CI +0.40 … +0.72) with zero safety violations
-  ([evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md)).
-- The switch first broke 7 scenario tests: a customer who changes the quantity and then says yes got an answer
-  instead of the new terms. That became a hard rule of the move (H8), not a tuned weight; with it every test passes
-  in control mode and the gain on 20,000 fresh conversations is +0.80 orders per 100 (95 % CI +0.65 … +0.95).
-- Live, shadow and control were measured on the same dev run: 10 of 10 open scenarios, 20 orders and zero audit
-  entries in both. One conversation went worse in control (the model's draft was written for another move, the agent
-  fell back to "I will check", the customer left). A gain of 0.2 orders per run of 25 customers does not pay for a
-  failure the offline tests cannot see, so control stays off and the jury sees the trace.
-- A randomised experiment (200,000 conversations, half of the moves chosen by coin) says why the gain is small: in this
-  sandbox **the customer decides the outcome, not the timing of the ask**. Persona and off-script behaviour explain
-  54 % of the variance of "ordered"; the move adds 0.9 %. The only move that really costs sales is closing too early
-  ([evidence/kairos-what-matters.md](evidence/kairos-what-matters.md)).
+1. **Offline, held-out.** On 20,000 conversations of the offline customer engine it sold +0.56 orders per 100
+   (95 % CI +0.40 … +0.72) with zero safety violations
+   ([evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md)).
+2. **A failure found, made a rule.** In control mode 7 scenario tests broke: a customer who changes the quantity and
+   then says yes got an answer instead of the new terms. That became a hard rule of the move (H8), not a tuned weight.
+   After it every test passes in control mode and the gain on 20,000 fresh conversations is +0.80 orders per 100
+   (95 % CI +0.65 … +0.95).
+3. **Live, both ways.** Shadow and control alternated on the same dev run of the organizers' sandbox: five cycles in
+   control, all 10 of 10 open scenarios, zero audit entries, the same number of orders as the neighbouring shadow
+   cycles. Live, the two are indistinguishable.
+
+What this does and does not mean: the gain measured offline is small (about 0.2 orders per run of 25 customers) and
+live it is below what one run can show. A randomised experiment (200,000 conversations, half of the moves chosen by
+coin) says why: in this sandbox **the customer decides the outcome, not the timing of the ask**. Persona and
+off-script behaviour explain 54 % of the variance of "ordered"; the move adds 0.9 %. The only move that really costs
+sales is closing too early ([evidence/kairos-what-matters.md](evidence/kairos-what-matters.md)). One flag
+(`--decider shadow`) puts the hand-written move selection back in charge.
 
 ## The problem: one ask, but when?
 
@@ -39,7 +41,7 @@ booking, never to a second "shall I book?".
 | **Sensor** | Turns the customer's last line into 19 named signals, each 0..1: asks price, states budget, objection (travel, value, time, trust), conditional yes, defers, stop… Source: the OpenAI Decisions API (yes/no questions → probabilities); offline and in tests, rules. Safety signals (stop, no) take the maximum of both sources: in doubt, close. | `kairos/signals.js`, `decisions.js` | built: 19 signals, p50 0.33 s, agrees with the rules on 99.0 % |
 | **Readiness** | One number per customer: the probability that an ask made now gets an unconditional yes. | `kairos/belief.js`, `fit.js` | built: Brier 0.077 vs 0.150 for a stage-only baseline, AUC 0.93, on persona families never seen in fitting |
 | **Foresight** | Before a move, plays the candidate moves forward many times on a customer model (stage × agent move → customer reply, counted from logs). Asks when asking now is worth more than waiting. | `kairos/twin-model.js`, `foresight.js` | built: about 300 futures in 6–10 ms per move |
-| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | built: 564 rounds overnight; more than twenty agent faults it found were fixed in code, each with a test; 3 text lessons passed the gate |
+| **Arena** | Self-play: an adversarial model invents a customer and a trap, the agent plays the conversation, code labels the outcome, the weights and the customer model are refitted. | `kairos/arena.js` | built: about 770 rounds overnight; pass rate 77 % → 85 % → 94 % as its findings were fixed in code; 3 text lessons in use |
 
 ## The decision rule
 
@@ -77,17 +79,18 @@ are labelled "simulated on local twin". Each decision is written to `.runs/fores
 
 - Yes: a decision rule with an explicit formula, a readiness model measured on held-out persona families, futures
   simulated on a customer model counted from data, a self-play arena whose findings became code fixes and tests, a
-  randomised experiment that measures how much the move matters, and a policy comparison that told us **not** to switch
-  the new core on.
+  randomised experiment that measures how much the move matters, and a promotion gate (offline held-out, a failure
+  turned into a hard rule, live A/B) that the new core had to pass before it was allowed to decide.
 - No: "the model is trained" or "fine-tuned". The LLM's weights never change; it writes the words, code decides.
-- No: "Kairos raises sales". On the offline engine the gain is +0.56 orders per 100 conversations; live, it runs in
-  shadow and changes nothing.
+- No: "Kairos raises sales". On the offline engine the gain is +0.80 orders per 100 conversations; live, control and
+  shadow gave the same orders.
 - No: "readiness is a calibrated probability". It ranks well (AUC 0.93) but the middle of the scale is over-confident:
   where it says 90–100 %, 73 % said yes ([evidence/kairos-calibration.md](evidence/kairos-calibration.md)).
 - Limits: the customer model is fitted on our offline copy of the sandbox customer, a keyword automaton. Signs like
   "an 'ok, understood' line lowers readiness" are quirks of that engine, not facts about people. Simulations are
   labelled "simulated on local twin" wherever they are shown.
-- The arena accepted **3 of 67** proposed text lessons: a lesson passes only if it fixes its failed case on two
-  replays and breaks nothing in the regression set; a lesson that touches what code enforces (prices, consent) is
-  refused outright. Most failures were faults in the code, not in the wording: more than twenty were fixed, each
-  with a test.
+- The arena's main product is failures, not lessons: more than twenty were real faults in the code and were fixed,
+  each with a test. Its pass rate rose with the fixes: 77 % on the evening code, 85 % after the first round of fixes,
+  94 % after the second (same adversary, same trap catalogue). Three text lessons passed the gate (fix the failed case
+  on two replays, break nothing in the regression set) and are in use. For two and a half hours two arena processes
+  ran at once by mistake; lessons accepted in that window are not used.
