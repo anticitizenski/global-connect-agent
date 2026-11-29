@@ -8,6 +8,7 @@
 //   node scripts/explain.js                      the most recent conversation in the newest trace
 //   node scripts/explain.js --lead lead_021      the most recent conversation of that customer
 //   node scripts/explain.js --list               the customers in the trace, with their last move
+//   node scripts/explain.js --follow              live: every new decision as the agent makes it (Ctrl-C to stop)
 //   node scripts/explain.js --dir .runs/foresight --run <run_id>
 
 const fs = require('node:fs');
@@ -69,8 +70,33 @@ function show(conv, out = console.log) {
   }
 }
 
+// Live view: prints each new decision of the newest trace as it is written (and the customer's answer when it comes).
+function follow(dir, run) {
+  const { file } = load(dir, run);
+  if (!file) { console.log(`no decision trace in ${dir} yet`); return 1; }
+  let pos = fs.statSync(file).size, tail = '';
+  const only = arg('--lead');
+  console.log(`following ${path.relative(ROOT, file)}${only ? ` · ${only}` : ''} — waiting for the agent's next decision…\n`);
+  const tick = () => {
+    let size; try { size = fs.statSync(file).size; } catch { return; }
+    if (size < pos) pos = 0; // the file was replaced
+    if (size === pos) return;
+    const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size - pos); fs.readSync(fd, buf, 0, buf.length, pos); fs.closeSync(fd); pos = size;
+    const lines = (tail + buf.toString('utf8')).split('\n'); tail = lines.pop();
+    for (const l of lines) {
+      let r; try { r = JSON.parse(l); } catch { continue; }
+      if (only && r.lead_id !== only) continue;
+      if (r.decision) show([r]);
+      else if (r.kind === 'outcome') console.log(`   ↳ ${r.lead_id}, turn ${r.turn}: the customer then: ${r.actual_label}${typeof r.hit === 'boolean' ? (r.hit ? ' (as expected)' : ' (not what the model expected)') : ''}\n`);
+    }
+  };
+  setInterval(tick, 500);
+  return 0;
+}
+
 function main() {
   const dir = path.resolve(arg('--dir', path.join(ROOT, '.runs', 'foresight')));
+  if (has('--follow')) return follow(dir, arg('--run'));
   const { file, rows } = load(dir, arg('--run'));
   if (!file) { console.log(`no decision trace in ${dir}: the agent writes one while it works (serve.js or dev-cycle.js with --decider shadow|control)`); return 1; }
   const dec = rows.filter(r => r.decision);
@@ -89,5 +115,5 @@ function main() {
   return 0;
 }
 
-if (require.main === module) process.exitCode = main();
+if (require.main === module) { const code = main(); if (!has('--follow')) process.exitCode = code; }
 module.exports = { lastConversation, show, load };
