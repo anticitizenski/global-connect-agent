@@ -877,7 +877,9 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     if (!next) continue;
     // An intervening customer line on the same channel means the reply belongs to that one.
     if (cust.some(x => x.lead === c.lead && x.channel === c.channel && x.i > c.i && x.i < next.i)) continue;
-    const stems = keyStems(c.text);
+    // An e-mail is judged by what it says between its salutation and its signature: "Merhaba,\n\n????\n\nAslı" asks nothing
+    // (the name in the signature is not a key word of a question).
+    const stems = keyStems(c.channel === 'email' ? unwrapMail(c.text) : c.text);
     const t = fold(next.text);
     const priceQ = /fiyat|price|indirim|discount|ne kadar|how much|cheap|teklif|offer/i.test(c.text);
     // A price question when nothing is left to sell: "the pass is sold out and no other offer can be made" IS the answer

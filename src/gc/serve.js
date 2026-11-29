@@ -853,9 +853,11 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const ev = c.events.last ? `${c.events.last.type} ${Math.round((now() - c.events.last.at) / 1000)}s ago` : '-';
     const audit = c.auditUnavailable ? `n/a (${c.auditUnavailable.code})` : c.auditCount ?? '?';
     const model = llm ? ` · model ${modelStats.ok} ok/${modelStats.late} late/${modelStats.failed} fail${modelStats.ok ? `, ${(modelStats.ms / modelStats.ok / 1000).toFixed(1)} s` : ''}` : ' · model off';
+    let api = '';
+    try { const pc = typeof baseClient.pacing === 'function' ? baseClient.pacing() : null; if (pc && pc.max_per_minute) api = ` · api ${pc.in_last_minute}/min${pc.waits ? `, paced ${pc.waits}×` : ''}${pc.rate_limited ? `, 429 ${pc.rate_limited}×` : ''}`; } catch { /* a status line never fails */ }
     let kairos = '';
     try { kairos = opt.kairos ? ` · ${opt.kairos.summary()}` : ''; } catch { /* a status line never fails */ }
-    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${kairos}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
+    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${api}${kairos}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
   }
 
   // ------------------------------------------------ organizer reset of the same run
@@ -1110,7 +1112,9 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
     log(`serve: ${args.lessons.length} lesson(s) from ${args.lessonsFile}`);
   }
   let watcher = null;
-  const client = makeClient({ baseUrl: e.GC_API_BASE_URL || undefined, apiKey: e.GC_API_KEY,
+  // The team's limit is 600 requests a minute for the whole process: at most 540 are started in any minute, and a call
+  // the server still refuses with 429 waits as long as Retry-After says (plus a little, at random) and is tried again.
+  const client = makeClient({ baseUrl: e.GC_API_BASE_URL || undefined, apiKey: e.GC_API_KEY, maxPerMinute: 540, rateLimitAttempts: 10, rateLimitJitterMs: 400,
     onCall: line => { const c = watcher?.context; if (c) { try { fs.appendFileSync(path.join(stateDir, `${String(c.runId).replace(/[^A-Za-z0-9._-]/g, '_')}${args.dry ? '.dry' : ''}.log.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), run_id: c.runId, action: 'api', ...line })}\n`); } catch { /* ignore */ } } } });
   const llm = args.dry ? null : makeLLM ? makeLLM(e, args) : buildLLM(e, args, err);
   // Kairos: one decider for the whole process, trace and handoffs under <checkout>/.runs/foresight (none with --dry).

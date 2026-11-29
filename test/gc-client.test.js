@@ -361,3 +361,44 @@ test('event pump start/stop honours poll_after_ms', async () => {
   assert.equal(pump.isRunning(), false);
   assert.equal(f.calls.length, 3);
 });
+
+// Live, 29.11, 1,000-lead run, 14 conversations at a time: eight conversations ended with "Rate limit exceeded (600
+// requests/minute). Retry after 1s." after four tries. The watcher's client now starts at most a set number of requests
+// a minute, and a 429 (refused at the door, so safe to repeat) is tried again as long as the server asks, with a little
+// random extra so calls refused together do not return together.
+test('pacing: no more than maxPerMinute requests start within a minute; the one over the limit waits for its turn', async () => {
+  let t = 1000000;
+  const sleeps = [];
+  const client = createGcClient({ baseUrl: 'https://x.test/api/v1', apiKey: 'k', now: () => t, sleep: async ms => { sleeps.push(ms); t += ms; }, maxPerMinute: 5,
+    fetchImpl: async () => { t += 10; return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }); } });
+  for (let i = 0; i < 5; i++) await client.request('GET', '/tickets');
+  assert.deepEqual(sleeps, [], 'the first five start at once');
+  await client.request('GET', '/tickets');
+  assert.equal(sleeps.length, 1, 'the sixth waited');
+  assert.ok(sleeps[0] > 59000 && sleeps[0] <= 60000, `it waited until the first one left the minute (${sleeps[0]} ms)`);
+  const p = client.pacing();
+  assert.equal(p.waits, 1);
+  assert.equal(p.max_per_minute, 5);
+});
+
+test('429: with rateLimitAttempts a refused call waits as long as Retry-After says (plus jitter) and is tried again, beyond maxAttempts', async () => {
+  const sleeps = [];
+  let n = 0;
+  const client = createGcClient({ baseUrl: 'https://x.test/api/v1', apiKey: 'k', sleep: async ms => { sleeps.push(ms); }, random: () => 0.5, maxAttempts: 2, rateLimitAttempts: 6, rateLimitJitterMs: 400,
+    fetchImpl: async () => (++n <= 4
+      ? new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded (600 requests/minute). Retry after 1s.', retryable: true } }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '1' } })
+      : new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })) });
+  const out = await client.request('POST', '/messages', { body: { a: 1 }, idempotencyKey: 'k1' });
+  assert.ok(out);
+  assert.equal(n, 5, 'four refusals, then the call went through');
+  assert.deepEqual(sleeps, [1200, 1200, 1200, 1200], 'Retry-After 1 s plus half of the 400 ms jitter');
+  assert.equal(client.pacing().rate_limited, 4);
+});
+
+test('429: without rateLimitAttempts the old limit of maxAttempts stands (offline tools are unchanged)', async () => {
+  let n = 0;
+  const client = createGcClient({ baseUrl: 'https://x.test/api/v1', apiKey: 'k', sleep: async () => {}, random: () => 0.5, maxAttempts: 2,
+    fetchImpl: async () => { n++; return new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'slow down', retryable: true } }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '1' } }); } });
+  await assert.rejects(client.request('GET', '/tickets'), { status: 429 });
+  assert.equal(n, 2);
+});

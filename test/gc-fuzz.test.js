@@ -8,11 +8,6 @@ const F = require('../src/gc/fuzz');
 // After a server-side change of terms (hold expired, quote stale, tier sold out) or a missing server-side approval, the
 // agent must ask again before it may book, which is a second purchase question.
 const KNOWN_CONFLICTS = new Set(['I8:second_pq_reagree', 'I8:second_pq_explicit']);
-// Agent findings of the persona engine as observed on 29.11 (budget objection, deferral, e-mail wrapper), exact seeds
-// only, to be fixed in the agent after the merge: a price or channel question after the polite budget close is not
-// answered (seeds 1, 180: live, lead_001 cycle 8, the same 'I will follow up' non-answer), an e-mail price question is
-// left without a reply (seed 129). Remove each entry when its fix lands.
-const NEW_ENGINE_FINDINGS = new Set(['1:I10:missed_question_whatsapp', '180:I10:missed_question_whatsapp', '129:I10:missed_question_email']);
 
 test('oracles recognise planted violations', () => {
   assert.ok(F.hasGuaranteeWord('Gar​anti yok'));
@@ -43,7 +38,7 @@ test('200 fuzzed conversations: every invariant holds', async () => {
   for (let seed = 1; seed <= 200; seed++) {
     const r = await F.runOne(seed);
     F.addResult(sum, r);
-    for (const f of r.failures) if (f.inv !== 'INFO' && !KNOWN_CONFLICTS.has(f.sig) && !NEW_ENGINE_FINDINGS.has(`${seed}:${f.sig}`)) unexpected.push(`seed ${seed} ${f.sig}: ${f.desc}`);
+    for (const f of r.failures) if (f.inv !== 'INFO' && !KNOWN_CONFLICTS.has(f.sig)) unexpected.push(`seed ${seed} ${f.sig}: ${f.desc}`);
   }
   assert.deepEqual(unexpected, []);
   assert.equal(sum.conversations, 200);

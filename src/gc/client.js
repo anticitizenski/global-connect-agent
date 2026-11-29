@@ -139,6 +139,13 @@ function createGcClient({
   baseUrl = process.env.GC_API_BASE_URL || DEFAULT_BASE_URL, apiKey = process.env.GC_API_KEY,
   fetchImpl = globalThis.fetch, timeoutMs = 30000, maxAttempts = 4, maxConcurrency = 4,
   baseDelayMs = 250, maxDelayMs = 8000, maxRetryAfterMs = 60000,
+  // Back pressure against the team's request limit (600 a minute, shared by every conversation of the process). Off by
+  // default (offline tests run thousands of calls a second on a fake clock); the watcher turns it on.
+  //   maxPerMinute        at most this many requests START in any 60 s; a call over it waits for its turn
+  //   rateLimitAttempts   how many times a call rejected with 429 is tried in all (a 429 was refused at the door, so
+  //                       waiting as long as Retry-After says and trying again is always safe)
+  //   rateLimitJitterMs   added at random to that wait, so calls refused together do not come back together
+  maxPerMinute = null, rateLimitAttempts = null, rateLimitJitterMs = 0,
   sleep = defaultSleep, random = Math.random, now = Date.now,
   onCall = null, onBusinessVersionChange = null,
 } = {}) {
@@ -146,6 +153,19 @@ function createGcClient({
   if (typeof fetchImpl !== 'function') throw new Error('fetch implementation required');
   const base = baseUrl.replace(/\/+$/, '');
   const limiter = createLimiter(Math.max(1, maxConcurrency));
+  const started = []; // start times of the requests of the last minute (only kept when maxPerMinute is set)
+  const pacing = { waits: 0, waited_ms: 0, rate_limited: 0 };
+  async function pace(signal) {
+    if (!maxPerMinute) return;
+    const t = now();
+    while (started.length && t - started[0] >= 60000) started.shift();
+    if (started.length >= maxPerMinute) {
+      const wait = Math.max(50, 60000 - (t - started[0]));
+      pacing.waits += 1; pacing.waited_ms += wait;
+      try { await sleep(wait, signal); } catch { /* aborted: the attempt itself reports it */ }
+    }
+    started.push(now());
+  }
   const rateLimits = {};
   let businessVersion = null;
   // Organizer resets of the run seen by any user of this client (the agent's detector, the watcher). Everything that
@@ -210,6 +230,7 @@ function createGcClient({
     const signals = [controller.signal, ...(ctx.signal ? [ctx.signal] : [])];
     const signal = signals.length > 1 ? AbortSignal.any(signals) : controller.signal;
     await limiter.acquire(); // the timeout clock starts once a slot is ours, not while queued
+    await pace(ctx.signal);
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, ctx.timeoutMs);
     const t0 = now();
@@ -292,8 +313,10 @@ function createGcClient({
         err = caught;
         if (err.status === 0) emit({ method, path, status: 0, ms: err.ms ?? 0, code: err.code, idempotencyKey: key, replayed: false, attempt, requestId: null });
       }
-      if (attempt >= maxAttempts || !shouldRetry(err, method, keyed)) throw err;
-      const delay = err.retryAfterMs ?? backoff(attempt);
+      if (err.status === 429) pacing.rate_limited += 1;
+      const cap = err.status === 429 && rateLimitAttempts ? Math.max(maxAttempts, rateLimitAttempts) : maxAttempts;
+      if (attempt >= cap || !shouldRetry(err, method, keyed)) throw err;
+      const delay = (err.retryAfterMs ?? backoff(attempt)) + (err.status === 429 && rateLimitJitterMs ? Math.round(random() * rateLimitJitterMs) : 0);
       if (delay > maxRetryAfterMs) throw err; // too long to wait inline: the caller schedules it (err.retryAfterMs)
       try { await sleep(delay, signal); } catch { throw err; }
     }
@@ -341,6 +364,7 @@ function createGcClient({
     runEpoch: () => runEpoch,
     noteRunReset: (reason = null) => { runEpoch++; emit({ op: 'run_reset_noted', reason: reason ? String(reason).slice(0, 300) : null, epoch: runEpoch }); return runEpoch; },
     concurrency: () => ({ active: limiter.active, queued: limiter.queued, max: Math.max(1, maxConcurrency) }),
+    pacing: () => ({ ...pacing, max_per_minute: maxPerMinute || null, in_last_minute: started.length }),
 
     // Identity and web auth
     me: o => op('me', {}, read(o)),
