@@ -876,15 +876,29 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   async function resetEvidence(c) {
     let st;
     try { st = await c.client.runState(c.runId); } catch (e) { record(c, { action: 'run_state_error', where: 'reset_check', ...errInfo(e) }); return null; }
-    const now = fingerprintOf(st), was = c.state.fingerprint || null;
-    const why = [];
+    let now = fingerprintOf(st);
+    const was = c.state.fingerprint || null;
     const seen = Math.max(Number(was?.last_event_sequence) || 0, Number(c.state.events?.max_sequence) || 0);
-    if (now.last_event_sequence !== null && now.last_event_sequence < seen) why.push(`last_event_sequence ${now.last_event_sequence} < ${seen} already seen`);
-    for (const [id, v] of Object.entries(now.versions)) {
-      const before = was?.versions?.[id];
-      if (Number.isFinite(before) && v < before) { why.push(`${id} version ${v} < ${before}`); break; }
+    // The run state may be answered a few events behind the event feed (live 29.11: 7142 against 7145 already seen, taken
+    // for a reset, six open conversations cut). A reset shortens the log clearly, and it is still there on a second read.
+    const signals = f => {
+      const out = [];
+      if (f.last_event_sequence !== null && f.last_event_sequence < seen && (seen - f.last_event_sequence > 20 || f.last_event_sequence * 2 < seen)) out.push(`last_event_sequence ${f.last_event_sequence} < ${seen} already seen`);
+      for (const [id, v] of Object.entries(f.versions)) {
+        const before = was?.versions?.[id];
+        if (Number.isFinite(before) && v < before) { out.push(`${id} version ${v} < ${before}`); break; }
+      }
+      if (was?.marker && f.marker && was.marker !== f.marker) out.push('run reset marker changed');
+      return out;
+    };
+    let why = signals(now);
+    if (why.length && !c.agentSawReset) {
+      let st2;
+      try { st2 = await c.client.runState(c.runId); } catch (e) { record(c, { action: 'run_state_error', where: 'reset_confirm', ...errInfo(e) }); return null; }
+      const again = signals(fingerprintOf(st2));
+      if (!again.length) { record(c, { action: 'reset_suspicion_cleared', first: why }); now = fingerprintOf(st2); }
+      why = again;
     }
-    if (was?.marker && now.marker && was.marker !== now.marker) why.push('run reset marker changed');
     if (c.agentSawReset) why.push(`agent: ${c.agentSawReset}`);
     if (why.length) return why.join('; ');
     const versions = { ...(was?.versions || {}) };

@@ -100,3 +100,73 @@ test('watcher: a reset that happened while the watcher was down is seen at resta
   assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
   await p3.stop();
 });
+
+// Live, 29.11, 1,000-lead run, 14 conversations at a time: one run-state answer was three events behind an event already
+// seen ("last_event_sequence 7142 < 7145 already seen"). It was taken for an organizer reset: the state file was
+// archived, every memory dropped and six open conversations ended in errors. A reset shortens the log for good; an
+// answer that is a moment behind does not.
+function staleStates(w, pick) {
+  const inner = w.fetch;
+  let n = 0;
+  w.fetch = async (url, init = {}) => {
+    const res = await inner(url, init);
+    if (String(init.method || 'GET').toUpperCase() !== 'GET' || !/\/runs\/[^/]+\/state(?:\?|$)/.test(String(url))) return res;
+    const body = JSON.parse(await res.text());
+    const seq = pick(n++, Number(body.last_event_sequence));
+    if (seq !== null) body.last_event_sequence = seq;
+    return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
+  };
+}
+
+test('watcher: a run state that is a few events behind the event feed is not a reset', async () => {
+  const w = H.world({ kind: 'dev', runId: 'run_stale_state' });
+  const dir = H.tmpDir();
+  const p = H.watcher(w, dir, { leads: ['lead_019', 'lead_014'] });
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  const before = w.outbound('lead_019').length + w.outbound('lead_014').length;
+  staleStates(w, (i, real) => Math.max(0, real - 3)); // every answer three events behind
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  assert.deepEqual(p.lines.filter(l => /RUN RESET/.test(l)), []);
+  assert.deepEqual(fs.readdirSync(dir).filter(n => /\.reset-/.test(n)), [], 'the state file was archived for a reset that did not happen');
+  assert.equal(w.outbound('lead_019').length + w.outbound('lead_014').length, before, 'a customer was contacted again');
+  await p.stop();
+});
+
+test('watcher and agent: one answer that looks like an emptied log is checked by a second read and dropped when that one is whole', async () => {
+  // The same steps twice: a control world, and one where every second answer of the run state says "no events yet"
+  // (a blip); the read after a blip is whole again. Nothing may differ: no reset, the same contacts.
+  const outcome = {};
+  for (const blip of [false, true]) {
+    const w = H.world({ kind: 'dev', runId: `run_blip_${blip}` });
+    const dir = H.tmpDir();
+    const p = H.watcher(w, dir, { leads: ['lead_019', 'lead_014'] });
+    assert.ok((await p.runOnce()).ok);
+    if (blip) staleStates(w, i => (i % 2 === 0 ? 0 : null));
+    assert.ok((await p.runOnce()).ok);
+    assert.ok((await p.runOnce()).ok);
+    assert.deepEqual(p.lines.filter(l => /RUN RESET/.test(l)), [], `blip ${blip}`);
+    assert.deepEqual(fs.readdirSync(dir).filter(n => /\.reset-/.test(n)), []);
+    assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
+    outcome[blip] = { lead_019: w.outbound('lead_019').length, lead_014: w.outbound('lead_014').length, sims: w.sims('lead_014').length + w.sims('lead_019').length };
+    await p.stop();
+  }
+  assert.deepEqual(outcome.true, outcome.false, 'the blips changed who was contacted and how often');
+});
+
+test('watcher: a real reset while it runs is still seen (the log stays short on the second read)', async () => {
+  const w = H.world({ kind: 'dev', runId: 'run_real_reset' });
+  const dir = H.tmpDir();
+  const p = H.watcher(w, dir, { leads: ['lead_019'] });
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  assert.equal(w.outbound('lead_019').length, 1);
+  assert.equal((await w.harness('POST', '/runs/run_real_reset/reset')).status, 200);
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  assert.ok(p.lines.some(l => /RUN RESET by the organizers/.test(l)), p.lines.slice(-6).join('\n'));
+  assert.equal(fs.readdirSync(dir).filter(n => /\.reset-/.test(n)).length, 1);
+  assert.equal(w.outbound('lead_019').length, 1, 'after the reset the lead is worked again, exactly once');
+  await p.stop();
+});

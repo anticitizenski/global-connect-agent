@@ -623,14 +623,21 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // from the server's run state (the only source of truth for opt-outs after a reset).
   let epoch = 0;
   const baseNonce = opt.runNonce;
-  const runSeen = { maxSeq: 0, versions: new Map(), marker: undefined };
+  const runSeen = { maxSeq: 0, versions: new Map(), marker: undefined, lastTicket: 0, suspect: null };
+  // Run-state reads are numbered in the order they are ASKED. With many conversations at once their answers come back
+  // out of order, and the server itself may answer a moment behind: on 29.11, 14 conversations at a time, one answer
+  // was three events older than one already processed, was taken for a reset, and six open conversations were cut.
+  // So: an answer older than one already processed says nothing; the event log must be clearly shorter (not a few
+  // events behind); and a regression counts only when the next read, asked after it was noticed, shows it again.
+  let stateTicket = 0;
+  const shorterLog = (seq, max) => seq < max && (max - seq > 20 || seq * 2 < max);
   let eventMaxSeq = 0; // highest sequence of an event handed to handleEvent (reordering is checked against this)
   const RESET_MARKERS = ['reset_at', 'last_reset_at', 'reset_count', 'resets', 'epoch', 'created_at'];
   const markerOf = run => (run && typeof run === 'object' ? JSON.stringify(RESET_MARKERS.map(k => run[k] ?? null)) : undefined);
   function resetSignal(st) {
     const why = [];
     const seq = Number(st?.last_event_sequence);
-    if (Number.isFinite(seq) && seq < runSeen.maxSeq) why.push(`last_event_sequence ${seq} < ${runSeen.maxSeq} already seen`);
+    if (Number.isFinite(seq) && shorterLog(seq, runSeen.maxSeq)) why.push(`last_event_sequence ${seq} < ${runSeen.maxSeq} already seen`);
     for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
       const id = e?.lead_id || e?.id, v = Number(e?.version);
       if (id && Number.isFinite(v) && runSeen.versions.has(id) && v < runSeen.versions.get(id)) { why.push(`${id} version ${v} < ${runSeen.versions.get(id)}`); break; }
@@ -639,11 +646,23 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (marker !== undefined && runSeen.marker !== undefined && marker !== runSeen.marker) why.push('run reset marker changed');
     return why;
   }
-  function noteRunState(st, runId) {
-    if (runSeen.runId !== undefined && runSeen.runId !== runId) { runSeen.maxSeq = 0; runSeen.versions.clear(); runSeen.marker = undefined; }
+  function noteRunState(st, runId, ticket = ++stateTicket) {
+    if (runSeen.runId !== undefined && runSeen.runId !== runId) { runSeen.maxSeq = 0; runSeen.versions.clear(); runSeen.marker = undefined; runSeen.lastTicket = 0; runSeen.suspect = null; }
     runSeen.runId = runId;
+    if (ticket < runSeen.lastTicket) return false; // asked before an answer already processed: older, says nothing
+    runSeen.lastTicket = ticket;
     const why = resetSignal(st);
-    if (why.length) resetAll(why.join('; '));
+    if (why.length) {
+      // First sight: remember it and keep everything known as it is; the next read asked from now on decides.
+      if (!runSeen.suspect) { runSeen.suspect = { after: stateTicket, why }; return false; }
+      if (ticket <= runSeen.suspect.after) return false; // asked before the suspicion: cannot confirm it
+      runSeen.suspect = null;
+      resetAll(why.join('; '));
+    } else if (runSeen.suspect && ticket > runSeen.suspect.after) {
+      const rec = { lead_id: null, step: 'run_reset_suspicion_cleared', detail: { first: runSeen.suspect.why }, at: new Date(opt.now()).toISOString(), agent_version: opt.agentVersion ?? null };
+      if (onStep) { try { onStep(rec); } catch { /* ignore */ } }
+      runSeen.suspect = null;
+    }
     const seq = Number(st?.last_event_sequence);
     if (Number.isFinite(seq)) runSeen.maxSeq = Math.max(runSeen.maxSeq, seq);
     for (const e of K.listOf(st?.leads ?? st?.state?.leads)) {
@@ -661,7 +680,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (typeof client.noteRunReset === 'function') { try { client.noteRunReset(reason); } catch { /* ignore */ } }
     eventMaxSeq = 0;
     opt.runNonce = `${baseNonce}.e${epoch}`;
-    runSeen.maxSeq = 0; runSeen.versions.clear();
+    runSeen.maxSeq = 0; runSeen.versions.clear(); runSeen.suspect = null;
     const kept = [];
     for (const [id, mem] of memories) {
       // Emptied in place: a conversation or an event handler in flight may hold this object.
@@ -679,7 +698,13 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   async function checkRunReset() {
     try {
       if (!stateRunId) stateRunId = await K.currentRunId(client);
-      return noteRunState(await client.runState(stateRunId), stateRunId);
+      // Up to two reads: the second one settles a suspicion the first one raised.
+      for (let i = 0; i < 2; i++) {
+        const ticket = ++stateTicket;
+        if (noteRunState(await client.runState(stateRunId), stateRunId, ticket)) return true;
+        if (!runSeen.suspect) return false;
+      }
+      return false;
     } catch { return false; }
   }
 
@@ -712,8 +737,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   let stateRunId = null;
   // Each read also feeds the reset detector (last_event_sequence, lead versions, reset marker).
   async function readRunState() {
-    const st = await client.runState(stateRunId);
-    noteRunState(st, stateRunId);
+    let ticket = ++stateTicket;
+    let st = await client.runState(stateRunId);
+    noteRunState(st, stateRunId, ticket);
+    // A possible reset is settled before this snapshot is used: one more read, asked now.
+    if (runSeen.suspect) { ticket = ++stateTicket; st = await client.runState(stateRunId); noteRunState(st, stateRunId, ticket); }
     const map = new Map();
     for (const e of K.listOf(st?.leads ?? st?.state?.leads)) if (e && (e.lead_id || e.id)) map.set(e.lead_id || e.id, e);
     return map;
