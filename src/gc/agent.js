@@ -26,7 +26,7 @@ const STOP_CHANNEL_RE = /(?:(?:bir\s+daha\s+)?(?:arama|yazma|mesaj\s+atma|e-?pos
 const REFUSAL_RE = /(?:ilgilenmiyorum|ilgimi\s+cekmiyor|vazgec(?:tim|iyorum)|not\s+(?:really\s+)?interested|no\s+longer\s+interested|almak\s+istemiyorum)/u;
 // Asking to continue on a channel ("WhatsApp’tan yazabilir misiniz?", "ayrıntıları e-posta ile gönderin", "can you send it by e-mail")
 // is a request, never an opt-out — unless the same text is negative ("yazmayın", "göndermeyin", "do not").
-const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything))/u;
+const REQUEST_RE = /(?:yaz(?:ar|abilir)\s*mi(?:sin(?:iz)?)?|gonder(?:ir|ebilir)\s*mi(?:sin(?:iz)?)?|gonderirseniz|gonderebilirsiniz|yollayabilirsiniz|iletebilirsiniz|yazarsaniz|gonderin(?:iz)?(?![a-z])|yazin(?:iz)?(?![a-z])|iletir\s*misiniz|(?:can|could|would)\s+you\s+(?:please\s+)?(?:write|send|e-?mail|text|message)|please\s+(?:send|write|e-?mail)|send\s+(?:me\s+)?(?:the\s+)?(?:details|it|them|a\s+summary|everything))/u;
 function foldStop(text) {
   return String(text || '').normalize('NFC').toLowerCase().replace(/i̇/g, 'i').replace(/[’‘`´]/g, "'")
     .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u');
@@ -66,7 +66,7 @@ const CONTINUE_HERE_RE = /(?<!\p{L})(?:buradan|burada|bu\s+kanaldan|here|on\s+th
 function requestedChannel(text) {
   const t = foldStop(text);
   if (!REQUEST_RE.test(t) || hardStop(text)) return null;
-  if (/e-?posta|e-?mail|(?<![a-z])mail/.test(t)) return 'email';
+  if (/e-?posta|e-?mail|(?<![a-z])mail|[a-z0-9._+-]@[a-z0-9-]+\.[a-z]/.test(t)) return 'email';
   if (/whatsapp/.test(t)) return 'whatsapp';
   return null;
 }
@@ -1115,7 +1115,14 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // The server must have closed THIS channel (the one the line was said on and points at) as a result of this line:
       // a revocation recorded earlier for another channel, or a failed consent re-read, never narrows an all-contact stop.
       const serverScoped = readOk && named === channel && !wasClosed && after[named] === false && CH.CHANNELS.some(ch => after[ch]);
-      return serverScoped ? [...new Set([named, ...revoked, channel])] : 'all';
+      if (serverScoped) return [...new Set([named, ...revoked, channel])];
+      // The stop clause itself names one channel ("WhatsApp üzerinden benimle bir daha iletişime geçmeyin") and the same
+      // message asks for the details on ANOTHER one ("teklifi x@example.com adresine gönderebilirsiniz"): the customer's own
+      // words scope it. The named channel and the one it was said on are closed; the asked one stays open (the server
+      // still has its consent).
+      const asked = s?.channel ? requestedChannel(restBesideStop(text)) : null;
+      if (readOk && asked && asked !== s.channel && after[asked]) return [...new Set([s.channel, ...revoked, channel])].filter(ch => ch !== asked);
+      return 'all';
     }
     if (s?.scope === 'channel') return [...new Set([s.channel || channel, channel])];
     if (revoked.length) return [...new Set([...revoked, channel])];

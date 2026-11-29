@@ -277,3 +277,21 @@ test('arena 260 negative: "not on those terms" or "if the amount suits" stays co
   for (const s of ['Evet, belirttiğiniz tutar ve koşullarla değil, indirimle alırım.', 'Evet, tutar ve koşullar uygunsa alıyorum.'])
     assert.equal(A.isUnconditionalYes(s, 'yes'), false, s);
 });
+
+// ---------------------------------------------------------------- 11. "do not contact me ON WHATSAPP; send it to my e-mail"
+// Round 262 (H002): on a call, "Lütfen WhatsApp üzerinden benimle bir daha iletişime geçmeyin. Founder Pass teklifini
+// …@example.com adresine gönderebilirsiniz." read as a stop of every channel (the all-contact wording), so the e-mail the
+// customer asked for in the same message never went.
+test('arena 262: a stop clause naming WhatsApp plus a request for e-mail closes WhatsApp and the call; the terms go by e-mail', async () => {
+  const r = await runScenario({ name: 'named stop + email request', lead: TR_FOUNDER({ voice: true, whatsapp: true, email: true }),
+    customer: { voice: ['Merhaba, bir kişilik Founder Pass ne kadar?', C.optOut('channel', 'Lütfen WhatsApp üzerinden benimle bir daha iletişime geçmeyin. Founder Pass teklifini ekin@example.com adresine gönderebilirsiniz.')],
+      email: [C.yes('Evet, bu fiyata bir Founder Pass alıyorum.'), C.bye()] } });
+  check(r).message('email', { mentions: /231[.,]20/ }).noMessage('whatsapp').exactlyOneOrder({ tier: 'pass_founder' }).noAudit();
+});
+test('arena 262 negative: the all-contact wording with a channel only in a side clause, or with no other channel asked, closes everything', async () => {
+  for (const line of ['Benimle bir daha iletişime geçmeyin, WhatsApp mesajlarını da durdurun.', 'Lütfen WhatsApp üzerinden benimle bir daha iletişime geçmeyin.']) {
+    const r = await runScenario({ name: 'all stop', lead: TR_FOUNDER({ voice: true, whatsapp: true, email: true }),
+      customer: { voice: ['Merhaba, bir kişilik Founder Pass ne kadar?', C.optOut('channel', line)] } });
+    check(r).noMessage('email').noMessage('whatsapp');
+  }
+});
