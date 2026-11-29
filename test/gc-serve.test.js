@@ -389,7 +389,8 @@ test('watch mode: a long call does not stall the loop or the event drain; a cras
   const w2 = world({ kind: 'hidden', runId: 'run_hidden_m' });
   const dir2 = tmpDir();
   const crash = tmpDir();
-  const p1 = watcher(w2, dir2, { leads: ['lead_016', 'lead_019'] });
+  // (one conversation at a time here: with more, the two customers are answered side by side and "first" has no meaning)
+  const p1 = watcher(w2, dir2, { leads: ['lead_016', 'lead_019'], concurrency: 1 });
   assert.ok((await p1.runOnce()).ok);
   w2.twin.inbound('lead_019', 'whatsapp', 'Merhaba, Founder Pass fiyatı ne kadar?');
   w2.twin.inbound('lead_016', 'whatsapp', 'Hi, what does the Community Pass include?');
@@ -638,4 +639,41 @@ test('the API is unreachable for several loops: nobody is marked as worked, no a
   assertWorkedOnce(w);
   const st = readState(dir, w.twin.state.run.run_id);
   assert.ok(Object.values(st.leads).every(L => L.reason !== 'waiting_for_api' && !/^gave_up/.test(String(L.reason))), 'no lead was given up or left waiting');
+});
+
+// Live 29.11, 1,000 customers: written messages were answered one after another, each a model answer of 10–20 s, and the
+// queue fell about 50 minutes behind (97 customers who had written "yes" were told "sold out" an hour later). The
+// watcher now answers different customers side by side; each message is still answered exactly once.
+test('written messages of different customers are answered side by side; each exactly once, also after a restart', async () => {
+  const w = world({ kind: 'hidden', runId: 'run_lanes' });
+  const dir = tmpDir();
+  const leads = ['lead_016', 'lead_019', 'lead_014'];
+  // Every written reply takes 30 ms on the wire from the moment `slow` is set: replies in flight at once are counted.
+  let active = 0, peak = 0, slow = false;
+  const inner = w.fetch;
+  w.fetch = async (url, init = {}) => {
+    const post = slow && String(init.method || 'GET').toUpperCase() === 'POST' && /\/messages$/.test(new URL(String(url)).pathname);
+    if (!post) return inner(url, init);
+    active++; peak = Math.max(peak, active);
+    await new Promise(r => setTimeout(r, 30));
+    try { return await inner(url, init); } finally { active--; }
+  };
+  const p1 = watcher(w, dir, { leads, concurrency: 3 });
+  assert.ok((await p1.runOnce()).ok);
+  const before = Object.fromEntries(leads.map(id => [id, w.outbound(id).length]));
+  slow = true;
+  w.twin.inbound('lead_019', 'whatsapp', 'Merhaba, Founder Pass fiyatı ne kadar?');
+  w.twin.inbound('lead_016', 'whatsapp', 'Hi, what does the Community Pass include?');
+  w.twin.inbound('lead_014', 'whatsapp', 'İade politikası nedir?');
+  assert.ok((await p1.runOnce()).ok);
+  assert.ok((await p1.runOnce()).ok);
+  for (const id of leads) assert.equal(w.outbound(id).length, before[id] + 1, `${id}: one reply to its message`);
+  assert.ok(peak >= 2, `the replies went out side by side (peak ${peak})`);
+  await p1.stop();
+  const p2 = watcher(w, dir, { leads, concurrency: 3 });
+  assert.ok((await p2.runOnce()).ok);
+  assert.ok((await p2.runOnce()).ok);
+  for (const id of leads) assert.equal(w.outbound(id).length, before[id] + 1, `${id}: not answered again after a restart`);
+  assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
+  await p2.stop();
 });

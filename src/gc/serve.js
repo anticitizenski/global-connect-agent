@@ -520,6 +520,12 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
           // The server rejected our cursor: the event log was most likely reset. The pump restarts from the beginning; the
           // next loop's run-state check decides whether the whole run is reset (it needs the server's evidence).
           onCursorReset: ({ cursor, error }) => { record(c, { action: 'event_cursor_rejected', cursor, code: error?.code ?? null }); say(`events: cursor rejected by the server (${error?.code || error}); reading the log from the start`); },
+          // Written messages (and eligibility decisions) of different customers are answered side by side, as many as
+          // there are conversations at a time; one customer's messages stay in order. Bookkeeping events go straight
+          // through. Before 29.11 13:50 every event waited for the one before it (see src/gc/events.js, "Lanes").
+          lanes: opt.concurrency,
+          // (the same customer's call and written answer never overlap: both go through withLock(c, leadId) below)
+          laneOf: ev => { const t = String(ev?.event_type || ev?.type || ''); const id = ev?.data?.lead_id || ev?.lead_id || null; return !id ? false : ACTING_EVENT.test(t) ? id : null; },
           handle: ev => onEvent(c, ev) });
       }
       c.ready = true;
