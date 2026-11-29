@@ -330,7 +330,7 @@ Deduplicated from the sources' rationales, setups and reproduce notes. Each fact
 
 ## Reviewer additions
 
-From `review-server.md` (R-01 … R-21). Tests: `test/hidden-R-review.test.js`; "todo" means the test is kept and the current agent fails it. None duplicates a catalogue entry outright; partial overlaps are named.
+From `review-server.md` (R-01 … R-21). Tests: `test/hidden-R-review.test.js`. **State on 29.11: every test listed below passes** (the 22 that were marked "todo" when this list was written were fixed in commits `163cb3f` and `7637003`; the marks "(todo)" in the lines below record what failed at review time, not the current state). None duplicates a catalogue entry outright; partial overlaps are named.
 
 - R-01 Value-versus-online-networking objection: `R01` (pass), `R01.b` invented livestream draft (todo).
 - R-02 Reset between scenarios, repeat with another persona: `R02` opt-out before reset, `R02.b` stale event cursor, `R02.c` stale quote id, `R02.d` order before reset, `R02.e` watcher on a reset run (all todo).
