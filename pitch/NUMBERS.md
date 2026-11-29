@@ -4,6 +4,9 @@ One snapshot, taken read-only from the organizers' server on 29.11.2026 at **13:
 (the 1,000-customer run the organizers opened at 10:28). Fresh numbers at any time: `node scripts/run-summary.js`.
 "Sold" means an order the organizers' server confirmed (`confirmed_mock`).
 
+Later, at **14:28**, the raw API responses were saved in [docs/evidence/live-2911/](../docs/evidence/live-2911/README.md):
+305 orders, 69,420.40 USD confirmed, open scenarios 10 of 10, violations log empty.
+
 ## Sales
 
 | | |

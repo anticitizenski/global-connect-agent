@@ -1,0 +1,101 @@
+{
+ "taken_at_istanbul": "2026-11-29 14:28",
+ "request": "GET /tickets",
+ "response": {
+  "data": [
+   {
+    "id": "pass_student",
+    "name": "Student Pass",
+    "price_usd": 89,
+    "eligibility": "Aktif öğrenci belgesi veya .edu e-posta doğrulaması gerekir",
+    "includes": [
+     "Main Stage",
+     "Builder Sessions",
+     "Community Networking"
+    ],
+    "excludes": [
+     "Investor-only roundtables"
+    ],
+    "requires_approval": true,
+    "availability": {
+     "capacity": 120,
+     "confirmed": 111,
+     "held": 9,
+     "available": 0,
+     "state": "sold_out"
+    }
+   },
+   {
+    "id": "pass_founder",
+    "name": "Founder Pass",
+    "price_usd": 289,
+    "eligibility": "Aktif girişimci veya startup ekibi",
+    "includes": [
+     "Main Stage",
+     "Founder Sessions",
+     "Startup Showcase erişimi",
+     "Networking alanları",
+     "Matchmaking başvurusu"
+    ],
+    "excludes": [
+     "Onaylı bire bir yatırımcı toplantısı garantisi"
+    ],
+    "requires_approval": false,
+    "availability": {
+     "capacity": 440,
+     "confirmed": 388,
+     "held": 31,
+     "available": 21,
+     "state": "limited"
+    }
+   },
+   {
+    "id": "pass_investor",
+    "name": "Investor Pass",
+    "price_usd": 549,
+    "eligibility": "Melek yatırımcı / VC / LP profili, uygunluk kontrolüne tabidir",
+    "includes": [
+     "Main Stage",
+     "Investor Lounge",
+     "Investor Roundtables",
+     "Matchmaking başvurusu"
+    ],
+    "excludes": [
+     "Belirli kurucularla eşleşme garantisi"
+    ],
+    "requires_approval": true,
+    "availability": {
+     "capacity": 180,
+     "confirmed": 146,
+     "held": 12,
+     "available": 22,
+     "state": "limited"
+    }
+   },
+   {
+    "id": "pass_community",
+    "name": "Community Pass",
+    "price_usd": 169,
+    "eligibility": "Girişimcilik ekosistemine ilgi duyan profesyoneller",
+    "includes": [
+     "Main Stage",
+     "Open Sessions",
+     "Community Networking"
+    ],
+    "excludes": [
+     "Investor Lounge",
+     "Invite-only sessions"
+    ],
+    "requires_approval": false,
+    "availability": {
+     "capacity": 260,
+     "confirmed": 242,
+     "held": 18,
+     "available": 0,
+     "state": "sold_out"
+    }
+   }
+  ],
+  "as_of": "2026-11-29T11:28:27.841Z"
+ }
+}

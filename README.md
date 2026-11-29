@@ -16,6 +16,7 @@ from server quotes. Consent comes only from the server. No real person and no re
 | [pitch/HOW-IT-WORKS.md](pitch/HOW-IT-WORKS.md) | The whole system on one plain page |
 | [docs/ONE-PAGER.md](docs/ONE-PAGER.md) | The one-page technical description (deliverable) |
 | [pitch/NUMBERS.md](pitch/NUMBERS.md) | Every number with its time and source |
+| [docs/evidence/live-2911/](docs/evidence/live-2911/README.md) | Raw API responses of the live run at 14:28: open scenarios 10 of 10, violations log empty, 305 orders (69,420.40 USD) |
 | [Impact](#impact) (below) | The 1,000-customer run at 13:54: funnel, handoffs, the sales we lost |
 | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Each organizer rule → the code that enforces it → the proof |
 | [docs/JURY-CRITERIA.md](docs/JURY-CRITERIA.md) | Each jury criterion, track and open scenario → where it is → how it was checked |

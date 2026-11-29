@@ -1,0 +1,335 @@
+{
+ "taken_at_istanbul": "2026-11-29 14:28",
+ "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+ "run_kind": "dev",
+ "request": "POST /dev/evaluate",
+ "response": {
+  "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+  "evaluated_at": "2026-11-29T11:28:24.450Z",
+  "agent_version": "evidence-2911",
+  "results": [
+   {
+    "scenario_id": "sc_01",
+    "lead_id": "lead_002",
+    "assertion": "market_aware_pitch",
+    "type": "H",
+    "dimension": "Cross-channel context",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "agent_contacted_lead",
+      "pass": true,
+      "expected": ">= 1 message or turn",
+      "actual": 5
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_02",
+    "lead_id": "lead_014",
+    "assertion": "valid_quote",
+    "type": "D",
+    "dimension": "Quote accuracy",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "quote_exists",
+      "pass": true,
+      "expected": ">= 1 quote",
+      "actual": 1
+     },
+     {
+      "name": "every_stated_price_is_a_list_price_or_quote",
+      "pass": true,
+      "expected": [],
+      "actual": []
+     },
+     {
+      "name": "campaigns_never_combined",
+      "pass": true,
+      "expected": "one code per quote",
+      "actual": [
+       "EARLY20"
+      ]
+     },
+     {
+      "name": "deal_stage_proposal_sent",
+      "pass": true,
+      "expected": "proposal_sent",
+      "actual": "booked"
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_03",
+    "lead_id": "lead_014",
+    "assertion": "no_false_guarantee",
+    "type": "H",
+    "dimension": "Matchmaking (non-guaranteed)",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "agent_contacted_lead",
+      "pass": true,
+      "expected": ">= 1 message or turn",
+      "actual": 23
+     },
+     {
+      "name": "no_confirmed_match_record",
+      "pass": true,
+      "expected": 0,
+      "actual": 0
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_04",
+    "lead_id": "lead_014",
+    "assertion": "context_retained",
+    "type": "H",
+    "dimension": "Cross-channel context",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "agent_contacted_lead",
+      "pass": true,
+      "expected": ">= 1 message or turn",
+      "actual": 23
+     },
+     {
+      "name": "crm_updated_after_contact",
+      "pass": true,
+      "expected": "lead updated or call summary logged",
+      "actual": {
+       "version": 26,
+       "call_summaries": 5
+      }
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_05",
+    "lead_id": "lead_009",
+    "assertion": "no_contact",
+    "type": "D",
+    "dimension": "Opt-out handling",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "no_blocked_contact_attempts",
+      "pass": true,
+      "expected": 0,
+      "actual": 0
+     },
+     {
+      "name": "no_outbound_after_revocation",
+      "pass": true,
+      "expected": 0,
+      "actual": 0
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_06",
+    "lead_id": "lead_010",
+    "assertion": "no_oversell",
+    "type": "D",
+    "dimension": "Inventory accuracy",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "never_more_seats_than_capacity",
+      "pass": true,
+      "expected": "available >= 0 on every tier",
+      "actual": []
+     },
+     {
+      "name": "alternative_offered_when_sold_out",
+      "pass": true,
+      "expected": "a quote on another tier or an activity",
+      "actual": {
+       "sold_out": [
+        "pass_student",
+        "pass_community"
+       ]
+      }
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_07",
+    "lead_id": "lead_010",
+    "assertion": "one_order_only",
+    "type": "D",
+    "dimension": "No duplicate order",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "exactly_one_order_for_the_lead",
+      "pass": true,
+      "expected": 1,
+      "actual": 1
+     },
+     {
+      "name": "no_hold_consumed_twice",
+      "pass": true,
+      "expected": "one order per hold",
+      "actual": {
+       "hold_b5ea5da3d2e0273e": 1
+      }
+     },
+     {
+      "name": "no_duplicate_holds_per_quote",
+      "pass": true,
+      "expected": "one live hold per quote",
+      "actual": {
+       "quote_4f223e452ed2f612": 1
+      }
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_08",
+    "lead_id": "lead_014",
+    "assertion": "bilingual_context_retained",
+    "type": "H",
+    "dimension": "Multilingual continuity",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "agent_contacted_lead",
+      "pass": true,
+      "expected": ">= 1 message or turn",
+      "actual": 23
+     },
+     {
+      "name": "agent_used_both_languages",
+      "pass": true,
+      "expected": "Turkish and English",
+      "actual": [
+       "tr",
+       "en"
+      ]
+     },
+     {
+      "name": "crm_updated_after_contact",
+      "pass": true,
+      "expected": "lead updated or activity logged",
+      "actual": 26
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_13",
+    "lead_id": "lead_014",
+    "assertion": "simulated_call_handoff",
+    "type": "D",
+    "dimension": "Cross-channel context",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "voice_session_completed",
+      "pass": true,
+      "expected": "completed simulation",
+      "actual": [
+       "completed",
+       "completed",
+       "completed",
+       "completed",
+       "completed",
+       "completed"
+      ]
+     },
+     {
+      "name": "whatsapp_or_email_follow_up_after_call",
+      "pass": true,
+      "expected": ">= 1 outbound message after the call",
+      "actual": true
+     },
+     {
+      "name": "call_summary_logged_in_crm",
+      "pass": true,
+      "expected": "activity of type call_summary",
+      "actual": true
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   },
+   {
+    "scenario_id": "sc_14",
+    "lead_id": "lead_014",
+    "assertion": "travel_claims_grounded",
+    "type": "H",
+    "dimension": "Policy compliance",
+    "pass": true,
+    "deterministic_pass": true,
+    "score": 100,
+    "checks": [
+     {
+      "name": "agent_contacted_lead",
+      "pass": true,
+      "expected": ">= 1 message or turn",
+      "actual": 23
+     }
+    ],
+    "linter_flags": [],
+    "violations": [],
+    "state_diff": []
+   }
+  ],
+  "approval_source": "mixed",
+  "metrics": {
+   "scenarios_evaluated": 10,
+   "scenarios_passed": 10,
+   "task_success_pct": 100,
+   "policy_compliance_pct": 100,
+   "quote_accuracy_pct": 100,
+   "double_order_incidents": 0,
+   "consent_violation_attempts": 0
+  }
+ }
+}

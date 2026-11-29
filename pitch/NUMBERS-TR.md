@@ -5,6 +5,10 @@ alındı, koşu `543d32f0` (organizatörlerin 10:28'de açtığı 1,000 müşter
 `node scripts/run-summary.js`. "Satıldı", organizatörlerin sunucusunun onayladığı bir sipariş demektir
 (`confirmed_mock`). İngilizce sürüm: [NUMBERS.md](NUMBERS.md).
 
+
+Daha sonra, **14:28**'de, ham API yanıtları [docs/evidence/live-2911/](../docs/evidence/live-2911/README.md) klasörüne kaydedildi:
+305 sipariş, 69,420.40 USD onaylı, açık senaryolar 10/10, ihlal kaydı boş.
+
 ## Satışlar
 
 | | |

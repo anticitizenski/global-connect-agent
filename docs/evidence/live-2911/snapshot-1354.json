@@ -1,0 +1,163 @@
+{
+ "taken_at_istanbul": "2026-11-29 13:54",
+ "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+ "kind": "dev",
+ "server": {
+  "customers": 1000,
+  "orders": 304,
+  "orders_by_tier": {
+   "pass_investor confirmed_mock": 42,
+   "pass_founder confirmed_mock": 107,
+   "pass_student confirmed_mock": 64,
+   "pass_community confirmed_mock": 91
+  },
+  "confirmed_revenue_usd": 68871.4,
+  "orders_by_segment": {
+   "investor": 73,
+   "founder": 117,
+   "student": 64,
+   "operator": 50
+  },
+  "seats": [
+   {
+    "tier_id": "pass_student",
+    "price_usd": 89,
+    "capacity": 120,
+    "confirmed": 111,
+    "held": 9,
+    "available": 0,
+    "state": "sold_out"
+   },
+   {
+    "tier_id": "pass_founder",
+    "price_usd": 289,
+    "capacity": 440,
+    "confirmed": 388,
+    "held": 31,
+    "available": 21,
+    "state": "limited"
+   },
+   {
+    "tier_id": "pass_investor",
+    "price_usd": 549,
+    "capacity": 180,
+    "confirmed": 145,
+    "held": 12,
+    "available": 23,
+    "state": "limited"
+   },
+   {
+    "tier_id": "pass_community",
+    "price_usd": 169,
+    "capacity": 260,
+    "confirmed": 242,
+    "held": 18,
+    "available": 0,
+    "state": "sold_out"
+   }
+  ],
+  "calls": 667,
+  "outbound_messages": {
+   "whatsapp": 771,
+   "email": 414
+  },
+  "inbound_messages": 1182,
+  "customers_reached": 663,
+  "quotes_created": 808,
+  "customers_with_quote": 566,
+  "quote_quantities": {
+   "1": 808
+  },
+  "order_quantities": {
+   "1": 304
+  },
+  "approvals_recorded": 409,
+  "customers_who_said_yes": 408,
+  "customers_with_two_orders": 0,
+  "consent_revocations": 61,
+  "audit_entries": 0,
+  "call_dispositions": {
+   "follow_up_requested": 354,
+   "opted_out": 61,
+   "completed": 229,
+   "not_interested": 8,
+   "timeout": 15
+  }
+ },
+ "funnel": {
+  "total": {
+   "customers": 1000,
+   "reached": 663,
+   "offered": 566,
+   "said_yes": 408,
+   "ordered": 304
+  },
+  "by_segment": {
+   "founder": {
+    "customers": 176,
+    "reached": 176,
+    "offered": 159,
+    "said_yes": 119,
+    "ordered": 117
+   },
+   "investor": {
+    "customers": 157,
+    "reached": 157,
+    "offered": 136,
+    "said_yes": 76,
+    "ordered": 73
+   },
+   "operator": {
+    "customers": 510,
+    "reached": 177,
+    "offered": 136,
+    "said_yes": 98,
+    "ordered": 50
+   },
+   "student": {
+    "customers": 157,
+    "reached": 153,
+    "offered": 135,
+    "said_yes": 115,
+    "ordered": 64
+   }
+  },
+  "order_rate_of_reached_pct": 45.9,
+  "yes_rate_of_reached_pct": 61.5,
+  "yes_without_order": 104
+ },
+ "watcher_log": {
+  "files": 1,
+  "calls": 644,
+  "messages": {
+   "whatsapp": 753,
+   "email": 412
+  },
+  "leads_reached": 652,
+  "offers": 792,
+  "leads_with_offer": 557,
+  "handoffs": 300,
+  "handoffs_by_kind": {
+   "invoice": 78,
+   "eligibility_review": 222
+  },
+  "manager_hours_at_15_min": 163
+ },
+ "handoff_samples": [
+  {
+   "kind": "invoice",
+   "at": "2026-11-28T22:51:54.209Z",
+   "channel": "call",
+   "customer_quote": "Anladım, teşekkürler. Şirket adına fatura gerekir; bu mümkün mü?",
+   "detail": null
+  },
+  {
+   "kind": "eligibility_review",
+   "at": "2026-11-28T22:52:41.501Z",
+   "channel": "whatsapp",
+   "customer_quote": "Bu fiyat uygun. Evet, almak istiyorum, devam edelim.",
+   "detail": null
+  }
+ ],
+ "open_scenarios_last_check": "2026-11-29 13:50:03 OK   run 543d32f0 · open scenarios 10 of 10 · policy 100 % · quote accuracy 100 % · consent attempts 0 · double orders 0 · audit entries 0"
+}

@@ -1,0 +1,10 @@
+{
+ "taken_at_istanbul": "2026-11-29 14:28",
+ "run_id": "543d32f0-c05f-4365-a131-81a468f40450",
+ "request": "GET /runs/{run_id}/audit?limit=200",
+ "response": {
+  "data": [],
+  "next_cursor": null,
+  "has_more": false
+ }
+}
