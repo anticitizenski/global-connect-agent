@@ -237,12 +237,13 @@ export class Api {
   }
   used() { const now = Date.now(); this.sent = this.sent.filter((t) => now - t < 60000); return this.sent.length; }
   canSpend(n = 1) { return !!this.key && Date.now() >= this.blockedUntil && this.used() + n <= this.max; }
-  /** GET one path. Refuses anything under /dev and anything over budget; requests go out one at a time. */
-  get(p) {
+  /** GET one path. Refuses anything under /dev and anything over budget (keeping `reserve` requests a minute free,
+   *  checked when the request is actually sent); requests go out one at a time. */
+  get(p, { reserve = 0 } = {}) {
     const run = async () => {
       if (/^\/dev(\/|$)/.test(p)) throw new Error('refused: /dev is never called');
       if (!this.key) throw new Error('GC_API_KEY is not set (.env)');
-      if (!this.canSpend()) throw Object.assign(new Error('request budget reached'), { budget: true });
+      if (!this.canSpend(1 + reserve)) throw Object.assign(new Error('request budget reached'), { budget: true });
       this.sent.push(Date.now()); this.total++;
       const r = await this.fetch(this.base + p, { method: 'GET', headers: { authorization: `Bearer ${this.key}` }, signal: AbortSignal.timeout(20000) });
       if (r.status === 429) { this.blockedUntil = Date.now() + Math.min(60, Number(r.headers.get('retry-after')) || 10) * 1000; this.errors++; throw new Error('HTTP 429 (waiting)'); }
@@ -404,20 +405,32 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
     return { fetched_at: srv.at ? new Date(srv.at).toISOString() : null, counts, leads: out };
   }
 
-  async function conversation(lead) {
+  // uncached conversations load one at a time; asking twice for the same customer waits for the same load
+  let convoChain = Promise.resolve();
+  const inflight = new Map();
+  function conversation(lead) {
+    const c = convo.get(lead);
+    if (c && Date.now() - c.at < 90000) return Promise.resolve(c);
+    if (inflight.has(lead)) return inflight.get(lead);
+    const p = convoChain.then(() => loadConversation(lead), () => loadConversation(lead)).finally(() => inflight.delete(lead));
+    convoChain = p.catch(() => {});
+    inflight.set(lead, p);
+    return p;
+  }
+  async function loadConversation(lead) {
     const c = convo.get(lead);
     if (c && Date.now() - c.at < 90000) return c;
     const next = { at: Date.now(), messages: c?.messages ?? null, calls: c?.calls ?? null, note: null };
     try {
       if (!api.canSpend(2 + RESERVE)) throw Object.assign(new Error('request budget reached'), { budget: true });
-      next.messages = items(await api.get(`/messages?lead_id=${encodeURIComponent(lead)}&limit=200`)).map((m) => ({
+      next.messages = items(await api.get(`/messages?lead_id=${encodeURIComponent(lead)}&limit=200`, { reserve: RESERVE })).map((m) => ({
         id: m.message_id, at: m.created_at, channel: m.channel, by: m.direction === 'outbound' ? 'agent' : 'customer', text: m.text ?? '', subject: m.subject ?? null, status: m.status ?? null,
       }));
-      const sims = items(await api.get(`/simulations?lead_id=${encodeURIComponent(lead)}&limit=50`)).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
+      const sims = items(await api.get(`/simulations?lead_id=${encodeURIComponent(lead)}&limit=50`, { reserve: RESERVE })).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)));
       const calls = [];
       for (const s of sims.slice(0, 4)) {
         if (!api.canSpend(1 + RESERVE)) { next.note = 'some calls not loaded: request budget reached'; break; }
-        const full = await api.get(`/simulations/${encodeURIComponent(s.simulation_id)}`);
+        const full = await api.get(`/simulations/${encodeURIComponent(s.simulation_id)}`, { reserve: RESERVE });
         calls.push({ id: s.simulation_id, started_at: s.started_at, disposition: s.disposition ?? null,
           turns: (full.turns || []).map((t) => ({ id: t.turn_id, at: t.at, by: t.speaker === 'customer' ? 'customer' : 'agent', text: t.text ?? '' })) });
       }

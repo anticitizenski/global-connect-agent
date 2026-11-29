@@ -64,3 +64,12 @@ test('the request guard: GET only, never /dev, at most N a minute, no key no cal
   assert.deepEqual(calls, [['GET', 'https://x/api/v1/runs/current'], ['GET', 'https://x/api/v1/orders']]);
   await assert.rejects(new Api({ base: 'b', key: '', fetchImpl }).get('/runs/current'), /GC_API_KEY/);
 });
+
+test('the request guard keeps a reserve free at the moment a request is sent', async () => {
+  const { Api } = await load();
+  const fetchImpl = async () => ({ ok: true, status: 200, headers: new Map(), json: async () => ({}) });
+  const api = new Api({ base: 'b', key: 'k', max: 4, fetchImpl });
+  await Promise.all([api.get('/a', { reserve: 2 }), api.get('/b', { reserve: 2 })]);
+  await assert.rejects(api.get('/c', { reserve: 2 }), /budget/, 'a third request would eat the reserve');
+  await api.get('/runs/current'); // the run refresh still has room
+});
