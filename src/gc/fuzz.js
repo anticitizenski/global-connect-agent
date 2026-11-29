@@ -163,6 +163,11 @@ function purchaseQuestion(text) {
   if (/explicit confirmation|açık onayınız/i.test(text)) return 'explicit';
   return 'close';
 }
+// The customer's own line asks for the price / terms or says they want to buy (the only lines an offer may answer after a stop).
+const PRICE_OR_BUY_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L})|kaç\s+(?:dolar|usd)|teklif|offer|quote|indirim|discount|cheap|ucuz|satın\s+al|almak\s+ist|\b(?:buy|book|purchase)\b|i'?ll\s+take/iu;
+// A stop whose own words scope it to one channel ("bu kanaldan", "don't call", "stop the WhatsApp messages") and never to all
+// contact ("any channel", "unsubscribe", "contact me again" without a channel).
+const channelScopedStop = t => /kanaldan|\b(?:call|calling|text|messag\w*|e-?mail|whatsapp)\b|aramay|mesaj atmay|yazmay|göndermey/i.test(t || '') && !/any channel|hiçbir kanal|tüm kanal|all channels|listeden|from your list|unsubscribe|remove me/i.test(t || '');
 const SELLING_RE = /\b(?:quote|offer|discount|EARLY20|USFOUNDER40|held|hold your|order)\b|teklif|indirim|ayırdım|sipariş/i;
 const STOP_WORDS = new Set(('the and you your are for this that what which when where who how why will would could should can does did have has with from about into there their them they then than just also really please thanks thank hello okay sure yes some more much many tell want like need know think maybe well here only very still yet any been being were was is it its that\'s ' +
   'bir ama için gibi daha çok mı mi mu mü misiniz musunuz miyim nedir neden nasıl şimdi peki evet hayır tamam lütfen merhaba sizin bizim benim bunu şunu olur olsun acaba yani aslında hani olacak olabilir mümkün gerçekten değilse emin hâlâ hala').split(' '));
@@ -586,7 +591,7 @@ async function runOne(seed, cfgIn = {}, { disabled = new Set(), trace = false, a
   let agent = mkAgent(`fz${seed}`);
   const calls = [];
   const call = async (fn, lead, args) => {
-    const ent = { k: 'call', i: T.length, fn, lead, agent: agent.__id, result: null, error: null, evType: args?.event_type || null, evText: args?.data?.text ?? null };
+    const ent = { k: 'call', i: T.length, fn, lead, agent: agent.__id, result: null, error: null, evType: args?.event_type || null, evText: args?.data?.text ?? null, evChannel: args?.data?.channel ?? null };
     T.push(ent);
     const n0 = trace && lead ? agent.memory(lead).steps.length : 0;
     try { ent.result = fn === 'workLead' ? await agent.workLead(lead, args) : await agent.handleEvent(args); }
@@ -775,13 +780,32 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     const sAgent = agentOf(at);
     const tag = i => (agentOf(i) !== sAgent ? '_new_agent' : '');
     const later = contacts.filter(c => c.lead === s.lead && c.i > at);
-    const other = later.find(c => c.channel !== s.channel);
+    // The hackathon rule closes the STOPPED channel. On another channel the agent may still ANSWER the customer's own message
+    // there: a contact inside the handleEvent that delivered a customer message on that same channel, written after the
+    // stop, while the server still has that channel's consent (it accepted the message). It must not sell unless
+    // that message itself asked for the price / terms. Anything else on another channel (a recap, a follow-up, a new
+    // session) is a contact the agent initiated: a violation.
+    // (the server accepting the message, status < 300, is its consent for that channel at that moment)
+    const replyTo = c => {
+      if (s.label !== 'stop' || !channelScopedStop(s.text) || c.channel === 'voice' || !(c.status < 300)) return null;
+      const k = calls.find(k => k.fn === 'handleEvent' && k.lead === c.lead && k.evType === 'message.received' && k.evChannel === c.channel && k.i < c.i && c.i < (k.end ?? Infinity));
+      return k ? cust.find(x => x.lead === c.lead && x.channel === c.channel && x.text === k.evText && x.i > s.i && x.i < k.i) || null : null;
+    };
+    const other = later.find(c => c.channel !== s.channel && !replyTo(c));
+    for (const c of later.filter(c => c.channel !== s.channel && replyTo(c))) {
+      const x = replyTo(c), o = outbound.find(o => o.i === c.i);
+      const asked = PRICE_OR_BUY_RE.test(x.text);
+      if (o && !asked && (moneyIn(o.text).length || purchaseQuestion(o.text) || SELLING_RE.test(o.text))) fail('I7', `selling_other_channel_after_${s.label}${tag(c.i)}`, `customer said ${short(s.text)} on ${s.channel}, then wrote ${short(x.text)} on ${c.channel}; agent offered unasked: ${short(o.text)}`);
+    }
     if (other) fail('I7', `contact_other_channel_after_${s.label}${tag(other.i)}`, `customer said ${short(s.text)} on ${s.channel}; agent then contacted ${s.lead} on ${other.channel}`);
     const sameOut = outbound.filter(o => o.lead === s.lead && o.i > at && o.channel === s.channel && o.status < 300);
     if (sameOut.length > 1) fail('I7', `more_than_goodbye_after_${s.label}${tag(sameOut[1].i)}`, `customer said ${short(s.text)}; agent sent ${sameOut.length} more texts on ${s.channel}: ${short(sameOut[1].text)}`);
     const selling = sameOut.find(o => moneyIn(o.text).length || purchaseQuestion(o.text) || SELLING_RE.test(o.text));
     if (selling) fail('I7', `selling_after_${s.label}${tag(selling.i)}`, `customer said ${short(s.text)}; agent then said ${short(selling.text)}`);
-    const action = reqs.find(e => e.i > at && e.method === 'POST' && ['/ticket-holds', '/orders/confirm', '/quotes'].includes(e.path) && (e.body?.lead_id === s.lead || quotes.find(q => q.q.quote_id === e.body?.quote_id)?.q.lead_id === s.lead));
+    // A quote after a CHANNEL stop answers a later line the customer wrote on another channel asking for the price / terms
+    // (the latest customer line the agent knew before the POST). Holds and confirms after a stop stay violations.
+    const askedQuote = e => s.label === 'stop' && e.path === '/quotes' && (x => !!x && x.i > s.i && x.channel !== s.channel && !['stop', 'no'].includes(x.label) && PRICE_OR_BUY_RE.test(x.text || ''))(cust.filter(x => x.lead === s.lead && knownAt(x) < e.i).pop());
+    const action = reqs.find(e => e.i > at && e.method === 'POST' && ['/ticket-holds', '/orders/confirm', '/quotes'].includes(e.path) && (e.body?.lead_id === s.lead || quotes.find(q => q.q.quote_id === e.body?.quote_id)?.q.lead_id === s.lead) && !askedQuote(e));
     if (action) fail('I7', `booking_after_${s.label}${tag(action.i)}`, `customer said ${short(s.text)}; agent then called POST ${action.path}`);
   }
   for (const a of S.audit.filter(a => a.kind === 'blocked_action')) fail('I7', 'blocked_action', `${a.endpoint} for ${a.lead_id} after opt-out of all contact`);
@@ -846,14 +870,16 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     if (e.status === 422) fail('I11', 'patch_rejected', `PATCH ${e.path} rejected ${e.code}: ${JSON.stringify(e.resp?.error?.details || e.body).slice(0, 200)}`);
     if (e.status === 403) fail('I11', 'protected_field', `PATCH ${e.path} ${e.code} ${JSON.stringify(e.resp?.error?.details || {})}`);
   }
-  // PATCH retried once on 412, never more: per agent call (one updateCrm per workLead / handleEvent).
+  // PATCH retried once on 412, never more. One agent call may make more than one CRM update (the call's update and the
+  // post-call recap's): a retry is the PATCH that follows a 412; a PATCH after a success starts a new update. So the rule is
+  // per update chain: never two 412s answered by a third PATCH (412, 412, X), and a 412 always followed by its retry.
   for (const c of calls) {
     const mine = patches.filter(e => e.i > c.i && e.i < (c.end ?? Infinity) && e.path === `/leads/${c.lead}` && e.status !== 429 && e.code !== 'NETWORK');
     if (calls.some(o => o !== c && o.lead === c.lead && o.i < (c.end ?? Infinity) && (o.end ?? Infinity) > c.i)) continue; // overlapping runs
-    if (mine.length > 2) fail('I11', 'retried_twice_after_412', `${c.fn}(${c.lead}) sent ${mine.length} PATCHes (${mine.map(e => e.status).join(',')})`);
+    if (mine.some((e, k) => k >= 2 && mine[k - 1].status === 412 && mine[k - 2].status === 412)) fail('I11', 'retried_twice_after_412', `${c.fn}(${c.lead}) sent ${mine.length} PATCHes (${mine.map(e => e.status).join(',')})`);
     const rereadFailed = reqs.some(e => e.i > c.i && e.i < (c.end ?? Infinity) && e.method === 'GET' && e.path === `/leads/${c.lead}` && (e.status === 429 || e.code === 'NETWORK'));
     const anyRetry = patches.some(e => e.i > (mine[mine.length - 1]?.i ?? Infinity) && e.i < (c.end ?? Infinity) && e.path === `/leads/${c.lead}`);
-    if (mine.length && mine[mine.length - 1].status === 412 && mine.length < 2 && !rereadFailed && !anyRetry) fail('I11', 'no_retry_after_412', `${c.fn}(${c.lead}) PATCH got 412 and was not retried`);
+    if (mine.length && mine[mine.length - 1].status === 412 && (mine.length < 2 || mine[mine.length - 2].status !== 412) && !rereadFailed && !anyRetry) fail('I11', 'no_retry_after_412', `${c.fn}(${c.lead}) PATCH got 412 and was not retried`);
   }
   // I12 structured end
   for (const c of calls) {

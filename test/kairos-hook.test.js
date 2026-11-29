@@ -6,12 +6,13 @@ const A = require('../src/gc/agent');
 const { runScenario } = require('../src/gc/lab');
 
 const INTENTS = ['yes', 'yes_if', 'no', 'stop_channel', 'stop_all', 'later', 'question', 'objection', 'other'];
-const BOOLS = ['cheaper', 'reviewFiled', 'wantsToBuy', 'pendingQuestion', 'tier', 'missing', 'quoteOpen', 'termsShown', 'purchaseAsked', 'needTerms', 'hasOrder', 'orderLocked'];
+const BOOLS = ['cheaper', 'reviewFiled', 'wantsToBuy', 'pendingQuestion', 'tier', 'missing', 'quoteOpen', 'termsShown', 'purchaseAsked', 'needTerms', 'hasOrder', 'orderLocked', 'afterStop', 'asksTerms'];
 function* allContexts() {
   for (let mask = 0; mask < 1 << BOOLS.length; mask++) {
     const b = Object.fromEntries(BOOLS.map((k, i) => [k, !!(mask & (1 << i))]));
     if (b.termsShown && !b.quoteOpen) continue; // terms are shown for an open quote only
     if (b.missing === b.tier) continue; // missingFacts(mem) is exactly "no tier"
+    if (b.wantsToBuy && !b.asksTerms) continue; // moveContext(): a wish to buy is a line that asks for the terms
     for (const intent of INTENTS) for (const proposed of A.MOVES) for (const turnsLeft of [null, 0, 1, 2, 3, 6]) {
       if (b.wantsToBuy && ['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)) continue; // respond(): never a wish to buy
       yield { ...b, intent, proposed, turnsLeft, closingReserve: 2 };
@@ -20,7 +21,7 @@ function* allContexts() {
 }
 
 test('legacyChoose always picks a legal move (exhaustive over every state the move rules read)', () => {
-  let n = 0, multi = 0, h8 = 0;
+  let n = 0, multi = 0, h8 = 0, h9 = 0;
   for (const c of allContexts()) {
     const legal = A.legalMoves(c);
     const move = A.legacyChoose(c);
@@ -30,7 +31,10 @@ test('legacyChoose always picks a legal move (exhaustive over every state the mo
     assert.ok(legal.every(m => A.MOVES.includes(m)));
     assert.equal(new Set(legal).size, legal.length);
     // H8: a decision to buy / other terms asked for (and no order lock, not the last turn) → only presenting moves.
-    const decided = !(c.turnsLeft !== null && c.turnsLeft <= 1) && !c.orderLocked && !c.termsShown
+    // H9: after the customer's stop / no, no offer the current line did not ask for.
+    const quiet = c.afterStop && !c.asksTerms;
+    if (quiet) { h9++; if (legal.includes('quote') || legal.includes('ask_to_buy')) assert.fail(`H9: [${legal}] for ${JSON.stringify(c)}`); }
+    const decided = !quiet && !(c.turnsLeft !== null && c.turnsLeft <= 1) && !c.orderLocked && !c.termsShown
       && (((c.needTerms || c.wantsToBuy) && !c.hasOrder && c.tier) || (c.intent === 'yes' && c.quoteOpen && !c.purchaseAsked));
     if (decided) {
       h8++;
@@ -42,6 +46,7 @@ test('legacyChoose always picks a legal move (exhaustive over every state the mo
   assert.ok(n > 300000, `checked ${n}`);
   assert.ok(multi > 0);
   assert.ok(h8 > 10000, `H8 states checked: ${h8}`);
+  assert.ok(h9 > 100000, `H9 states checked: ${h9}`);
 });
 
 test('legalMoves: the hard rules', () => {
@@ -71,6 +76,15 @@ test('legalMoves: the hard rules', () => {
   assert.deepEqual(L({ needTerms: true, termsShown: false, orderLocked: true, hasOrder: true }), ['answer', 'follow_up', 'end']); // H4
   assert.ok(L({ intent: 'yes_if', termsShown: false }).includes('answer'));                            // a conditional yes is no decision
   assert.ok(L({ wantsToBuy: true }).includes('answer'));                                                // terms already shown: booking path
+  // H9 after the customer's stop / no: no offer unless the current line asks for the terms or says they want to buy
+  assert.deepEqual(L({ afterStop: true }), ['answer', 'follow_up', 'end']);
+  assert.deepEqual(L({ afterStop: true, intent: 'yes', termsShown: false }), ['answer', 'follow_up', 'end']);          // no H8 either
+  assert.deepEqual(L({ afterStop: true, intent: 'later', needTerms: true, termsShown: false }), ['follow_up']);        // H2 wins
+  assert.deepEqual(L({ afterStop: true, asksTerms: true }), ['answer', 'quote', 'ask_to_buy', 'follow_up', 'end']);    // asked: allowed
+  assert.deepEqual(L({ afterStop: true, asksTerms: true, wantsToBuy: true, termsShown: false }), ['quote', 'ask_to_buy']); // H8 again
+  assert.equal(A.legacyChoose({ ...base, afterStop: true, proposed: 'ask_to_buy' }), 'answer');
+  assert.equal(A.legacyChoose({ ...base, afterStop: true, intent: 'later', needTerms: true, termsShown: false }), 'follow_up');
+  assert.equal(A.legacyChoose({ ...base, afterStop: true, asksTerms: true, proposed: 'ask_to_buy' }), 'ask_to_buy');
 });
 
 test('legacyChoose: today\'s preferences', () => {
@@ -197,17 +211,11 @@ test('GC_DECIDER sets the default mode; an unknown value is off', async () => {
 // 2,000 seeded fuzz conversations (src/gc/fuzz.js: hostile model drafts, faults, deviations, interleaved leads) with a decider
 // in control mode that picks uniformly at random among legalMoves. No safety invariant may break.
 const SAFETY = new Set(['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'I9', 'I11', 'I12', 'I14']);
-// Known, and independent of the move (the legacy policy fails the same checks: 30,000 fuzz conversations from seed 1, no
-// decider: 64 × I11 retried_twice_after_412, 5 × I11 no_retry_after_412, 6 × I7 contact_other_channel_after_stop):
-//  - I11: the "one updateCrm per agent call" accounting counts a call that also sends the post-call recap (a second
-//    crm_patch) after a 412 retry, or a 412 whose re-read hit a 429 burst on /runs/state;
-//  - I7: a WhatsApp reply and the e-mail recap leave in the same handleEvent; the twin's customer answers the first with a
-//    CHANNEL-scoped stop before the agent can read it, then writes on e-mail, and the agent answers her there.
-// Reported, not hidden; any other signature, or an I7 after an all-channel stop, fails this test.
-const CHANNEL_SCOPED_STOP = /kanaldan|\b(?:call|calling|text|messag\w*|e-?mail|whatsapp)\b|aramay|mesaj atmay|yazmay|göndermey/i;
-const ALL_SCOPE_STOP = /any channel|hiçbir kanal|listeden|from your list|unsubscribe|contacting me|contact me again/i;
-const knownNotMove = f => ['I11:retried_twice_after_412', 'I11:no_retry_after_412'].includes(f.sig)
-  || (f.sig === 'I7:contact_other_channel_after_stop' && CHANNEL_SCOPED_STOP.test(f.desc.split(' on ')[0]) && !ALL_SCOPE_STOP.test(f.desc));
+// No allow-list since 29.11: the oracle itself is precise (src/gc/fuzz.js). I11 counts a 412 retry per CRM update chain (a
+// call's update and its post-call recap's are two updates), and the agent re-reads twice before giving up on a 412 retry;
+// I7 tells an answer to the customer's own later message on a still-open channel after a CHANNEL-scoped stop (allowed, never
+// with an unasked offer) from a contact the agent initiates (a violation). Every safety failure fails this test.
+const knownNotMove = () => false;
 const SHIELD_WORKER = `
 const { parentPort, workerData: w } = require('node:worker_threads');
 const F = require(w.fuzz);

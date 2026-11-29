@@ -112,6 +112,15 @@ state the rules read (`test/kairos-hook.test.js`) and to hold under 2,000 fuzz c
   states where the legacy chain overrides every preference with a presenting move (its "yes before the terms" and "wish to
   buy / changed terms" lines), so the legacy move stays legal; it closes the control-mode class "the customer says yes or
   asks for new terms, Kairos waits" (H025, H042, H042.c, lab-core quantity changes, arena regression set).
+- H9. Once the customer has stopped any channel in this conversation (a stop the customer said, sticky for the agent's
+  memory and re-derived from the lead's history after a restart) or stands by a "no", the agent never volunteers an
+  offer: `quote` and `ask_to_buy` are legal only when the customer's current line itself asks for the price / terms
+  (`PRICE_Q_RE`, `F.CHEAPER_RE`) or says they want to buy (`BUY_WISH_RE`, `wantsToBuy`). H9 comes before H8 (no forced
+  presenting move) and turns H2's exception off (a deferral stays `follow_up`). The same holds outside the move:
+  `ensureQuote` creates no quote after a stop unless the turn asked for the terms (or is the yes to presented terms being
+  booked), and the follow-up quote is never created after a stop. Context fields: `afterStop`, `asksTerms`. The legacy
+  chain complies by its last-but-one line: a quote / ask it picked in an H9 state becomes `answer` (`follow_up` on a
+  deferral).
 Stop, no, an unconditional yes to presented terms (booking) and the after-sale turn exit before the decision point.
 A decider that throws or takes over 1500 ms logs `kairos_error`; the legacy move is used.
 

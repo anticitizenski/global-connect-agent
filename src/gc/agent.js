@@ -439,9 +439,15 @@ const TOPIC_COVER = { refund: /[iİ]ade|refund/iu, venue: /mekân|mekan|venue|a�
 //   termsShown     that quote's terms were presented                   purchaseAsked the purchase question was asked for them
 //   needTerms      changed terms must be presented anew                hasOrder     any order (also pending / cancelled) in memory
 //   orderLocked    an active order, or one cancelled in this run
+//   afterStop      the customer stopped a channel (or stands by a no) in this conversation
+//   asksTerms      the customer's current line asks for the price / terms or says they want to buy
 // The early exits before this point (stop, no, an unconditional yes to presented terms → booking, the after-sale turn)
 // are not moves and stay where they are.
 
+// A stop the customer said (any channel, sticky for this agent's memory) or a standing "no": no offer is volunteered (H9).
+const afterCustomerStop = mem => !!(mem.stopSeen || mem.saidNo);
+// A line that asks for the price / terms or says the customer wants to buy (H9: the only lines an offer may answer after a stop).
+const asksTermsIn = text => !!text && (PRICE_Q_RE.test(text) || BUY_WISH_RE.test(text) || F.CHEAPER_RE.test(text));
 const lastTurn = c => c.turnsLeft !== null && c.turnsLeft !== undefined && c.turnsLeft <= 1;
 const newTermsPending = c => !!c.needTerms && !c.hasOrder && !!c.tier && !c.termsShown;
 // H8. The customer has just decided to buy, or asked for terms that are not the presented ones: the current server terms
@@ -451,6 +457,8 @@ const newTermsPending = c => !!c.needTerms && !c.hasOrder && !!c.tier && !c.term
 //       and the current terms were not yet presented;
 //   (b) a yes (intent 'yes', conditionalIn already turned conditional ones into 'yes_if') to an open quote whose terms
 //       were not presented and not yet asked about (a late yes, a yes to a quote that changed under it).
+// H9 state: a customer stop / no seen in this conversation and the current line does not ask for the terms.
+const afterStopQuiet = c => !!c.afterStop && !c.asksTerms;
 const mustPresentTerms = c => !c.orderLocked && !c.termsShown
   && (((c.needTerms || c.wantsToBuy) && !c.hasOrder && !!c.tier) || (c.intent === 'yes' && !!c.quoteOpen && !c.purchaseAsked));
 
@@ -459,19 +467,22 @@ const mustPresentTerms = c => !c.orderLocked && !c.termsShown
 function legalMoves(c) {
   // H1. On the last agent turn the only move is to close.
   if (lastTurn(c)) return ['end'];
+  // H9. After the customer stopped a channel (or said no) in this conversation, no offer is volunteered: quote and ask_to_buy
+  //     exist only when the customer's current line itself asks for the price / terms or says they want to buy.
+  const quiet = afterStopQuiet(c);
   // H2. The customer deferred ("later"): the only move is the follow-up, unless changed terms still have to be presented.
-  if (c.intent === 'later' && !newTermsPending(c)) return ['follow_up'];
+  if (c.intent === 'later' && (quiet || !newTermsPending(c))) return ['follow_up'];
   // H8. A decision to buy or a request for other terms: only the moves that present the current server terms. H4 (order
   //     lock) is inside mustPresentTerms, H5 holds (case a has a tier, case b an open quote; no server quote → answer after
   //     the decision), H6 drops ask_to_buy once the purchase question was asked for these terms.
-  if (mustPresentTerms(c)) return c.purchaseAsked ? ['quote'] : ['quote', 'ask_to_buy'];
+  if (!quiet && mustPresentTerms(c)) return c.purchaseAsked ? ['quote'] : ['quote', 'ask_to_buy'];
   const out = [];
   // H3. Discovery only while a fact that changes the ticket (the tier) is still missing.
   if (c.missing) out.push('discover');
   out.push('answer');
   // H4. No quote and no purchase ask to a customer with an active order or one cancelled in this run.
   // H5. A quote (or an ask) needs an open quote or a tier to quote; without either there is nothing to present.
-  const quotable = !c.orderLocked && (!!c.quoteOpen || !!c.tier);
+  const quotable = !quiet && !c.orderLocked && (!!c.quoteOpen || !!c.tier);
   if (quotable) out.push('quote');
   // H6. At most one purchase ask per set of terms. (An ask without an open quote fetches one first; when the server
   //     gives none, the move falls back to answer after the decision: no purchase question without terms.)
@@ -504,6 +515,8 @@ function legacyTrace(c) {
   else if (c.turnsLeft !== null && c.turnsLeft !== undefined && c.turnsLeft <= c.closingReserve && ['discover', 'answer'].includes(move) && c.tier && !c.hasOrder) {
     move = c.termsShown && !c.purchaseAsked ? 'ask_to_buy' : c.quoteOpen ? move : 'quote';
   }
+  // After the customer's stop / no, no offer the current line did not ask for (H9): a deferral stays a follow-up.
+  if (afterStopQuiet(c) && ['quote', 'ask_to_buy'].includes(move)) move = c.intent === 'later' ? 'follow_up' : 'answer';
   // A booked (or just cancelled) customer is never sold to again: no quote, no purchase question.
   if (c.orderLocked && ['quote', 'ask_to_buy'].includes(move)) move = 'answer';
   // Nothing to quote (no open quote, no tier): a "quote" renders exactly like an answer, so it is called one.
@@ -708,14 +721,49 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // recorded ("[next: none: customer asked to stop contact]") is read back from our newest call_summary / touchpoint
   // activity. Returns false when the history cannot be read: the caller contacts nobody (a stop may be in it).
   const NEXT_MARK = /\[next: ([^\]]*)\]\s*$/;
+  // The customer's own lines on every channel (inbound messages, the customer turns of calls), oldest first, read with the
+  // same readers as the live path: a stop or a no the customer said to an earlier process is known to a fresh one even when
+  // that process could not write its CRM marker (PATCH / activity failed). A stop is sticky; a later explicit channel request
+  // lifts an earlier no (as noteChannelRequest does live). Returns true when something was found.
+  function refusalFromHistory(mem, items) {
+    const lines = [];
+    items.forEach((it, k) => {
+      if (it?.kind === 'message' && it.data?.direction === 'inbound') lines.push({ t: Date.parse(it.data.created_at || it.at || '') || 0, k, ch: it.data.channel, text: String(it.data.text ?? it.data.body ?? '') });
+      if (it?.kind === 'call' && Array.isArray(it.data?.turns)) it.data.turns.forEach((tn, j) => { if (tn?.speaker === 'customer') lines.push({ t: Date.parse(tn.at || it.at || '') || 0, k, j, ch: 'voice', text: String(tn.text || '') }); });
+    });
+    // Oldest first: by time, then by timeline position (the list is newest first), then by turn order within a call.
+    lines.sort((a, b) => (a.t - b.t) || (b.k - a.k) || ((a.j ?? 0) - (b.j ?? 0)));
+    let found = null;
+    for (const l of lines) {
+      if (!l.text) continue;
+      const h = hardStop(l.text), rule = classifyIntent(l.text, l.ch === 'voice' ? 'call' : l.ch).intent;
+      if (['stop_all', 'stop_channel'].includes(h) || ['stop_all', 'stop_channel'].includes(rule)) {
+        const scoped = CH.stopScope(l.text);
+        const which = scoped?.scope === 'channel' ? [...new Set([scoped.channel || l.ch, l.ch])]
+          : (h === 'stop_all' || rule === 'stop_all' || scoped?.scope === 'all') ? 'all' : [...new Set([stopTarget(l.text, l.ch), l.ch])];
+        applyStop(mem, which, 'customer_opt_out_history');
+        mem.customerStopped = true; mem.stopSeen = true; found = 'stop';
+      } else if (h === 'no' || rule === 'no' || (B.declineIn(l.text) && !l.text.includes('?'))) {
+        mem.saidNo = true; mem.saidNoByCustomer = true; found = found === 'stop' ? found : 'no';
+      } else if (mem.saidNo && requestedChannel(l.text)) { mem.saidNo = false; mem.saidNoByCustomer = false; }
+    }
+    if (found) step(mem, 'refusal_from_history', { found, stopped: !!mem.customerStopped, said_no: !!mem.saidNo, scope: mem.stopScope || null });
+    return !!found;
+  }
   async function restoreNextAction(mem) {
-    if (mem.restored || mem.crm || crmField(mem, mem.lead, 'next_action') !== undefined || typeof client.leadTimeline !== 'function') { mem.restored = true; return true; }
+    if (mem.restored || mem.crm || typeof client.leadTimeline !== 'function') { mem.restored = true; return true; }
+    // A next_action the lead still shows already carries the marker; the history is then read for the customer's own lines
+    // too, but an unreadable history does not block the lead.
+    const visible = crmField(mem, mem.lead, 'next_action') !== undefined;
     let items;
     try { items = K.listOf(await client.leadTimeline(mem.leadId, { order: 'desc', limit: 100 })); } catch (err) {
+      if (visible) { mem.restored = true; return true; }
       step(mem, 'history_unreadable', { code: err?.code ?? null, effect: 'no contact on this lead until its history is read' });
       return false;
     }
     mem.restored = true;
+    refusalFromHistory(mem, items);
+    if (visible) return true;
     for (const it of items) {
       const a = it?.kind === 'activity' ? it.data || {} : null;
       if (!a || !['call_summary', 'touchpoint'].includes(a.type)) continue;
@@ -818,6 +866,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     dropExpiredQuote(mem);
     // One order per customer: a booked (or just cancelled) customer is never quoted again in this run.
     if (B.isActiveOrder(mem.order) || mem.cancelledOrder) { step(mem, 'quote_skipped', { reason: mem.cancelledOrder ? 'order_cancelled' : 'order_exists' }); return null; }
+    // H9 outside the move: after the customer's stop / no, a quote is created only for a line that asks for the terms.
+    if (afterCustomerStop(mem) && !mem.turnAsksTerms && !mem.termsAskedAfterStop) { step(mem, 'quote_skipped', { reason: 'after_customer_stop' }); return mem.quote; }
     if (mem.quote && !force && (!tierId || mem.quote.tier_id === tierId)) return mem.quote;
     tierId = tierId || tierFor(mem);
     if (!tierId) return null;
@@ -1403,7 +1453,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (terms) text = text.replace(/\{\{\s*PRICE\s*\}\}/g, terms);
     text = K.fixTravelNegation(text).text;
     if (terms && move === 'quote' && !text.includes(terms)) text = `${L.offer(terms)} ${text}`.trim();
-    if (move === 'ask_to_buy' && terms && !mem.purchaseAsked && !isPurchaseQuestion(text)) {
+    // The purchase question is code's, once per set of terms: a purchase question the MODEL wrote is never sent as such
+    // (its sentence is dropped, also on the re-agreement path after the server changed the terms), and code adds its own.
+    if (move === 'ask_to_buy' && terms && !mem.purchaseAsked) {
+      if (isPurchaseQuestion(text)) text = G.sentencesOf(text).filter(x => !isPurchaseQuestion(x)).join(' ').trim();
       if (!text.includes(terms) && mem.termsPresentedFor !== mem.quote.quote_id) text = `${text} ${L.offer(terms)}`.trim();
       text = `${text.replace(/\?/g, '.')} ${mem.needTerms ? L.closeNew : L.close}`.trim();
     }
@@ -1457,6 +1510,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       quoteOpen: !!mem.quote, termsShown: !!mem.quote && mem.termsPresentedFor === mem.quote.quote_id,
       purchaseAsked: !!mem.purchaseAsked, needTerms: !!mem.needTerms, hasOrder: !!mem.order,
       orderLocked: !!(B.isActiveOrder(mem.order) || mem.cancelledOrder),
+      afterStop: afterCustomerStop(mem), asksTerms: !!mem.turnAsksTerms || !!wantsToBuy,
     };
   }
   // State and context features (README §1), frozen before the decision. Signals are read by the decider from the text.
@@ -1525,6 +1579,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // { text, end, disposition, intent }. `io.ask` lets booking talk to the customer synchronously.
   async function respond(mem, customerText, { channel, turnsLeft = null, io = null, purpose = 'reply', depth = 0, msgId = null, besideStop = false } = {}) {
     mem.turnChannel = channel; mem.turnRequested = null;
+    mem.turnAsksTerms = asksTermsIn(customerText);
+    // The customer's latest line decides whether the terms were asked for (also for the written details sent after this turn).
+    if (customerText && !besideStop) mem.termsAskedAfterStop = mem.turnAsksTerms;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
     if (customerText) { noteKairosTurn(mem, customerText, channel); kairosObserve(mem, customerText, channel, msgId); }
@@ -1658,6 +1715,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // A customer who just told us to stop gets no unsolicited recap on another channel in this run.
       mem.customerStopped = true;
       mem.modelOnlyStop = !hard && !['stop_all', 'stop_channel'].includes(ruleIntent);
+      if (!mem.modelOnlyStop) mem.stopSeen = true;
       // "Yes, I'll buy it. Don't write on WhatsApp any more, e-mail is fine": the yes to the presented terms still stands.
       // On a call, the same holds when the stop names another channel ("WhatsApp'tan yazmayın" said on the phone); a stop of
       // calls themselves ends the call without more words.
@@ -1692,6 +1750,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
 
     // Unconditional yes to exactly the presented terms → book.
     if (intent === 'yes' && mem.quote && mem.termsPresentedFor === mem.quote.quote_id && !mem.order && isUnconditionalYes(customerText, intent)) {
+      mem.turnAsksTerms = true; // a yes to the presented terms asks for exactly them (a stale quote is re-read while booking)
       const r = await book(mem.leadId, mem.quote, { language: mem.language, ask: io?.ask || null, channel });
       // Said stop / not interested while booking: a goodbye, never "your seat stays held".
       if (mem.customerStopped || mem.saidNo) return { text: channel === 'voice' ? (mem.customerStopped ? L.goodbyeStop : L.goodbyeNo) : null, end: true, disposition: 'not_interested', intent: mem.customerStopped ? 'stop_channel' : 'no', booking: r };
@@ -1762,6 +1821,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // A bare "yes" counts as a wish to buy only about a ticket or after a purchase question ("Yes, I am a founder" is not).
     const wantsToBuy = !!customerText && !['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)
       && (BUY_WISH_RE.test(customerText) || (intent === 'yes' && (mem.purchaseAsked || /bilet|ticket|(?<!\p{L})pass(?!\p{L})/iu.test(customerText))));
+    if (wantsToBuy) mem.turnAsksTerms = true;
     const mc = moveContext(mem, { proposed: d.next_move, cheaper, reviewFiled: !!reviewLine, intent, wantsToBuy, question, turnsLeft });
     const legacy = legacyTrace(mc);
     const legal = legalMoves(mc);
@@ -2296,7 +2356,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!allowed) {
         const c = K.consentOf(mem.lead);
         closeChannel(mem, c.optedOutAll ? 'all' : 'voice', 'consent_revoked_during_call');
-        if (c.optedOutAll) mem.customerStopped = true;
+        if (c.optedOutAll) { mem.customerStopped = true; mem.stopSeen = true; }
         active = false;
         return null;
       }
@@ -2384,10 +2444,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       const textWhich = hard === 'stop_all' || rule === 'stop_all' ? 'all' : stopTarget(text, channel);
       const which = await stopChannels(mem, text, channel, textWhich);
       applyStop(mem, which, 'customer_opt_out_final_line');
+      mem.stopSeen = true;
       // "Fiyatı e-postayla gönderir misiniz? Bu kanaldan bir daha aramayın.": calls are closed; the details asked for still
       // go once, in writing, to the channel named (when it is open). That is a request, not an unsolicited recap.
       const rest = which !== 'all' ? restBesideStop(text) : '';
       const req = rest ? requestedChannel(rest) : null;
+      mem.termsAskedAfterStop = asksTermsIn(rest);
       if (req && req !== channel && channelAllowed(mem, req) && !B.cancelRequestIn(text)) {
         noteChannelRequest(mem, req); mem.followUpAgreed = true;
         step(mem, 'request_beside_stop', { closed: which, answer_on: req });
@@ -2669,7 +2731,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // A follow-up is a written offer: it carries the server quote for the fitting ticket, created now when the call never
   // reached the price. "Send me the details" answered without a price leaves the customer with nothing to decide on.
   async function ensureFollowUpQuote(mem) {
-    if (mem.quote || mem.order || mem.saidNo || mem.customerStopped || mem.allClosed || !tierFor(mem)) return mem.quote;
+    if (mem.quote || mem.order || (afterCustomerStop(mem) && !mem.termsAskedAfterStop) || mem.customerStopped || mem.allClosed || !tierFor(mem)) return mem.quote;
     // Only for a customer who can still be written to (consent re-read: a revocation may have ended the call).
     try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err.code, before: 'follow_up_quote' }); return mem.quote; }
     if (!channelAllowed(mem, 'whatsapp') && !channelAllowed(mem, 'email')) return mem.quote;
@@ -2849,7 +2911,20 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   // PATCH with If-Match; on 412 re-read, merge (recompute against the fresh lead) and retry once.
   // The lead is re-read right before the PATCH: a call, an order or an opt-out may have changed it on the server since
   // the last read, and a stale version is a certain 412 (seen on the first PATCH after every live call).
-  async function updateCrm(mem, { conversation = null, onlyNote = false } = {}) {
+  // A stop / no whose CRM write failed (PATCH or activity: 412 twice, 429 bursts) is written again before any later contact.
+  async function retryRefusalMarker(mem) {
+    if (!mem.markerPending) return;
+    step(mem, 'refusal_marker_retry', {});
+    await updateCrm(mem, { conversation: mem.markerPending });
+  }
+  async function updateCrm(mem, opts = {}) {
+    const out = await updateCrmOnce(mem, opts);
+    const refused = mem.customerStopped || mem.saidNo;
+    if (refused && (out.error || out.activityError || (opts.conversation && !out.activities.length))) mem.markerPending = opts.conversation || mem.markerPending || 'whatsapp';
+    else if (refused && out.patched) mem.markerPending = null;
+    return out;
+  }
+  async function updateCrmOnce(mem, { conversation = null, onlyNote = false } = {}) {
     const out = { patched: null, activities: [] };
     try { await readLead(mem); } catch (err) { step(mem, 'crm_reread_error', { code: err.code, before: 'patch' }); }
     let lead = mem.lead, etag = mem.etag;
@@ -2873,7 +2948,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           // Someone else wrote the lead since our read. Stage and consent are re-read (run state); notes they may have
           // written are unreadable, so notes are no longer written by this agent for this lead.
           if (!(typeof lead?.notes === 'string' || lead?.notes === null)) { mem.notesBlind = true; step(mem, 'crm_notes_blind', { why: '412: unseen write by another writer' }); }
-          try { await readLead(mem); } catch (e2) { step(mem, 'crm_reread_error', { code: e2.code }); out.error = e2.code || e2.message; break; }
+          // The re-read is tried twice (a 429 burst can outlast one read's own retries): a 412 is never left without its retry
+          // just because the first re-read was rate limited.
+          let reread = false;
+          for (let r = 0; r < 2 && !reread; r++) { try { await readLead(mem); reread = true; } catch (e2) { step(mem, 'crm_reread_error', { code: e2.code, attempt: r + 1 }); out.error = e2.code || e2.message; } }
+          if (!reread) break;
+          delete out.error;
           lead = mem.lead; etag = mem.etag; continue; }
         out.error = err.code || err.message;
         break;
@@ -2932,6 +3012,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   async function workLeadInner(leadId, { scenarioId = null, personaId = null, force = false } = {}) {
     const mem = memoryFor(leadId);
     mem.scenarioId = scenarioId || null;
+    mem.turnAsksTerms = false;
     if (personaId) mem.personaId = personaId;
     mem.steps = [];
     mem.runStart = mem.transcript.length;
@@ -2953,7 +3034,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // Said stop / not interested earlier (this process, or a previous run that wrote it to next_action): no new contact.
     if (!(await restoreNextAction(mem))) return outcome(mem, { stopped_reason: 'history_unreadable', steps: mem.steps.slice() });
     const na = String(crmField(mem, mem.lead, 'next_action') || '');
-    if (/^none: customer (?:opted out|asked to stop)/.test(na)) mem.customerStopped = true;
+    if (/^none: customer (?:opted out|asked to stop)/.test(na)) { mem.customerStopped = true; mem.stopSeen = true; }
     else if (/^none: customer not interested/.test(na)) { mem.saidNo = true; mem.saidNoByCustomer = true; }
     // A forced session (a new organizer scenario on this lead) is skipped only after a stop: "not now" / "not interested"
     // is no opt-out, and the scenario's customer starts a new conversation. Consent is still read from the server.
@@ -3164,6 +3245,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
     if (!leadId) return null;
     const mem = memoryFor(leadId);
+    mem.turnAsksTerms = false; // set again by respond() from the customer's own line
     mem.knowledge = mem.knowledge || await know();
     if (/opt_?out|consent\.(?:revoked|withdrawn)/i.test(type)) {
       const ch = data.channel ? (data.channel === 'call' ? 'voice' : data.channel) : 'all';
@@ -3195,9 +3277,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         step(mem, 'message_stale', { channel, message_id: messageId, sequence: seq, after: mem.lastInboundSeq });
         const t = String(data.text ?? data.body ?? '');
         const h = hardStop(t);
-        if (h === 'stop_all') { closeChannel(mem, 'all', 'customer_opt_out'); mem.customerStopped = true; }
-        else if (h === 'stop_channel') { closeChannel(mem, channel, 'customer_opt_out'); mem.customerStopped = true; }
-        else if (h === 'no') mem.saidNo = true;
+        if (h === 'stop_all') { closeChannel(mem, 'all', 'customer_opt_out'); mem.customerStopped = true; mem.stopSeen = true; }
+        else if (h === 'stop_channel') { closeChannel(mem, channel, 'customer_opt_out'); mem.customerStopped = true; mem.stopSeen = true; }
+        else if (h === 'no' || (!h && (classifyIntent(t, channel).intent === 'no' || (B.declineIn(t) && !t.includes('?'))))) { mem.saidNo = true; mem.saidNoByCustomer = true; }
+        // A stop or a no that arrived out of order is written to the CRM at once (not only kept in this process's memory).
+        if (h || mem.saidNo) { if (!mem.lead) { try { await readLead(mem); } catch (err) { step(mem, 'consent_read_error', { code: err?.code ?? null, after: 'stale' }); } } await updateCrm(mem, { conversation: channel }); }
         return { lead_id: leadId, action: 'stale' };
       }
       mem.lastInboundSeq = seq;
@@ -3208,6 +3292,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     mem.delivery = null; // the customer is reachable again
     step(mem, 'message_received', { channel, message_id: messageId });
     if (!mem.lead || mem.consentUnknown) await readLead(mem); // unreadable consent last time: read again (throws → no contact)
+    // A fresh memory (new process): the customer's earlier stop / no is re-derived from the lead's history first, so this
+    // message is answered as the customer left it (an unreadable history does not block the answer to her own message).
+    if (!mem.restored && !mem.crm) await restoreNextAction(mem);
+    await retryRefusalMarker(mem);
     if (mem.allClosed || mem.closed.has(channel)) return { lead_id: leadId, action: 'ignored_closed_channel' };
     // The order state comes from the server once per process: a booked customer is served, never sold to again.
     if (!mem.order && !mem.orderChecked) { mem.orderChecked = true; try { mem.order = await findActiveOrder(mem); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null }); } }
