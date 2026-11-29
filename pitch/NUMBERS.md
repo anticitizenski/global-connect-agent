@@ -44,8 +44,8 @@ One snapshot, taken read-only from the organizers' server on 29.11.2026 at **13:
 | Orders created without a customer approval recorded by the server | **0** of 304 |
 | Amounts in our 1,183 written messages | only the server's prices (89, 169, 289, 549, 231.20, 57.80 USD) |
 | Calls / WhatsApp sent / e-mails sent | 667 / 770 / 413 |
-| Tasks handed to a person in the CRM | 300 (company invoice 78, eligibility review 222) |
-| Offline tests (`npm test`) | 1,270, all passing |
+| Tasks handed to a person in the CRM since 10:28 | 196 (eligibility review 152, company invoice 44) |
+| Offline tests in the repository (`npm test`, commit f0666e2) | 1,272, all passing with the decider off |
 
 ## Effort saved
 

@@ -13,8 +13,8 @@ objection politely. That is now hard rule H10, binding whoever picks. In 8 the c
 one more answer; it now keeps the rules' move when the customer closed the conversation. After the fix (`5a48e82`) it
 agreed in 10 of 11 live decisions, and offline on 20,000 fresh seeds Minion deciding gets +0.63 ± 0.11 orders per 100
 customers over the rules, no safety failure. The rules keep the wheel because a clean live run with the refitted Minion
-deciding needs a reset of the dev run, which holds the 303 orders. Switching is one variable (`GC_DECIDER=control`) and a watcher restart, no
-code change. Tests now: 1,251, all green with the decider off (in shadow 1 fails, in control 2; the failing ones test
+deciding needs a reset of the dev run, which holds 304 orders (13:54). Switching is one variable (`GC_DECIDER=control`) and a watcher restart, no
+code change. Tests now (commit f0666e2): 1,272, all green with the decider off (in shadow 1 fails, in control 2; the failing ones test
 the mode itself).
 
 Status, 29.11 11:20: every layer is built and tested (1,228 tests, all offline). **Since 11:20 the hand-written rules pick
