@@ -226,6 +226,10 @@ const PRICE_ASK_RE = /fiyat\p{L}*\s+(?:ne\s+kadar|ned[iı]r|kaç)|ne\s+kadar(?!\
 // A sentence saying the price or the discount cannot be given yet.
 // A sentence about sending the details / a summary on a channel (used to replace such a promise by the details themselves).
 const DETAILS_WORD_RE = /ayrıntı|detay|bilgi|özet|teklif|details|summary|information|offer|whatsapp|e-?posta|e-?mail/iu;
+// An earlier order the customer speaks of (folded text: lower case, Turkish letters folded).
+const ORDER_CLAIM_RE = /(?:siparisim\p{L}*|biletim(?:i|in|iz)?(?!\p{L})|aldigim\s+bilet|verdigim\s+siparis|my\s+(?:order|booking|ticket|purchase)|i\s+(?:already\s+)?(?:ordered|bought|booked|purchased)|order\s+(?:i\s+placed|from\s+yesterday))/u;
+// A sentence about the state of an order (dropped when the server has no order for the customer).
+const ORDER_STATE_SENT_RE = /sipari[şs]|order|booking|rezervasyon/iu;
 const PRICE_DOUBT_RE = /(?:fiyat|[üu]cret|indirim|kampanya|price|discount|cost)[^.?!]*(?:do[ğg]rulanmad[ıi]|do[ğg]rulayam|netle[şs]med[ıi]|teyit\s+ed[ie]me|kontrol\s+etme\p{L}*\s+gerek|hen[üu]z\s+(?:net|belli)\s+de[ğg]il|not\s+(?:yet\s+)?(?:been\s+)?(?:verified|confirmed)|(?:cannot|can't|can’t|unable\s+to)\s+(?:confirm|verify)|need\s+to\s+(?:check|verify|confirm))/iu;
 const PRICE_Q_RE = /fiyat|ücret|price|how much|ne kadar|kaç para|kaça(?!\p{L})|kaç\s+(?:dolar|usd)(?!\p{L})|teklif|offer|quote|indirim|discount|cheap|ucuz/iu;
 // A wish to buy said in words (the model's intent alone is not needed to see it).
@@ -1968,6 +1972,19 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
         const kept = doubt ? G.sentencesOf(text).filter(x => x.includes(terms) || !PRICE_DOUBT_RE.test(x)).join(' ').trim() : text;
         text = kept.includes(terms) ? kept : doubt ? L.offer(terms) : `${kept} ${L.offer(terms)}`.trim();
         step(mem, 'price_question_terms', { quote_id: mem.quote.quote_id, replaced_doubt: doubt });
+      }
+    }
+    // The customer speaks of an earlier order ("my order from yesterday", "dünkü siparişim onaylandı mı?") and the server
+    // has none for her (read now): that fact comes first, in her language, and a drafted sentence about the state of an
+    // order ("henüz onaylanmadı", "not confirmed yet") goes; then the normal conversation.
+    if (customerText && !mem.order && !mem.cancelledOrder && ORDER_CLAIM_RE.test(foldStop(customerText))) {
+      let none = false;
+      try { none = !(await findActiveOrder(mem)); } catch (err) { step(mem, 'order_read_error', { code: err.code ?? null, for: 'order_claim' }); }
+      if (none) {
+        const line = mem.language === 'tr' ? 'Kayıtlarımızda adınıza bir sipariş görünmüyor.' : 'There is no order on record for you.';
+        const rest = G.sentencesOf(text).filter(x => !ORDER_STATE_SENT_RE.test(x)).join(' ').trim();
+        text = rest ? `${line} ${rest}` : line;
+        step(mem, 'no_order_on_record', {});
       }
     }
     if (reqCh && !mentionsChannel(text, ackCh || reqCh)) text = `${ackLine(L)} ${text}`;

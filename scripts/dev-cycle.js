@@ -286,7 +286,22 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     async function drain(label) {
       for (let i = 0; i < drainRounds; i++) {
         let r;
-        try { r = await withTimeout(pump.once(), Math.max(0, Math.min(drainTimeoutMs, cycleEnd - now())), `events (${label})`); } catch (e) { note(`events (${label})`, e); return; }
+        // One drain answers the whole backlog in order, each reply a model call of several seconds: after the bare pass a
+        // normal backlog takes longer than drainTimeoutMs. The timeout does not cancel the drain (pump.once() joins the one
+        // in flight, so no event is answered twice): while events keep being handled it is progress, said as such, and the
+        // wait goes on (until the cycle's evaluation reserve); only a window with no event handled is a stall worth an error.
+        let mark = counts.events;
+        const t1 = now();
+        for (;;) {
+          try { r = await withTimeout(pump.once(), Math.max(0, Math.min(drainTimeoutMs, cycleEnd - now())), `events (${label})`); break; } catch (e) {
+            if (e.code === 'CYCLE_TIMEOUT' && counts.events > mark && now() < cycleEnd - evalReserveMs) {
+              log(`  events (${label}): drain still working after ${Math.round((now() - t1) / 1000)} s, ${counts.events - mark} more events handled; waiting`);
+              mark = counts.events; continue;
+            }
+            note(`events (${label})`, e.code === 'CYCLE_TIMEOUT' ? Object.assign(new Error(`no event handled in ${Math.round(drainTimeoutMs / 1000)} s (drain stalled or one handler hangs)`), { code: 'CYCLE_TIMEOUT' }) : e);
+            return;
+          }
+        }
         if (i > 0 && !r.handled) return;
         if (i < drainRounds - 1) await sleep(drainPauseMs);
       }
