@@ -230,7 +230,8 @@ function evaluate(lead, day, ctx, cfg, noVoi) {
     const tomorrow = { ...lead, R: lead.R * 0.75, obj: lead.obj };
     const sN = scoreOffer(tomorrow, q, Math.min(DAYS, day + 1), cfg);
     const zN = sN.z + cfg.weights.B * objDebt(lead) * 0.75;
-    const h = clamp(0.01 + 0.08 * Math.min(1, lead.R) + (lead.hot ? 0.18 : 0) + (lead.known.timing === 'early' && day > 9 ? 0.04 : 0) + ctx.stockRisk[q.tier] + (Object.values(lead.fragile).some(Boolean) ? 0.04 : 0), 0, 0.9);
+    const hb = cfg.decision.hazardBy, hOff = hb && hb.offsets ? (hb.offsets[thetaGroup(lead, hb)] || 0) : 0; // personal cost of waiting
+    const h = clamp(hOff + 0.01 + 0.08 * Math.min(1, lead.R) + (lead.hot ? 0.18 : 0) + (lead.known.timing === 'early' && day > 9 ? 0.04 : 0) + ctx.stockRisk[q.tier] + (Object.values(lead.fragile).some(Boolean) ? 0.04 : 0), 0, 0.9);
     const vWait = daysLeft <= 0 || !lead.hasFutureChannel ? 0 : (1 - h) * cal(cfg, zN) * value;
     const cand = { q, ...s, value, ev, vWait, h, ripeness: ev - vWait };
     if (!best || pickBetter(cand, best, cfg)) best = cand;
@@ -337,7 +338,7 @@ function simulate(world, cfgIn, opts = {}) {
   }));
   for (const l of leads) if (l.stage === 'dnc') { l.closed = true; l.blocked = 'Нет согласий на контакт'; }
   if (cfg.lessons && cfg.lessons.objSev) for (const l of leads) l._sev = cfg.lessons.objSev;
-  if (cfg.decision.thetaBy && cfg.decision.thetaBy.mode === 'oracle') for (const l of leads) l._temper = world.personas[l.idx].temperament || 'none'; // upper bound only: peeks at hidden truth
+  if ((cfg.decision.thetaBy && cfg.decision.thetaBy.mode === 'oracle') || (cfg.decision.hazardBy && cfg.decision.hazardBy.mode === 'oracle')) for (const l of leads) l._temper = world.personas[l.idx].temperament || 'none'; // upper bound only: peeks at hidden truth
   if (learn && cfg.learning.explore > 0) for (const l of leads) {
     l.explore = U(seed, l.id, 'explore') < cfg.learning.explore;           // exploration cohort: offer on a random day
     if (l.explore) l.xDay = 2 + Math.floor(U(seed, l.id, 'xday') * (DAYS - 2)); // uniform over days 2..20, propensity 1/19

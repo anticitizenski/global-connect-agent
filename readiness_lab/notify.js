@@ -41,6 +41,14 @@ async function main() {
       what: proven ? 'Личный сдвиг порога даёт доказанную прибавку на отложенных популяциях.' : 'Проверил личный сдвиг порога для каждого клиента: прибавка на обучающих популяциях не повторилась на новых людях, даже если подсмотреть настоящий темперамент. Порог уже фактически личный: он сравнивается с личной P(покупка), где учтены тайминг, возражения и сигналы. Следующая гипотеза: персонализировать не порог, а цену ожидания (риск остыть или отписаться по типу клиента).',
       evidence: [line('Оракул (настоящий темперамент)', m.oracle), line('По поведению', m.behavior), line('По сегменту CRM', m.segment), 'По поведению темперамент угадывается плохо: из сангвиников «болтливыми» выглядят около 10%.'], change: null });
   }
+  const phFile = path.join(here, 'personal-hazard.json');
+  if (fs.existsSync(phFile)) {
+    const ph = JSON.parse(fs.readFileSync(phFile, 'utf8')), m = ph.modes, f = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%', c = ph.confirm;
+    const proven = c ? c.lo > 0 : false;
+    items.push({ id: 'personal-hazard-v1', kind: 'threshold', status: proven ? 'доказано' : 'проверено: не помогает', title: 'Личная цена ожидания (риск остыть или отписаться)',
+      what: proven ? 'Личный риск ожидания по поведению даёт доказанную прибавку.' : 'Персонализировал не порог, а риск потерять человека за день ожидания. На первых 6 новых популяциях по поведению получилось +1.0% (нижняя граница ровно 0), но на 8 дополнительных, без повторного подбора, вышло ' + (c ? f(c.mean) : '—') + '. Это была удача. Персонализация по темпераменту, поведению или сегменту в этом мире прибавки не даёт: агент уже учитывает различия людей через личную P(покупка).',
+      evidence: [`Оракул: обучение ${f(m.oracle.train.mean)}, новые ${f(m.oracle.hold.mean)} (${f(m.oracle.hold.lo)}…${f(m.oracle.hold.hi)}).`, `По поведению: обучение ${f(m.behavior.train.mean)}, новые ${f(m.behavior.hold.mean)} (${f(m.behavior.hold.lo)}…${f(m.behavior.hold.hi)}); перепроверка на 8 популяциях ${c ? f(c.mean) + ' (' + f(c.lo) + '…' + f(c.hi) + ')' : '—'}.`, `По сегменту: обучение ${f(m.segment.train.mean)}, новые ${f(m.segment.hold.mean)}.`], change: null });
+  }
   const list = RLI.suggestions(sweep, { items });
   fs.writeFileSync(path.join(here, 'suggestions.json'), JSON.stringify({ t: Date.now(), base: sweep.base, items: list }, null, 1));
   console.log(`Proposals: ${list.length} (written to suggestions.json)`);
