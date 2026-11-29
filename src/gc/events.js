@@ -26,8 +26,19 @@ function isCursorRejected(err) {
   return ['BAD_REQUEST', 'INVALID_CURSOR', 'CURSOR_INVALID', 'CURSOR_EXPIRED', 'VALIDATION_ERROR'].includes(err.code) || /cursor/i.test(String(err.message || ''));
 }
 
+// Lanes. By default every event waits for the one before it. That is a one-lane road: live on 29.11, with 1,000
+// customers, every written message cost one model answer (10–20 s) and the pump answered customers about 50 minutes
+// late; 97 of them had written "yes" and were told "sold out" an hour later. With lanes > 1 and laneOf(event):
+//   laneOf(event) === key    the event waits in the lane of that key (one customer): events of one key are handled in
+//                            the order they came, up to `lanes` different keys at the same time;
+//   laneOf(event) === null   a bookkeeping event of a customer: handled at once, in order, before the pump reads on
+//                            (it never waits for a slow answer, exactly as it never waited for a call in progress);
+//   laneOf(event) === false  an event that belongs to no customer: a barrier. Every lane finishes first, then it is
+//                            handled alone, so it keeps its place relative to everything.
+// The cursor still moves only after every event of the page was handled; when one fails, the cursor stays and only the
+// events that were not handled come again (the handled ones are remembered).
 function createEventPump({ client, load = async () => null, save = async () => {}, handle, types, limit = 100,
-  defaultPollMs = 2000, errorBackoffMs = 5000, maxSeen = 10000, maxPagesPerDrain = 1000,
+  defaultPollMs = 2000, errorBackoffMs = 5000, maxSeen = 10000, maxPagesPerDrain = 1000, lanes = 1, laneOf = null,
   sleep = defaultSleep, onError = null, onCursorReset = null } = {}) {
   if (!client || typeof client.events !== 'function') throw new Error('client with events() required');
   if (typeof handle !== 'function') throw new Error('handle(event) required');
@@ -85,15 +96,50 @@ function createEventPump({ client, load = async () => null, save = async () => {
       if (Number.isFinite(page?.poll_after_ms)) lastPollAfterMs = page.poll_after_ms;
       result.pollAfterMs = lastPollAfterMs;
       let handledHere = 0;
+      const width = Math.max(1, Math.floor(Number(lanes) || 1));
+      const chains = new Map(); // lane key → the promise of its last queued event
+      let busy = 0; const waiters = [];
+      const enter = () => (busy < width ? (busy++, Promise.resolve()) : new Promise(r => waiters.push(r)));
+      const leave = () => { const next = waiters.shift(); if (next) next(); else busy--; };
+      let failed = null;
+      const queued = new Set(); // ids of this page already waiting in a lane (the same event twice in one page)
+      const done = new Set();   // ids handled in this page (lanes finish in any order; the saved list keeps page order)
       for (const event of page?.data || []) {
         const id = event?.event_id;
         if (id === undefined || id === null) continue; // not an addressable event: cannot guarantee once-only
-        if (seen.has(id)) { result.duplicates++; continue; }
-        await handle(event); // a throw stops here: the cursor stays put and this event is redelivered next time
-        remember(id);
-        handledHere++;
+        if (seen.has(id) || queued.has(id)) { result.duplicates++; continue; }
+        if (failed) break;
+        const key = width > 1 && typeof laneOf === 'function' ? laneOf(event) : null;
+        if (key === false && chains.size) { await Promise.all(chains.values()); if (failed) break; }
+        if (key === null || key === undefined || key === false) {
+          // a throw stops here: the cursor stays put and this event is redelivered next time
+          try { await handle(event); remember(id); handledHere++; done.add(id); } catch (err) { failed = err; break; }
+          continue;
+        }
+        queued.add(id);
+        const prev = chains.get(key) || Promise.resolve();
+        chains.set(key, prev.then(async () => {
+          if (failed) return; // nothing new starts after a failure: what was not handled comes again
+          await enter();
+          try { if (!failed) { await handle(event); remember(id); handledHere++; done.add(id); } }
+          catch (err) { failed = failed || err; }
+          finally { leave(); }
+        }));
+      }
+      if (chains.size) {
+        await Promise.all(chains.values());
+        // The remembered ids are persisted and capped by age: keep them in the order of the page, not of completion.
+        const inPage = (page?.data || []).map(e => e?.event_id).filter(id => done.has(id));
+        const rest = seenOrder.filter(id => !done.has(id));
+        seenOrder.length = 0; seenOrder.push(...rest, ...new Set(inPage));
       }
       result.handled += handledHere;
+      if (failed) {
+        // With lanes, customers answered beside the failed one are remembered at once (never answered twice); with one
+        // lane nothing after the failed event was handled, and nothing is saved, as before.
+        if (handledHere && width > 1) await save(cursor, { seen: seenOrder.slice() });
+        throw failed;
+      }
       const next = page?.next_cursor;
       const moved = next && next !== cursor;
       if (moved) cursor = next;
