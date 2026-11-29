@@ -6,7 +6,8 @@ The sensor of the decision core. Every customer line becomes one value in 0..1 p
 
 - **kind** `evidence`: feeds the readiness model. Value = the Decisions API probability when the API answered, else the rule value.
 - **kind** `safety`: `s_no`, `s_stop`. Value = MAX(API, rules), so one source disagreeing never hides a stop (fail closed).
-  Any `s_stop` ≥ 0.5 from either source closes the channel: at worst a lost sale, never a consent violation.
+  `s_stop` does not close a channel: the agent's own stop rules in `src/gc/agent.js` do (`hardStop`, `STOP_ALL_RE`,
+  `STOP_CHANNEL_RE`), whatever the signal says. In Kairos, `s_stop` ≥ 0.5 labels the line `stop` and pulls readiness down.
 - **question**: sent verbatim to `POST /v1/decisions` (gpt-6-luna) as a predicate. Its probability is a score, NOT a calibrated
   probability: threshold it (0.5 in the evidence report) or fit weights on it.
 - Rule values are 0 or 1 (`s_asks_discount` is 0.5 when a discount is mentioned without a question).

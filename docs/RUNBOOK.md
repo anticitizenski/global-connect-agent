@@ -1,13 +1,13 @@
 # Runbook: the judging watcher (`src/gc/serve.js`)
 
-The watcher runs unattended on the always-on server. It polls `GET /runs/current`. When the organizers make a new run current (the hidden judging run), it works every lead once: a call (`/simulations/start`), then a follow-up on the right channel, then a quote, and an order only after the customer's yes is recorded by the server. After that it keeps answering incoming events (`GET /events`) until it is stopped. Restarts are safe: every lead is checked against the server before anyone is contacted.
+The watcher runs unattended on Selim's Mac, started by `scripts/watch-forever.sh` (section 3); it is the team's only live agent (the server of teammate Max runs no agent since its key was revoked on 29.11 at 09:50). It polls `GET /runs/current`. When the organizers make a new run current (the hidden judging run), it works every lead once: a call (`/simulations/start`), then a follow-up on the right channel, then a quote, and an order only after the customer's yes is recorded by the server. After that it keeps answering incoming events (`GET /events`) until it is stopped. After a reset of a dev run it works the open-scenario customers first, then the rest. Restarts are safe: every lead is checked against the server before anyone is contacted.
 
 ## 1. Rules
 
-- **Only ONE watcher for the whole team, at any time.** Every team key writes into the same current run, so two watchers (or a watcher plus `src/gc/run.js`, `src/live/agent.js` or a teammate's script) would call and message the same people twice. Before you start one, check the server (`pgrep -fl "src/gc/(serve|run).js|src/live/agent.js"`) and ask in `TEAM.md`.
-- **Never reset, archive or evaluate a hidden run, and never use `/dev/*` on it.** A hidden run cannot be reset, and every contact attempt counts. Do not pass `--evaluate`, `--evaluate-dev` or `--dev-approval`. The watcher refuses these on any run whose kind is not `dev`, but do not lean on that.
+- **Only ONE watcher for the whole team, at any time.** Every team key writes into the same current run, so two watchers (or a watcher plus `src/gc/run.js`, `src/live/agent.js` or a teammate's script) would call and message the same people twice. Before you start one, check the machine (`pgrep -fl "src/gc/(serve|run).js|src/live/agent.js"`) and ask in `TEAM.md`.
+- **Never reset, archive or evaluate a hidden run, and never use `/dev/*` on it.** A hidden run cannot be reset, and every contact attempt counts. Do not pass `--evaluate` or `--dev-approval`; `--evaluate-dev` (passed by `scripts/watch-forever.sh`) scores a dev run only. The watcher refuses these on any run whose kind is not `dev`, but do not lean on that.
 - Do not edit or delete `.runs/serve/` while the watcher runs. It is the watcher's memory.
-- **Split by run kind with `--kinds`.** The server's watcher runs with `--kinds hidden,demo`; a laptop only ever touches `dev` runs (`--kinds dev`, or `scripts/dev-cycle.js`, which refuses any other kind). A watcher whose `--kinds` does not include the current run's kind does nothing on it: it reads only `GET /runs/current`, writes nothing (also after a reset of that run), keeps no state file and prints `IDLE: run … is kind dev, not in --kinds hidden,demo …` as its status line. A run without a kind counts as `hidden`. Default (no flag): every kind, as before.
+- **Split by run kind with `--kinds`.** Until 29.11 09:50 the server's watcher ran with `--kinds hidden,demo` and a laptop touched only `dev` runs (`--kinds dev`, or `scripts/dev-cycle.js`, which refuses any other kind). Now the only watcher is the one on Selim's Mac (`scripts/watch-forever.sh`), which passes no `--kinds` and works every kind. A watcher whose `--kinds` does not include the current run's kind does nothing on it: it reads only `GET /runs/current`, writes nothing (also after a reset of that run), keeps no state file and prints `IDLE: run … is kind dev, not in --kinds hidden,demo …` as its status line. A run without a kind counts as `hidden`. Default (no flag): every kind, as before.
 - You do not need to restart the watcher when the run changes. It notices a new current run within `--interval` seconds. Before any write, if its last check of the current run is more than 5 seconds old, it checks again. A conversation from the old run never writes into the new one.
 
 ## 2. Prerequisites
@@ -36,8 +36,9 @@ calls, and the average answer time. Alarms: 5 failures in a row, or 10 late answ
 
 The repo is on an external disk. If the disk drops out, the watcher stops itself (`the working folder … is gone`) and
 `scripts/watch-forever.sh` starts a new one as soon as the disk is back; nothing is contacted twice, because every
-lead is checked against the server first. `GC_DECIDER=shadow` makes the hand-written rules pick the move while Kairos
-only records its choice (use it whenever the customer has changed and the refit is not validated yet).
+lead is checked against the server first. `GC_DECIDER=shadow` (the default of `scripts/watch-forever.sh` and the setting for
+the judged run, decided 29.11 ~12:30) makes the hand-written rules pick the move while Kairos only records its choice in
+`.runs/foresight/`; `GC_DECIDER=control` hands the move to Kairos, with no code change.
 
 ## 3. Commands
 
@@ -49,7 +50,22 @@ node src/gc/serve.js --dry
 
 This prints the current run (id, kind, `HIDDEN` banner), the knowledge it loaded (tiers, campaigns), how many leads the server shows as already worked, and what it would do with each lead (channel, ticket, campaign code, persona). It makes no writes and keeps no state file. It only writes `.runs/serve/<run_id>.dry.log.jsonl`. Exit code 0 means everything worked.
 
-**Step 2: the watcher (recommended flags).**
+**Step 2: the watcher.** The judging setup since 29.11 ~12:30: the only live agent, on Selim's Mac, on commit
+`a5bcf06` or newer.
+
+```sh
+GC_DECIDER=shadow GC_CONCURRENCY=14 GC_EXTRA='--order founder,investor,student,operator --skip-sold-out' \
+  scripts/watch-forever.sh
+scripts/watch-forever.sh stop        # stop: open calls finish for up to 60 s, the state is saved
+```
+
+Shadow: the hand-written rules pick the move, Kairos computes readiness and foresight on every decision and writes what
+it would do to `.runs/foresight/`, but does not steer (why: [ARCHITECTURE.md](ARCHITECTURE.md)). The script restarts
+the watcher if it exits.
+
+**Reference only, no longer the judging setup.** The server command below (`--kinds hidden,demo --decider control`)
+was the judging command until the morning of 29.11. Max's server runs no agent since its key was revoked (09:50), and
+Kairos no longer steers on the judged run. Do not start it.
 
 ```sh
 mkdir -p .runs/serve
@@ -60,9 +76,10 @@ nohup node src/gc/serve.js --kinds hidden,demo --decider control --lessons src/g
 echo $! > .runs/serve/watch.pid
 ```
 
-This is the judging command: `--kinds hidden,demo --decider control`. Control means Kairos picks the move at every
-decision point, inside the hard rules (H1–H8), and writes its trace; it was promoted on 29.11 after held-out
-simulations and live cycles in both modes (docs/evidence/night-report.md). `--decider shadow` puts the hand-written
+This was the judging command until 29.11 ~12:30: `--kinds hidden,demo --decider control`. Control means Kairos picks the
+move at every decision point, inside the hard rules (H1–H9), and writes its trace; it was promoted on 29.11 after held-out
+simulations and live cycles in both modes (docs/evidence/night-report.md), and replaced by shadow after the customer
+change of 29.11 (step 2 above). `--decider shadow` puts the hand-written
 move selection back in charge with the same trace; `--decider off` switches Kairos off. Never run `shadow` or
 `control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
 
@@ -70,14 +87,14 @@ You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 
 | Flag | Meaning |
 |---|---|
-| `--kinds hidden,demo` | Work only runs of these kinds (`dev`, `hidden`, `demo`; comma list). Any other run is left alone and the status line says why. The server uses `hidden,demo`; the laptop never runs a watcher on hidden/demo. |
+| `--kinds hidden,demo` | Work only runs of these kinds (`dev`, `hidden`, `demo`; comma list). Any other run is left alone and the status line says why. The server used `hidden,demo` until 29.11 09:50; the judging watcher (`scripts/watch-forever.sh`) passes no `--kinds` and works every kind. |
 | `--interval 10` | Seconds between loops: run check, event drain, audit check and one status line. |
 | `--concurrency 3` | Leads worked in parallel. |
 | `--persona auto` | First tries `/simulations/start` without `persona_id`. If the server demands one (`PERSONA_NOT_FOUND`), it switches to a pool of personas whose opening is a price question. Use `--persona none` to never send one, or `--persona persona_0003` to always send that one. |
 | `--max-outbound 10` | Safety cap per lead and run: calls plus outbound messages. The default of 6 can cut off a long WhatsApp exchange. |
 | `--grace 60` | On stop, seconds that conversations already in progress get to finish. |
 | `--base codex --model gpt-6-luna` | Optional. These override the model settings in `.env`. |
-| `--decider off\|shadow\|control` | The decision core Kairos (`src/gc/kairos/`). Default: `GC_DECIDER` from `.env` or the environment, else `off`. One decider serves the whole process. `shadow` is asked and traced, the legacy move is used. `control` uses Kairos's move when the hard rules allow it, and only on the lead's word. |
+| `--decider off\|shadow\|control` | The decision core Kairos (`src/gc/kairos/`). Default: `GC_DECIDER` from `.env` or the environment, else `off` (`scripts/watch-forever.sh` passes `shadow` unless `GC_DECIDER` says otherwise). One decider serves the whole process. `shadow` is asked and traced, the legacy move is used. `control` uses Kairos's move when the hard rules allow it, and only on the lead's word. |
 | `--decisions-budget-usd 0.50` | Spending cap of the Decisions API (Kairos reads the customer's signals with it) for this process. Used only when `OPENAI_API_KEY` is set and the mode is not `off`. Each call has a 2,500 ms timeout. On any failure, or once the cap is used up, the signals come from the rules. Every call is metered into `.runs/budget/ledger.jsonl`. `0` means rules only. |
 | `--lessons src/gc/kairos/lessons.json` | The arena's accepted lessons. A missing file means none. |
 

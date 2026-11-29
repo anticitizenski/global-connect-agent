@@ -17,20 +17,22 @@ code decides what may be said and done.
 | **Shield** (code) | Consent only from the server, read fresh before every write. Prices only from `/quotes`. One order, only after an unconditional yes recorded by the server. Every outgoing sentence checked: no guarantee, no invented price, no "travel included", no request for payment data. Nine hard rules say which moves are legal at all. |
 | **Sensor** | Each customer line becomes 19 named signals (asks the price, objects, defers, stops…): OpenAI Decisions API, with rules as the fallback and as the tie-breaker for anything about stopping. |
 | **Readiness** | Fitted weights turn the signals and the state of the conversation into one number after every customer line: how likely an ask made now gets an unconditional yes. |
-| **Foresight** | Before a move, about 300 short futures per legal move are played on a customer model counted from data (6–20 ms). The agent asks when asking now is worth more than the best way of waiting. |
+| **Foresight** | Before a move, about 300 short futures per decision, shared between the legal moves, are played on a customer model counted from data (6–20 ms). The agent asks when asking now is worth more than the best way of waiting. |
 | **Arena** | A second model invents hard customers; code judges; every failure becomes a code fix with a test or a written reason why the agent was right. |
 
-Every decision is written with its reason (`.runs/foresight/<run_id>.jsonl`); `node scripts/explain.js --lead <id>`
-prints it turn by turn.
+On the judged run hand-written rules pick the move (they correct the move the model proposes); Kairos runs in shadow
+and records what it would do (see the last limitation). Every decision is written with its reason
+(`.runs/foresight/<run_id>.jsonl`); `node scripts/explain.js --lead <id>` prints it turn by turn.
 
 ## Tracks
 
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,228 offline tests against a local twin of the
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,247 offline tests against a local twin of the
   sandbox, a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
-  rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), and a measuring cycle on the live dev run
+  rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), a rules audit (every organizer rule checked
+  against the code by two reviewers; 8 findings reproduced and fixed with tests), and a measuring cycle on the live dev run
   (reset → 10 open scenarios → all leads → `/dev/evaluate`): 3/10 after the organizers' API change → 8/10 → 9/10 →
   **10/10 in thirteen cycles in a row with zero audit entries**. Before/after tables: `docs/evidence/night-report.md`.
 - Also measured: **B** one written recap per call, on the channel asked for in that call; **C** a repeated confirm
@@ -38,8 +40,9 @@ prints it turn by turn.
 
 ## Results (live sandbox, 29.11)
 
-**1,000 customers** (the run the organizers opened at 10:28): 288 orders, 60,087 USD confirmed by their server, zero
-audit entries by 11:40; 14 conversations at a time; two of four passes sold out. 25-customer runs before that: 10 of 10 open
+**1,000 customers** (the run the organizers opened at 10:28): 303 orders, 68,322 USD confirmed by their server, zero
+audit entries, no customer with two orders, open scenarios 10 of 10 on this run, by 12:25; 14 conversations at a time;
+two of four passes sold out. 25-customer runs before that: 10 of 10 open
 scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
 cheapest pass they are eligible for and are told so. A randomised experiment (200,000 conversations) shows what
 decides a sale here: the customer (58 % of the variance), not the move (0.2 %); the decision core is worth +0.5
@@ -50,7 +53,7 @@ orders per 100 conversations offline (refit of 29.11) and nothing measurable liv
 - **The customer model lags the real customer.** The organizers changed the customer twice during the night (e-mail
   format, budget check). Each change cost sales until we saw it in the transcripts; the watch on the API's shape
   does not see behaviour changes. The offline twin is refreshed by hand.
-- **Readiness is a ranking, not a calibrated probability.** AUC 0.93 on held-out persona families, over-confident in
+- **Readiness is a ranking, not a calibrated probability.** AUC 0.925 on held-out persona families, over-confident in
   the middle of the scale.
 - **Wording can cost a sale.** The sandbox customer accepts an answer by key words. After the first "you missed my
   question" the agent answers from its own data; the first answer is still the model's.
@@ -62,9 +65,10 @@ orders per 100 conversations offline (refit of 29.11) and nothing measurable liv
   status line counts late answers. The repo sits on an external disk that dropped out twice; the watcher now stops
   and restarts itself when that happens.
 - **The decision core's customer model has a shelf life.** After the customer change of 29.11 the hand-written
-  rules pick the move (`GC_DECIDER=shadow`). The refit on the new customer passed the same offline comparison
-  (+0.53 ± 0.15 orders per 100, no violation); live, the core's choices differ from the rules more often than
-  offline, and that gap is not explained yet.
+  rules pick the move on the judged run (`GC_DECIDER=shadow`). The refit on the new customer passed the same offline
+  comparison (+0.53 ± 0.15 orders per 100, no violation); live in shadow it agreed with the rules in 6 of 60 decisions:
+  in 52 the customer said the price was above a budget of about $100, the rules quoted a cheaper pass that fits
+  (customers buy), and the core, reading readiness ≈ 0, would only have answered.
 - **Not for real people as is.** Real outreach needs consent records, jurisdiction and telemarketing rules that this
   sandbox does not model.
 

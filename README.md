@@ -15,10 +15,10 @@ experiments and are not shipped.
 | What | Result | Source |
 |---|---|---|
 | 10 open scenarios, live sandbox, morning of 29.11 | **10 / 10 in thirteen measuring cycles in a row**, zero entries in the violations log | [night-report.md](docs/evidence/night-report.md) |
-| **The 1,000-customer run** the organizers opened on 29.11 at 10:28 (176 founders, 157 investors, 510 operators, 157 students) | **288 orders, 60,087 USD confirmed by the organizers' server, zero entries in the violations log** by 11:40 (72 minutes), 14 conversations at a time; the Student and Community passes are sold out, 21 Founder and 39 Investor seats are left. Live numbers: `node scripts/run-summary.js` | [night-report.md](docs/evidence/night-report.md) |
+| **The 1,000-customer run** the organizers opened on 29.11 at 10:28 (176 founders, 157 investors, 510 operators, 157 students) | **303 orders, 68,322 USD confirmed by the organizers' server, zero entries in the violations log, no customer with two orders** by 12:25, 14 conversations at a time; the open scenarios scored 10 / 10 on this run (`/dev/evaluate`); the Student and Community passes are sold out, 21 Founder and 24 Investor seats are left. Live numbers: `node scripts/run-summary.js` | [night-report.md](docs/evidence/night-report.md) |
 | Orders in a run of 25 synthetic customers | 17–18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
 | The road there, same 10 scenarios | 10 / 10 (28.11 18:33) → 3 / 10 right after the organizers changed the lead API, zero violations: no consent data, no contact → 8 / 10 → 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json), [before migration](docs/evidence/open-scenarios-2152-before-api-migration.json) |
-| Tests (offline, against a local twin of the sandbox) | 1,228 green, under a minute | `npm test` |
+| Tests (offline, against a local twin of the sandbox) | 1,247 green (decider off), under a minute | `npm test` |
 | Self-play arena, about 770 rounds overnight | pass rate 77 % → 85 % → 94 % as the failures it found were fixed in code (more than twenty, each with a test) | [night-report.md](docs/evidence/night-report.md) |
 | Decision core on held-out simulated conversations | +0.80 orders per 100 against the hand-written move selection (95 % CI +0.65 … +0.95) on the customer of 28.11; after the refit on the customer of 29.11, +0.53 ± 0.15 on 10,000 fresh conversations; zero safety violations in both | [kairos-policy-comparison.md](docs/evidence/kairos-policy-comparison.md) |
 | What actually decides a sale (200,000 conversations, half of the moves chosen by coin; repeated on 29.11 after the organizers changed the customer) | the customer: 58 % of the variance; the move: 0.2 % (54 % and 0.9 % on the customer of 28.11) | [kairos-what-matters.md](docs/evidence/kairos-what-matters.md) |
@@ -39,26 +39,34 @@ model key.
 ```sh
 npm test                                        # all tests, offline, no keys needed
 node src/gc/serve.js --dry                      # read-only: what the agent would do on the current run
-node scripts/dev-cycle.js --once --decider control --lessons src/gc/kairos/lessons.json
+node scripts/dev-cycle.js --once --decider shadow --lessons src/gc/kairos/lessons.json
                                                 # one measuring cycle on the DEV run: reset → 10 open scenarios → the other
                                                 # customers → /dev/evaluate (refuses any run that is not a dev run)
 node scripts/night-report.js                    # the tables of docs/evidence/night-report.md from the run records
 ```
 
-The watcher `src/gc/serve.js` is the agent for a judged run: it notices the hidden run, works every lead once and
-then answers incoming events. Exactly one watcher may run for the whole team. Instructions: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+The watcher `src/gc/serve.js`, started by `scripts/watch-forever.sh`, is the agent for a judged run: it notices the
+hidden run, works every lead once and then answers incoming events. Exactly one watcher may run for the whole team. Instructions: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Kairos, the decision core (in five lines)
 
-1. **Shield** — hard rules that nothing can override: consent from the server, prices from quotes, one order after an unconditional yes, every outgoing sentence checked, eight rules on which moves are legal at all.
+1. **Shield** — hard rules that nothing can override: consent from the server, prices from quotes, one order after an unconditional yes, every outgoing sentence checked, nine rules (H1–H9) on which moves are legal at all.
 2. **Sensor** — each customer line becomes 19 named signals ("asks price", "defers", "conditional yes"…), via the OpenAI Decisions API with a rule fallback.
-3. **Readiness** — fitted weights give one number: how likely an ask made now gets an unconditional yes. Measured on persona families it never saw (AUC 0.93); it ranks well and is over-confident in the middle of the scale, and we say so.
-4. **Foresight** — about 300 short futures per move on a customer model counted from data, in 6–10 ms: ask when asking now is worth more than the best way of waiting.
+3. **Readiness** — fitted weights give one number: how likely an ask made now gets an unconditional yes. Measured on persona families it never saw (AUC 0.925); it ranks well and is over-confident in the middle of the scale, and we say so.
+4. **Foresight** — about 300 short futures per decision, shared between the candidate moves, on a customer model counted from data, in 6–10 ms: ask when asking now is worth more than the best way of waiting.
 5. **Arena** — a second model invents hard customers; every failure is replayed and becomes either a code fix with a test or a written reason why the agent was right.
 
-On the judged run Kairos decides the move (`--decider control`), inside the Shield. It was promoted through a gate:
-held-out simulations, one failure turned into a hard rule, live runs in both modes on the same customers. One flag
-(`--decider shadow`) puts the hand-written selection back. Details and what is honest to claim:
+On the judged run the hand-written rules pick the move and Kairos runs in shadow (`GC_DECIDER=shadow`, the default of
+`scripts/watch-forever.sh`): on every decision it computes readiness and foresight and writes what it would do to
+`.runs/foresight/`, but does not steer. The rules start from the move the language model proposes and correct it; the
+model never sets a price or places an order (prices come from server quotes, the order is placed by code after an
+unconditional yes). Kairos steered live earlier in the night (five live cycles in control: 10 of 10 open scenarios,
+audit 0). On 29.11 the organizers changed the customer (it now compares the price with its budget). Kairos was refitted
+on 200,000 simulated conversations with the new customer and passes the offline comparison again, but live in shadow it
+agreed with the rules in 6 of the 60 decisions after the refit: in 52 the customer wrote that the price was above a budget
+of about $100, the rules answered with a server quote for a cheaper pass that fits (customers buy), and Kairos, reading
+readiness ≈ 0, proposed to just answer. The rules are right there, so they keep the wheel. Switching is one variable
+(`GC_DECIDER=control`), no code change. Details and what is honest to claim:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Map of the docs
@@ -71,7 +79,7 @@ held-out simulations, one failure turned into a hard rule, live runs in both mod
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kairos on one page, for the jury |
 | [AGENTS.md](AGENTS.md) | Rules for every coding agent in this repo |
 | [TEAM.md](TEAM.md) | The team's inbox: requests, server task queue, organizers' answers (Russian) |
-| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Running the watcher on the server |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Running the judging watcher |
 | [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Each organizer rule → the code that enforces it → the proof |
 | [docs/api/REAL-CONTRACT.md](docs/api/REAL-CONTRACT.md), [docs/api/customer-engine.md](docs/api/customer-engine.md) | The real API and how the sandbox customer behaves |
 | [docs/EXPLAINED-RU.md](docs/EXPLAINED-RU.md) | Everything in plain Russian |

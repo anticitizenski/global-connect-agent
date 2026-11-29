@@ -130,10 +130,15 @@ They also take `--lessons <file>`. When the mode is not off they build ONE decid
 `<checkout>/.runs/foresight`. Signals come from the Decisions API when `OPENAI_API_KEY` is set (2,500 ms timeout, metered
 into the shared ledger), else from the rules. The serve status line and the dev-cycle record (`cycles.jsonl`, key
 `kairos`) carry the mode, the Kairos decisions, the agreement with the legacy move, and the API calls / failures / USD.
-The judging watcher runs `--kinds hidden,demo --decider control` since 29.11 (promoted after the held-out comparison, hard
-rule H8 and live cycles in both modes: docs/evidence/night-report.md). `--decider shadow` puts the legacy move back.
+The judging watcher (`scripts/watch-forever.sh` on Selim's Mac) runs `--decider shadow` since 29.11 ~12:30: the legacy
+move decides, Kairos only traces. From the morning of 29.11 until then it ran `--kinds hidden,demo --decider control`
+(promoted after the held-out comparison, hard rule H8 and live cycles in both modes: docs/evidence/night-report.md);
+after the customer change of 29.11 Kairos, live in shadow, agreed with the legacy move in 6 of 60 decisions, proposing
+`answer` where the legacy chain quotes a pass that fits the stated budget (docs/ARCHITECTURE.md). `GC_DECIDER=control`
+hands it the move again.
 Arena: every played conversation runs with a shadow decider. Its decision points are appended as corpus rows
-(`source: "arena"`, plus `legacy_move`, `kairos_move`, `p`, `channel`) to `.runs/kairos/corpus/arena-<date>.jsonl`.
+(`source: "arena"`, plus `legacy_move`, `kairos_move`, `p`, `channel`) to `.runs/kairos/corpus/arena-<date>.jsonl`. These rows are data only: the current `weights.json` and
+`twin.json` are fitted on the exploration corpus alone (`trained_on` in each file); the arena changes only `lessons.json`.
 Offline check: `node scripts/kairos-smoke.js [--keep .runs/foresight]` (RUNBOOK §9).
 
 ### Trace line fields beyond the design session's format (v:1, `trace.validateTurn`)
