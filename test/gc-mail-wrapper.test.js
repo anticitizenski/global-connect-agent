@@ -55,3 +55,16 @@ test('not a price question: the word "teklif" in a remark, or a question about t
       'Teklif için teşekkürler. Program ne zaman açıklanacak?', C.bye()] } });
   assert.ok(!r.steps.some(s => s.step === 'price_question_terms'), 'no terms forced into an answer about the programme');
 });
+
+// Live, cycles 7, 10, 13 (lead_018): the model did not answer in time, and to "the agenda seems unclear—what's planned?"
+// the agent said "I don't know that yet … I will check with the organizers" although the agenda is in the server's data.
+// The deterministic programme answer was rejected by the relevance check: it shared no word with the question.
+test('model silent on the agenda question: the answer comes from the event data, in the customer\'s words, never "I don\'t know that yet"', async () => {
+  for (const q of ['That helps; the agenda seems unclear—what’s planned?', 'That helps. The schedule seems unclear; what is planned?', 'Programın detayları net değil gibi; neler planlanıyor?']) {
+    const silent = { async complete() { throw Object.assign(new Error('model timed out'), { code: 'LLM_TIMEOUT' }); } };
+    const r = await runScenario({ name: `agenda, model down: ${q}`, lead: 'lead_018', llm: silent, customer: { voice: ['Evet, buyrun.', q, C.bye()] } });
+    const reply = r.transcript[r.transcript.findIndex(t => t.who === 'customer' && t.text === q) + 1]?.text || '';
+    assert.match(reply, /planned on the programme|planlanan oturumlar/, `${q}\n→ ${reply}`);
+    assert.ok(!/I don't know that yet|henüz bilmiyorum/i.test(reply), reply);
+  }
+});

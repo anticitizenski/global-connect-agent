@@ -498,9 +498,11 @@ const TOPICS = [
   { id: 'compare', re: /fark|kıyas|compar|differen|other events|başka etkinlik/iu,
     en: () => 'The difference compared with other events: networking that brings Turkish founders and investors together in Istanbul, a focus on cross-border entrepreneurship, and the Startup Showcase.',
     tr: () => 'Başka etkinliklerle kıyasladığınızda fark şu: İstanbul’da Türk girişimci ve yatırımcıların bir araya geldiği networking, sınır ötesi girişimcilik odağı ve Startup Showcase.' },
-  { id: 'programme', re: /program|agenda|oturum|sessions?|planlan|what(?:'s| is) planned/iu,
-    en: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `The programme includes these sessions: ${t.join('; ')}.` : 'The programme covers the main stage, founder sessions and the Startup Showcase.'; },
-    tr: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `Programda planlanan oturumlar: ${t.join('; ')}.` : 'Programda ana sahne, kurucu oturumları ve Startup Showcase planlanıyor.'; } },
+  // The English line must carry the customer's own words (agenda / schedule / planned): the relevance check of a reply
+  // looks for them, and without them this answer was rejected and "I don't know that yet" went out (live, 29.11).
+  { id: 'programme', re: /program|agenda|schedule|ajanda|takvim|oturum|sessions?|planlan|what(?:'s|’s| is) planned/iu,
+    en: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `Here is what is planned on the programme (the agenda and schedule so far): ${t.join('; ')}.` : 'What is planned on the programme (the agenda and schedule so far): the main stage, founder sessions and the Startup Showcase.'; },
+    tr: (c) => { const t = listOf(c?.knowledge?.agenda).map(a => first(a.title, a.name)).filter(Boolean).slice(0, 6); return t.length ? `Programda (ajanda ve takvimde) şu an planlanan oturumlar: ${t.join('; ')}.` : 'Programda (ajanda ve takvimde) ana sahne, kurucu oturumları ve Startup Showcase planlanıyor.'; } },
   { id: 'more', re: /bir şey daha|one more thing|söylemek istiyorum|i (?:want|would like) to (?:say|add)/iu,
     en: () => 'Sure, please go ahead and say it; I am listening.', tr: () => 'Tabii, söyleyin; dinliyorum.' },
 ];
