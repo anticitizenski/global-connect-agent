@@ -14,7 +14,7 @@ export interface Route {
 }
 
 export const SCREENS: { id: ScreenId; title: string; hint: string; states: string[] }[] = [
-  { id: 'run', title: 'Run', hint: 'Launch and 25 customers', states: ['running', 'done', 'ratelimit', 'apichange', 'title', 'idle', 'importing', 'ready'] },
+  { id: 'run', title: 'Run', hint: 'Launch and 25 customers', states: ['running', 'done', 'ratelimit', 'apichange', 'idle', 'importing', 'ready'] },
   { id: 'customer', title: 'Customer', hint: 'One conversation, every decision', states: ['sold', 'think', 'optout', 'human', 'mixed'] },
   { id: 'proof', title: 'Proof', hint: 'Rules, practice, 140 scenarios', states: ['guard', 'authority', 'arena', 'wall'] },
 ];

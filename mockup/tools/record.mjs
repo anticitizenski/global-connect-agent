@@ -19,8 +19,8 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-// start on step 1 of the script (the title card); the presenter follows the address it opens on
-await page.goto('http://127.0.0.1:4810/#/run/title', { waitUntil: 'networkidle' });
+// start on step 1 of the script (the two inputs); the presenter follows the address it opens on
+await page.goto('http://127.0.0.1:4810/#/run/importing', { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.__mock);
 await page.evaluate(() => document.fonts.ready);
 await page.evaluate(() => window.__mock.present(true));

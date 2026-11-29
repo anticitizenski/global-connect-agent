@@ -24,7 +24,7 @@ const PRICE: Record<string, number> = { pass_founder: 231.2, pass_community: 169
 const TIER: Record<string, string> = { pass_founder: 'Founder', pass_community: 'Community', pass_investor: 'Investor', pass_student: 'Student' };
 const CH = { call: Phone, whatsapp: MessageCircle, email: Mail };
 
-const LAUNCH = ['title', 'idle', 'importing', 'ready'];
+const LAUNCH = ['idle', 'importing', 'ready'];
 /** the five customers with a full story; everyone else opens the story that matches their outcome */
 const STORY_OF: Record<string, string> = { lead_014: 'sold', lead_002: 'think', lead_022: 'optout', lead_005: 'human' };
 const storyFor = (l: { id: string; lane: string }) => STORY_OF[l.id] ?? ({ sold: 'sold', think: 'think', human: 'human', untouched: 'optout' } as Record<string, string>)[l.lane] ?? 'sold';

@@ -9,7 +9,7 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 const SCREENS = {
-  run: ['title', 'idle', 'importing', 'ready', 'running', 'done', 'ratelimit', 'apichange'],
+  run: ['idle', 'importing', 'ready', 'running', 'done', 'ratelimit', 'apichange'],
   customer: ['sold/chat', 'think/chat', 'optout/chat', 'human/chat', 'mixed/chat', 'sold/grow', 'sold/converge', 'sold/chosen', 'sold/offer', 'optout/silent', 'sold/receipt', 'human/receipt', 'optout/receipt'],
   proof: ['guard', 'authority', 'authority/live', 'arena', 'arena/round', 'arena/rejected', 'wall', 'wall/history'],
 };

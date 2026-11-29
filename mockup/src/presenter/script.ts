@@ -4,7 +4,6 @@ export interface Step { screen: ScreenId; state: string; arg?: string; title: st
 
 // The 3.5-minute demo, one step per key press. "say" is the line the presenter speaks (shown as the caption).
 export const SCRIPT: Step[] = [
-  { screen: 'run', state: 'title', title: 'Foresight', say: 'Not the most talkative sales agent. The one that thinks before it speaks, and can prove every sale.' },
   { screen: 'run', state: 'importing', title: 'Two inputs', say: 'A campaign and a lead base, both read from the organizers’ API. Prices are never typed by hand.' },
   { screen: 'run', state: 'ready', title: 'Three channels, one button', say: 'Call, WhatsApp and e-mail pass a smoke test. Then one button starts the run.' },
   { screen: 'run', state: 'running', title: 'The run', say: 'One agent works 25 synthetic customers. “Sold” means the organizer’s server confirmed an order, nothing less.' },

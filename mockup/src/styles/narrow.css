@@ -2,7 +2,7 @@
    Wide layouts are compositions that fit one screen; here nothing has to fit, so heights follow the content. */
 @container stage (max-width: 860px) {
   /* roots scroll; the header-plus-body grid sizes to content */
-  .fs, .ld, .rn, .la, .ho, .wl, .ar, .gd, .tc {
+  .fs, .ld, .rn, .la, .ho, .wl, .ar, .gd {
     overflow-y: auto; overflow-x: hidden;
     grid-template-rows: auto auto !important; align-content: start;
     padding: 16px 16px 28px !important; gap: 14px !important;
@@ -29,9 +29,6 @@
   /* Launch: cards stacked, START between them */
   .la-body { grid-template-columns: minmax(0, 1fr) !important; }
   .la-center { padding: 8px 0; }
-  .tc-title { font-size: var(--type-figure) !important; }
-  .tc-kpis { gap: 24px !important; flex-wrap: wrap; justify-content: center; }
-  .tc-v { font-size: var(--type-figure) !important; }
 
   /* Conversation: lead summary, feed, readiness, facts */
   .ld-body { grid-template-columns: minmax(0, 1fr) !important; }

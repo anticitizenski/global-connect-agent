@@ -3,7 +3,7 @@ import { Segmented } from './Segmented';
 
 // Every state of every section is one click away here; the presenter is no longer the only way in.
 const RUN = [
-  { value: 'title', label: 'Title' }, { value: 'idle', label: 'Launch' }, { value: 'importing', label: 'Import' },
+  { value: 'idle', label: 'Launch' }, { value: 'importing', label: 'Import' },
   { value: 'ready', label: 'Ready' }, { value: 'running', label: 'Live run' }, { value: 'done', label: 'Done' },
   { value: 'ratelimit', label: 'Rate limit' }, { value: 'apichange', label: 'API change' },
 ] as const;

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { CalendarDays, MapPin, Users, Phone, MessageCircle, Mail, Check, Play, Ticket, ShieldCheck } from 'lucide-react';
 import { go, type Route } from '../lib/store';
-import { gsap, D, rise, count, SplitText } from '../lib/motion';
+import { gsap, D, rise, count } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import event from '../data/event.json';
 import leadsData from '../data/leads.json';
@@ -20,44 +20,7 @@ const segs = ['founder', 'investor', 'operator', 'student'].map((sg) => ({ sg, n
 const none = LEADS.filter((l) => !l.consent.all || !(l.consent.voice || l.consent.whatsapp || l.consent.email)).length;
 
 export function Launch({ route }: { route: Route }) {
-  if (route.state === 'title') return <TitleCard />;
   return <LaunchView state={route.state as 'idle' | 'importing' | 'ready'} />;
-}
-
-/** Opening frame for the stage: what it is, in one line, and three numbers that can be checked. */
-function TitleCard() {
-  const scope = useRef<HTMLDivElement>(null);
-  const a = useRef<HTMLSpanElement>(null), b = useRef<HTMLSpanElement>(null), c = useRef<HTMLSpanElement>(null);
-  useScene('launch/title', scope, (tl) => {
-    const q = gsap.utils.selector(scope);
-    tl.fromTo(q('.tc-mark rect'), { autoAlpha: 0 }, { autoAlpha: 1, duration: D.small }, 0.1);
-    tl.fromTo(q('.tc-mark path'), { drawSVG: '0%' }, { drawSVG: '100%', duration: 0.6, stagger: 0.12 }, 0.2);
-    const split = new SplitText(q('.tc-title')[0] as HTMLElement, { type: 'words' });
-    tl.fromTo(split.words, { y: 4, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: D.small, stagger: 0.05 }, 0.6);
-    rise(tl, q('.tc-sub'), 1.3);
-    rise(tl, q('.tc-kpi'), 1.7, { stagger: 0.15 });
-    count(tl, a.current, 10, 1.8, { duration: 0.9 });
-    count(tl, b.current, 0, 1.95, { from: 9, duration: 0.9 });
-    count(tl, c.current, 1161, 2.1, { duration: 1.1, group: true });
-    rise(tl, q('.tc-foot'), 2.6);
-  }, []);
-  return (
-    <div className="tc" ref={scope}>
-      <svg className="tc-mark" viewBox="0 0 32 32" width="56" height="56" aria-hidden>
-        <rect x="0.5" y="0.5" width="31" height="31" rx="8" fill="var(--color-accent)" stroke="var(--color-accent-line)" />
-        <path d="M9 22.5 16 9.5l7 13" fill="none" stroke="var(--color-accent-ink)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M12.2 17.6h7.6" fill="none" stroke="var(--color-accent-ink)" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-      <h1 className="tc-title">An AI sales agent that thinks before it speaks</h1>
-      <p className="tc-sub">Call · WhatsApp · E-mail — every action checked by code, every sale confirmed by the server</p>
-      <div className="tc-kpis">
-        <div className="tc-kpi panel"><span className="label">Open scenarios</span><span className="mono tc-v"><span ref={a}>0</span><span className="tc-of">/10</span></span><span className="pill pill-success">12 live runs in a row</span></div>
-        <div className="tc-kpi panel"><span className="label">Audit-log violations</span><span className="mono tc-v"><span ref={b}>0</span></span><span className="pill pill-success">every action logged</span></div>
-        <div className="tc-kpi panel"><span className="label">Tests</span><span className="mono tc-v"><span ref={c}>0</span></span><span className="pill pill-success">all green</span></div>
-      </div>
-      <p className="tc-foot faint">Sample data · dev sandbox replay</p>
-    </div>
-  );
 }
 
 function LaunchView({ state }: { state: 'idle' | 'importing' | 'ready' }) {

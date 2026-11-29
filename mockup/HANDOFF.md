@@ -24,7 +24,7 @@ npx vite --port 4810 --strictPort --host 127.0.0.1
 
 | Экран | Файл | Состояния | Кто делал |
 |---|---|---|---|
-| Launch | `src/screens/Launch.tsx` | title, idle, importing, ready | дизайн-чат |
+| Launch | `src/screens/Launch.tsx` | idle, importing, ready (титул убран 29.11, см. ниже) | дизайн-чат |
 | Live run | `src/screens/Run.tsx` | running, done, ratelimit, apichange | дизайн-чат |
 | Conversation | `src/screens/Lead.tsx` | sold, think, optout, human, mixed | дизайн-чат |
 | Foresight | `src/screens/Foresight.tsx` | grow, converge, chosen, offer, silent | дизайн-чат |
@@ -34,7 +34,20 @@ npx vite --port 4810 --strictPort --host 127.0.0.1
 | Proving wall | `src/screens/Wall.tsx` | now, history | субагент 2 |
 | Arena | `src/screens/Arena.tsx` | round, accepted, rejected | субагент 2 |
 
-Сценарий презентации: `src/presenter/script.ts` (15 шагов; видео прогона `qa/video/presenter-1920x1080.mp4`, 103 с анимации).
+Сценарий презентации: `src/presenter/script.ts` (14 шагов с 29.11, первый — «Two inputs»; видео прогона `qa/video/presenter-1920x1080.mp4` записано ещё с титулом, 15 шагов, 103 с анимации).
+
+### Титул убран (29.11, 12:40, Максим)
+
+Страница Title (`#/run/title`) удалена целиком: компонент `TitleCard`, стили `.tc*`, кнопка в переключателе Run,
+первый шаг презентации, сцены в `tools/qa.mjs` и `tools/shots.mjs`; `tools/record.mjs` стартует с `#/run/importing`.
+Старый адрес открывает Live run. Что на ней было (чтобы можно было вернуть смысл в другом месте):
+
+- Заголовок «An AI sales agent that thinks before it speaks»; подзаголовок «Call · WhatsApp · E-mail — every action
+  checked by code, every sale confirmed by the server».
+- Три карточки: Open scenarios 10/10 («12 live runs in a row»), Audit-log violations 0 («every action logged»),
+  Tests 1161 («all green»); подпись «Sample data · dev sandbox replay».
+- Реплика ведущего на этом шаге: «Not the most talkative sales agent. The one that thinks before it speaks, and can
+  prove every sale.»
 
 ## Как проверять
 

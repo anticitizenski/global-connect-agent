@@ -8,7 +8,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
 const W = Number(opt('w', 1440)), H = Number(opt('h', 900));
 const out = opt('out', 'qa/shots');
-const ALL = ['run/title', 'run/idle', 'run/importing', 'run/ready', 'run/running', 'run/done', 'run/ratelimit', 'run/apichange',
+const ALL = ['run/idle', 'run/importing', 'run/ready', 'run/running', 'run/done', 'run/ratelimit', 'run/apichange',
   'customer/sold/chat', 'customer/think/chat', 'customer/optout/chat', 'customer/human/chat', 'customer/mixed/chat', 'customer/sold/grow', 'customer/sold/converge',
   'customer/sold/chosen', 'customer/sold/offer', 'customer/optout/silent', 'customer/sold/receipt', 'customer/human/receipt', 'customer/optout/receipt',
   'proof/guard', 'proof/authority', 'proof/authority/live', 'proof/arena', 'proof/arena/round', 'proof/arena/rejected', 'proof/wall', 'proof/wall/history'];
