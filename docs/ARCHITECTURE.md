@@ -1,6 +1,6 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 morning: every layer is built and tested (1,109 tests, all offline). On the judged run Kairos works in
+Status, 29.11 morning: every layer is built and tested (1,115 tests, all offline). On the judged run Kairos works in
 **shadow mode**: at every decision point it reads the signals, computes readiness, plays the futures, writes its choice
 and its reason to `.runs/foresight/<run_id>.jsonl`, and the hand-written move selection (inside the same hard rules)
 still decides. That is a measured decision, not a missed deadline:
@@ -8,9 +8,13 @@ still decides. That is a measured decision, not a missed deadline:
 - On 20,000 held-out conversations on the offline customer engine, Kairos in control sold **+0.56 orders per 100
   conversations** (95 % CI +0.40 … +0.72) with zero safety violations
   ([evidence/kairos-policy-comparison.md](evidence/kairos-policy-comparison.md)).
-- The same switch broke 7 hand-written scenario tests: a customer who changes the quantity and then says yes got an
-  answer instead of the new terms, and no order. A gain of 0.8 % measured on the engine the model was fitted on does not
-  pay for a lost explicit yes. So control stays off until that class is a hard rule, and the jury sees the trace.
+- The switch first broke 7 scenario tests: a customer who changes the quantity and then says yes got an answer
+  instead of the new terms. That became a hard rule of the move (H8), not a tuned weight; with it every test passes
+  in control mode and the gain on 20,000 fresh conversations is +0.80 orders per 100 (95 % CI +0.65 … +0.95).
+- Live, shadow and control were measured on the same dev run: 10 of 10 open scenarios, 20 orders and zero audit
+  entries in both. One conversation went worse in control (the model's draft was written for another move, the agent
+  fell back to "I will check", the customer left). A gain of 0.2 orders per run of 25 customers does not pay for a
+  failure the offline tests cannot see, so control stays off and the jury sees the trace.
 - A randomised experiment (200,000 conversations, half of the moves chosen by coin) says why the gain is small: in this
   sandbox **the customer decides the outcome, not the timing of the ask**. Persona and off-script behaviour explain
   54 % of the variance of "ordered"; the move adds 0.9 %. The only move that really costs sales is closing too early
