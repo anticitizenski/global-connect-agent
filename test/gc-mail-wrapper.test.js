@@ -68,3 +68,16 @@ test('model silent on the agenda question: the answer comes from the event data,
     assert.ok(!/I don't know that yet|henüz bilmiyorum/i.test(reply), reply);
   }
 });
+
+// The offline customer engine of 29.11 (e-mails with salutation and signature) exposed it: a price question inside the
+// wrapper was not matched as a question, and the agent answered "I will check with the organizers".
+test('a price question inside an e-mail wrapper is answered with the server quote, like the same question without the wrapper', async () => {
+  const MAIL = { id: 'lead_mw1', like: 'lead_014', segment: 'founder', language: 'tr-TR', country: 'DE', consent: { voice: false, whatsapp: false, email: true } };
+  const silent = { async complete() { throw Object.assign(new Error('model timed out'), { code: 'LLM_TIMEOUT' }); } };
+  const r = await runScenario({ name: 'wrapped price question', lead: MAIL, llm: silent,
+    customer: { email: ['Merhaba,\n\nFiyat ne kadar? Bir indirim var mı?\n\nAslı', C.bye()] } });
+  const at = r.transcript.findIndex(t => t.who === 'customer' && /Fiyat ne kadar/.test(t.text));
+  const reply = r.transcript[at + 1]?.text || '';
+  assert.match(reply, /toplam \d+(?:[.,]\d+)? USD/, `the wrapped price question gets the quote:\n${reply}`);
+  assert.ok(!/organizatör\S* teyit|kesin ayrıntıları ayrıca ileteceğim|doğrulanmış (?:bir )?bilgim yok/i.test(reply), reply);
+});

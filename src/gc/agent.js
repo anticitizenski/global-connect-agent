@@ -3400,7 +3400,9 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       mem.lastInboundSeq = seq;
     }
     if (data.thread_id) mem.threads[channel] = data.thread_id;
-    const text = String(data.text ?? data.body ?? '');
+    // An e-mail carries a salutation and a signature around its content ("Merhaba,\n\nFiyat ne kadar?\n\nAslı"): every
+    // reader below (stop, yes, question, topic, budget) reads the content. A chat message has no wrapper and is unchanged.
+    const text = channel === 'email' ? unwrapMail(String(data.text ?? data.body ?? '')) : String(data.text ?? data.body ?? '');
     mem.transcript.push({ channel, speaker: 'customer', text });
     mem.delivery = null; // the customer is reachable again
     step(mem, 'message_received', { channel, message_id: messageId });
