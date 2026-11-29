@@ -190,7 +190,7 @@ textarea { width: 100%; min-height: 120px; font-family: var(--f-num); font-size:
   </div>
   <div class="kpis" id="kpis"></div>
   <nav class="tabs" id="tabs">
-    <button data-tab="chat">Чат с агентом</button><button data-tab="crm">CRM</button><button data-tab="funnel">Воронка и разбор</button><button data-tab="compare">Сравнение версий</button><button data-tab="learn">Самообучение</button><button data-tab="people">Персоны</button><button data-tab="arena">Арена</button><button data-tab="robust">Проверка на прочность</button><button data-tab="algo">Алгоритм</button><button data-tab="method">Как это устроено</button>
+    <button data-tab="improve">Улучшения</button><button data-tab="chat">Чат с агентом</button><button data-tab="crm">CRM</button><button data-tab="funnel">Воронка и разбор</button><button data-tab="compare">Сравнение версий</button><button data-tab="learn">Самообучение</button><button data-tab="people">Персоны</button><button data-tab="arena">Арена</button><button data-tab="robust">Проверка на прочность</button><button data-tab="algo">Алгоритм</button><button data-tab="method">Как это устроено</button>
   </nav>
   <section class="pane" id="pane"><div class="empty">Считаю 1000 персон × 21 день…</div></section>
 </div>
@@ -754,6 +754,49 @@ function runRobustAll() {
   }, 30);
 }
 
+
+/* ---------- improvement proposals (same list as the Telegram bot) ---------- */
+S.imp = null;
+function loadImprove() {
+  if (S.imp) return;
+  S.imp = { loading: true };
+  Promise.all([fetch('suggestions.json').then(r => r.json()), fetch('sweep.json').then(r => r.json())])
+    .then(([sg, sw]) => { S.imp = { sg, sw }; if (S.tab === 'improve') renderImprove(); })
+    .catch(() => { S.imp = { error: true }; if (S.tab === 'improve') renderImprove(); });
+}
+function setPath(cfg, p, v) { const [g, k] = p.split('.'); cfg[g][k] = v; }
+function renderImprove() {
+  loadImprove();
+  const I = S.imp;
+  if (!I || I.loading) { $('#pane').innerHTML = '<div class="empty">Загружаю предложения…</div>'; return; }
+  if (I.error) { $('#pane').innerHTML = '<div class="empty">Файл с предложениями не найден. Его пишет <code>node notify.js</code> рядом со страницей.</div>'; return; }
+  const sg = I.sg, sw = I.sw, W = sw.worlds;
+  const col = { 'доказано': 's-g', 'кандидат': 's-w', 'вывод': 's-a', 'не лучше текущего': 's-n', 'текущее уже лучшее': 's-n' };
+  const card = (x, i) => `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><h3 style="margin:0">${esc(x.title)}</h3><span class="pill ${col[x.status] || 's-n'}">${esc(x.status)}</span></div>
+    <p style="margin:8px 0">${esc(x.what)}</p>${(x.evidence || []).map(e => `<div class="muted" style="font-size:12.5px">• ${esc(e)}</div>`).join('')}
+    ${x.change ? `<div style="margin-top:8px"><code style="font-size:12px">${esc(Object.entries(x.change).map(([k, v]) => k + ' = ' + v).join('; '))}</code></div><button class="btn small" style="margin-top:8px" data-imp="${i}">Загрузить в черновик и проверить</button>` : ''}</div>`;
+  const lines = (w, mode, key) => W[w].constant[mode].map(r => key === 'd' ? r.d.mean * 100 : r[key] * 100);
+  const lv = sw.levels, n = lv.length;
+  const yAll = [...lines('classic', 'hybrid', 'd'), ...lines('rich', 'hybrid', 'd'), ...lines('classic', 'certainty', 'd'), ...lines('rich', 'certainty', 'd')];
+  const yMin = Math.min(...yAll, -5) - 2, yMax = Math.max(...yAll, 5) + 2;
+  const chart = (series, a, b, fmt) => { const Wd = 640, H = 230, px = i => 46 + i * (Wd - 60) / (n - 1), py = v => H - 26 - (v - a) * (H - 44) / (b - a);
+    return `<svg viewBox="0 0 ${Wd} ${H}" width="100%" role="img">${[a, (a + b) / 2, b].map(t => `<line x1="46" x2="${Wd - 10}" y1="${py(t)}" y2="${py(t)}" stroke="var(--line)"/><text x="0" y="${py(t) + 3}">${fmt(t)}</text>`).join('')}${a < 0 && b > 0 ? `<line x1="46" x2="${Wd - 10}" y1="${py(0)}" y2="${py(0)}" stroke="var(--muted)" stroke-dasharray="2 3"/>` : ''}
+      ${series.map(s => `<polyline fill="none" stroke="${s.c}" stroke-width="2.2" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.v.map((v, i) => `${px(i)},${py(v)}`).join(' ')}"/>`).join('')}
+      ${lv.map((t, i) => i % 3 === 0 ? `<text x="${px(i) - 8}" y="${H - 8}">${Math.round(t * 100)}%</text>` : '').join('')}</svg>`; };
+  const leg = `<div class="legend"><span style="--c:var(--accent)">классический, уверенность + остановка</span><span style="--c:var(--teal)">богатый, уверенность + остановка</span><span style="--c:var(--amber)">классический, только порог</span><span style="--c:var(--red)">богатый, только порог</span></div>`;
+  const sched = (w) => { const rows = [0.35, 0.45, 0.55, 0.65, 0.75], colsT = [0.05, 0.12, 0.2, 0.3];
+    return `<div class="tablebox"><table><thead><tr><th>День 1 \\ день 21</th>${colsT.map(c => `<th class="r">${Math.round(c * 100)}%</th>`).join('')}</tr></thead><tbody>${rows.map(t1 => `<tr><td>${Math.round(t1 * 100)}%</td>${colsT.map(t21 => { const r = W[w].schedule.find(x => x.t1 === t1 && x.t21 === t21); const v = r.d.mean; return `<td class="r num ${r.d.lo > 0 ? 'up' : r.d.hi < 0 ? 'down' : ''}" title="интервал ${pc1(r.d.lo)}…${pc1(r.d.hi)}">${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%${t1 === 0.55 && t21 === 0.12 ? ' ●' : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`; };
+  const pc1 = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  $('#pane').innerHTML = `<div class="card" style="margin-bottom:14px"><h3>Предлагаемые улучшения</h3><p class="hint" style="margin:0">Те же предложения приходят в Telegram (@Crmupdateloopbot): что поменять, почему, насколько уверены. Каждая цифра — сравнение с текущей версией (${esc(sg.base)}) на тех же симулированных людях, ${sw.seeds.length} популяций по ${sw.n} человек в каждом мире, с 95% интервалом. Сгенерировано ${new Date(sg.t).toLocaleString('ru-RU')}. Обновить и отправить: <code>node notify.js --sweep</code>.</p></div>
+  <div class="grid2">${sg.items.map(card).join('')}</div>
+  <div class="grid2" style="margin-top:14px">
+    <div class="card"><h3>Выручка в зависимости от порога уверенности</h3><p class="hint">Постоянный порог от 5% до 90% без финального круга, разница к текущей версии. «Только порог»: оффер, как только нижняя граница P выше порога. «Уверенность + остановка»: ещё и ждать, если завтра выгоднее.</p>${leg}${chart([{ v: lines('classic', 'hybrid', 'd'), c: 'var(--accent)' }, { v: lines('rich', 'hybrid', 'd'), c: 'var(--teal)' }, { v: lines('classic', 'certainty', 'd'), c: 'var(--amber)', dash: 1 }, { v: lines('rich', 'certainty', 'd'), c: 'var(--red)', dash: 1 }], yMin, yMax, t => (t >= 0 ? '+' : '') + t.toFixed(0) + '%')}</div>
+    <div class="card"><h3>Win-rate офферов в зависимости от порога</h3><p class="hint">Доля «да» среди сделанных офферов растёт с порогом, а число офферов падает. Высокий win-rate сам по себе не цель.</p>${leg}${chart([{ v: lines('classic', 'hybrid', 'win'), c: 'var(--accent)' }, { v: lines('rich', 'hybrid', 'win'), c: 'var(--teal)' }, { v: lines('classic', 'certainty', 'win'), c: 'var(--amber)', dash: 1 }, { v: lines('rich', 'certainty', 'win'), c: 'var(--red)', dash: 1 }], 0, 100, t => t.toFixed(0) + '%')}</div>
+    <div class="card"><h3>Расписание порога: классический мир</h3><p class="hint">Разница к текущей версии; ● — текущее расписание. Зелёный: нижняя граница интервала выше нуля.</p>${sched('classic')}</div>
+    <div class="card"><h3>Расписание порога: богатый мир</h3>${sched('rich')}</div>
+  </div>`;
+}
+
 /* ---------- algorithm editor ---------- */
 const SCHEMA = [
   ['decision', 'Когда делать оффер', [
@@ -861,7 +904,7 @@ function render() {
   if (!S.A) return;
   renderStrip(); renderKpis();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
-  ({ crm: renderCRM, funnel: renderFunnel, compare: renderCompare, learn: renderLearn, people: renderPeople, arena: renderArena, chat: renderChat, robust: renderRobust, algo: renderAlgo, method: renderMethod })[S.tab]();
+  ({ crm: renderCRM, funnel: renderFunnel, compare: renderCompare, learn: renderLearn, people: renderPeople, arena: renderArena, chat: renderChat, robust: renderRobust, improve: renderImprove, algo: renderAlgo, method: renderMethod })[S.tab]();
   renderDrawer();
 }
 document.addEventListener('click', e => {
@@ -879,6 +922,7 @@ document.addEventListener('click', e => {
   if (t.dataset.pgAns) { pgSend('answer', t.dataset.pgAns); return; }
   if (t.dataset.pgNurture) { pgSend('nurture'); return; }
   if (t.dataset.say) { chatSend(t.dataset.say); return; }
+  if (t.dataset.imp != null && S.imp && S.imp.sg) { const x = S.imp.sg.items[+t.dataset.imp]; S.draft = RL.withDefaults(RL.preset('v24')); for (const [p, v] of Object.entries(x.change || {})) setPath(S.draft, p, v); S.draft.name = 'Черновик · ' + x.title; S.draft.note = x.what; S.aId = 'draft'; S.bId = 'v24'; S.tab = 'compare'; fillSelects(); runAll(); return; }
   if (t.dataset.run) { S.selRun = t.dataset.run; renderDrawer(); return; }
   if (t.dataset.seta) { S.aId = t.dataset.seta; fillSelects(); runAll(); return; }
   if (t.dataset.setb) { S.bId = t.dataset.setb; fillSelects(); runAll(); return; }
@@ -926,6 +970,7 @@ function playDays() {
   S.day = 1; render(); $('#play').textContent = '⏸ Пауза';
   playing = setInterval(() => { if (S.day >= 21) { clearInterval(playing); playing = null; $('#play').textContent = '▶ Дни'; return; } S.day++; renderStrip(); renderKpis(); if (S.tab === 'crm') renderCRM(); else if (S.tab === 'funnel') renderFunnel(); if (S.sel != null) renderDrawer(); }, 650);
 }
+if (location.hash === '#improve') S.tab = 'improve';
 fillSelects();
 runAll();
 </script>

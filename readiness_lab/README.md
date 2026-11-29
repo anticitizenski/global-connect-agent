@@ -10,6 +10,7 @@ this folder, then http://localhost:8777.
 ## Tabs
 | Tab | What it does |
 |---|---|
+| Улучшения | Improvement proposals with evidence (paired, 95% interval), the certainty-threshold sweep, and "load into draft". The Telegram bot sends the same list. |
 | Чат с агентом | You write as the customer (RU/TR/EN). The agent answers with the same engine as the simulation and shows three steps of reasoning: what it understood, what changed in P(buy), and what it does and why. Finished chats go into its experience. |
 | CRM | 1000 leads day by day: stage, P(buy), certainty, "ripe", what is blocking each lead, channels, offer. Each lead has a card with factor contributions and a timeline. |
 | Воронка и разбор / Сравнение версий | KPIs, outcome categories, calibration, and A vs B on the same people. |
@@ -28,10 +29,12 @@ this folder, then http://localhost:8777.
 | `experience.js` | Three passes over each batch of conversations. Candidate lessons need \|z\| ≥ 2 and are applied only after a paired test on new people. |
 | `arena.js`, `arena-worker.js` | Continuous honest self-improvement, run in a Web Worker. |
 | `redteam.js` | Tries to break the agent. |
+| `improve.js`, `notify.js` | Experiments that produce proposals (`sweep.json`, `suggestions.json`) and the Telegram notifier. `node notify.js` sends only new proposals, `--sweep` reruns the experiments, `--dry` prints without sending. The bot token lives in `~/.config/crm-update-loop/telegram.env` on the sender's machine and must never be committed. |
 | `cli.js`, `tune.js` | `node cli.js`, `node cli.js compare v24 v21 --seed 7`, `node tune.js v22`. |
 | `ALGORITHM.md` | Formulas, decisions and every measured result (Russian). |
 
 ## Results, as measured (not tuned to look good)
+- **Certainty threshold sweep** (5 populations × 1000 people per world): no single constant level beats the falling schedule. The best constant is 25–35% on the lower bound with optimal stopping: −0.6…−2.8% vs v2.4. A 90% threshold loses 58–65% of revenue despite an 80% win rate; 5–10% loses 41%. Optimal stopping adds about 5% at the same threshold. Candidate: 75% on day 1 → 20% on day 21 gives +2.6% (classic) and +1.3% (rich); both intervals still touch zero.
 - **Policy:** v2.4 beats v2.1 by 6.9% in the classic world it was tuned on. In the rich and stress worlds the margin is about 0, rising to +4…+12% where people decide early or opt out easily. The ranking v2.4 ≥ v2.1 > v2 ≫ "offer everyone" holds everywhere, with 0 violations.
 - **Arena:** starting from v2.1 it proved one change, which then gave +3.1% (95% interval +2.5…+3.7%) on 34 new populations. Starting from v2.4 it found nothing in 60 rounds.
 - **Experience:** in about 9,000 simulated conversations, every significant pattern failed its test on new people (correlation is not causation), so no lessons are applied.
