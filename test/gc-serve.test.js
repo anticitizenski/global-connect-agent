@@ -768,3 +768,22 @@ test('--rework works a listed lead once more (a call our side cut short), once o
   assert.deepEqual({ a: sims('lead_019'), b: sims('lead_014') }, after2, 'a lead is reworked once per run, not at every restart');
   assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
 });
+
+// Live 29.11: the organizers' server sends consent.revoked as { payload: { scope: 'channel', channel: 'voice' } }; the
+// watcher read ev.data, found no channel and closed ALL contact for 61 customers who had only declined calls.
+test('a consent event in the server\'s payload shape closes only that channel; scope all closes everything', async () => {
+  const { createWatcher } = require('../src/gc/serve');
+  const w = world({ kind: 'hidden', runId: 'run_payload_consent' });
+  const dir = tmpDir();
+  const p = watcher(w, dir, { leads: ['lead_019'] });
+  assert.ok((await p.runOnce()).ok);
+  const c = p.context;
+  const ev = (id, payload) => ({ event_id: id, event_type: 'consent.revoked', lead_id: 'lead_019', sequence: 1e6, occurred_at: new Date().toISOString(), payload });
+  await p.handleEventForTest?.(ev('e_voice', { scope: 'channel', channel: 'voice' }));
+  assert.equal(typeof p.handleEventForTest, 'function', 'the watcher exposes its event handler for tests');
+  assert.deepEqual(readState(dir, 'run_payload_consent').leads.lead_019.closed, ['voice']);
+  await p.handleEventForTest(ev('e_all', { scope: 'all' }));
+  assert.ok(readState(dir, 'run_payload_consent').leads.lead_019.closed.includes('all'));
+  await p.stop();
+  void c; void createWatcher;
+});

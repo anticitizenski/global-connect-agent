@@ -840,7 +840,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
   }
   async function onEventInner(c, ev) {
     const type = String(ev?.event_type || ev?.type || '');
-    const data = ev?.data || {};
+    const data = ev?.data || ev?.payload || {}; // the organizers' server puts the fields in payload (consent scope and channel, message id)
     const leadId = data.lead_id || ev?.lead_id || null;
     c.events.handled++;
     c.events.last = { type, at: now() };
@@ -1144,6 +1144,8 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     get context() { return ctx; },
     state: () => (ctx ? JSON.parse(JSON.stringify(ctx.state)) : null),
     stats: () => ({ loops, failures, lastError, model: { ...modelStats } }),
+    // tests only: one event through the watcher's own handler, on the current run
+    handleEventForTest: ev => (ctx ? onEvent(ctx, ev) : Promise.resolve(null)),
     isStopping: () => stopping,
   };
 }
