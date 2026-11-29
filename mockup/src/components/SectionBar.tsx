@@ -2,16 +2,6 @@ import { go, type Route } from '../lib/store';
 import { Segmented } from './Segmented';
 
 // Every state of every section is one click away here; the presenter is no longer the only way in.
-const RUN = [
-  { value: 'idle', label: 'Launch' }, { value: 'running', label: 'Live run' },
-] as const;
-const STORIES = [
-  { value: 'sold', label: 'Sold' }, { value: 'think', label: 'Thinking' }, { value: 'optout', label: 'Opt-out' },
-  { value: 'human', label: 'Human gate' }, { value: 'mixed', label: 'TR ↔ EN' },
-] as const;
-const VIEWS = [
-  { value: 'chat', label: 'Conversation' }, { value: 'receipt', label: 'Receipt' },
-] as const;
 const PROOF = [
   { value: 'guard', label: 'Rules' }, { value: 'authority', label: 'Edge of authority' }, { value: 'arena', label: 'Arena' }, { value: 'wall', label: '140 scenarios' },
 ] as const;
@@ -22,19 +12,12 @@ const SUB: Record<string, readonly { value: string; label: string }[]> = {
 };
 const SUB_DEFAULT: Record<string, string> = { authority: 'map', arena: 'accepted', wall: 'now' };
 
+// 29.11: Run and Customer have no state tabs any more (Launch → START → Live run; a customer opens from the board,
+// the receipt from the conversation). Proof keeps its section tabs.
 export function SectionBar({ route, extra }: { route: Route; extra?: React.ReactNode }) {
+  if (route.screen !== 'proof' && !extra) return null;
   return (
     <div className="secbar" role="toolbar" aria-label="Views of this section">
-      {route.screen === 'run' && (
-        <Segmented label="Run phase" options={RUN} value={route.state as never} onChange={(v) => go('run', v)} />
-      )}
-      {route.screen === 'customer' && (
-        <>
-          <Segmented label="Customer" options={STORIES} value={route.state as never} onChange={(v) => go('customer', v, route.arg)} />
-          <span className="secbar-sep" aria-hidden />
-          <Segmented label="View" options={VIEWS} value={(route.arg ?? 'chat') as never} onChange={(v) => go('customer', v === 'receipt' && route.state === 'think' ? 'sold' : route.state, v)} />
-        </>
-      )}
       {route.screen === 'proof' && (
         <>
           <Segmented label="Part" options={PROOF} value={route.state as never} onChange={(v) => go('proof', v)} />

@@ -71,6 +71,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
   const stopLine = story.lines.find((l) => l.stamps?.some((x) => x.kind === 'consent'));
   const [silence, setSilence] = useState<string | null>(open && 'silence' in open ? (stopLine?.en ?? stopLine?.text ?? '') : null);
   const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.by === 'agent' && l.turn === why);
+  const sideOpen = silence !== null || (why !== null && !!TURNS[why]);
   const answering = whyLine > 0 ? [...story.lines.slice(0, whyLine)].reverse().find((l) => l.by === 'customer') : undefined;
   const feedRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(feedRef);
@@ -261,8 +262,10 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
           </div>
         </section>
 
-        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} initialStep={open && 'turn' in open && open.turn === why ? open.step : undefined} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
-        <aside className="ld-right panel">
+        {/* the facts stay mounted (their reveal already played); the side panel covers them while it is open */}
+        <div className="ld-side">
+        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} initialStep={open && 'turn' in open && open.turn === why ? open.step : undefined} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : null}
+        <aside className={`ld-right panel${sideOpen ? ' is-hidden' : ''}`}>
           <div className="ld-right-head">
             <span className="label">Known at decision time</span>
           </div>
@@ -283,7 +286,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
             </div>
           </div>
         </aside>
-        )}
+        </div>
       </div>
     </div>
   );

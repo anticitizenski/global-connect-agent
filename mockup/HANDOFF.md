@@ -27,9 +27,9 @@ npx vite --port 4810 --strictPort --host 127.0.0.1
 - **Каркас**: верхней полосы нет (Sandbox run, 10/10, violations, Call/WhatsApp/E-mail убраны); слева узкая полоса
   со значками Run · Customer · Proof · Presenter. Переключатель Sample / Live trace — справа в строке вкладок, когда
   есть живой след.
-- **Run**: вкладки только Launch и Live run. Launch — путь «1 Campaign → 2 Lead base → START», START перелетает в
+- **Run**: вкладок состояний нет (14:30): Run открывается на Launch, START ведёт в Live run. Launch — путь «1 Campaign → 2 Lead base → START», START перелетает в
   значок Agent. Данные: `src/data/event.json` (кампания), `src/data/leads.json` (лиды) — заменить на ответы API.
-- **Customer**: вкладки только Conversation и Receipt. Conversation — чат шагами готовности (цвета колонок Live run),
+- **Customer**: вкладок нет (14:30): клиент открывается кликом по карточке на доске Live run, чек — кнопкой «Open the receipt» в разговоре. Conversation — чат шагами готовности (цвета колонок Live run),
   «Why» на ответе агента открывает боковую панель (`WhyPanel.tsx`: Imagine — дерево вниз: ответы → шесть типов
   клиента → исход; Compare; Choose — готовность против линии оффера), «Why» на «стоп» — карточку Silence.
   Старые адреса `grow / converge / chosen / offer / silent` открывают эту же панель на нужном шаге (так работает и

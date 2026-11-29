@@ -214,3 +214,8 @@
 .ld-out.tone-verified:hover { background: color-mix(in srgb, var(--color-ink) 12%, var(--sold)); }
 .ld-out.is-cur, .ld-out.is-cur.tone-verified { outline: none; border-color: var(--color-ink); }
 .ld-out.is-cur { font-weight: 600; }
+
+/* right column: the facts and the side panel share one cell; the facts are only hidden while the panel is open */
+.ld-side { display: grid; min-height: 0; min-width: 0; }
+.ld-side > * { grid-area: 1 / 1; min-height: 0; min-width: 0; }
+.ld-right.is-hidden { display: none !important; }
