@@ -1,0 +1,7 @@
+.pf-wrap { position: absolute; inset: 0; }
+.pf { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scroll-snap-type: y mandatory; scroll-behavior: auto; }
+.pf-sec { position: relative; height: 100%; scroll-snap-align: start; border-bottom: 1px solid var(--line); }
+@container stage (max-width: 860px) {
+  .pf { scroll-snap-type: none; }
+  .pf-sec { height: auto; min-height: 100%; }
+}

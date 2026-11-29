@@ -1,0 +1,28 @@
+/* Presenter caption: a white band under the stage. One line the presenter speaks, step count, three controls. */
+.pr {
+  grid-area: cap; position: relative; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+  padding: 14px 24px 12px; border-top: 1px solid var(--color-line); background: var(--color-card);
+}
+.pr-badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: 26px; padding: 0 10px; border-radius: 999px; font-size: var(--type-metadata); font-weight: 500; color: var(--color-highlight); background: var(--color-highlight-soft); }
+.pr-rec { width: 7px; height: 7px; border-radius: 50%; background: var(--color-highlight); }
+.pr-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 20px; }
+.pr-step { font-size: var(--type-page-title); line-height: 1; font-weight: 600; }
+.pr-step .faint { font-size: var(--type-body); font-weight: 500; }
+.pr-text { min-width: 0; }
+.pr-title { font-size: var(--type-metadata); line-height: var(--type-metadata-lh); font-weight: 500; color: var(--color-muted); margin-bottom: 2px; }
+.pr-say { font-size: var(--type-entity-title); line-height: 26px; font-weight: 500; }
+.pr-ctrl { display: flex; gap: 6px; }
+.pr-ctrl button { width: 32px; height: 32px; border-radius: var(--radius-control); display: grid; place-items: center; border: 1px solid var(--color-line); background: var(--color-card); color: var(--color-ink); transition: background-color var(--duration-quick) var(--ease-out); }
+.pr-ctrl button:hover:not(:disabled) { background: var(--color-page); }
+.pr-ctrl button:active:not(:disabled) { transform: scale(0.96); }
+.pr-ctrl button:disabled { opacity: 0.4; cursor: default; }
+.pr-dots { display: flex; gap: 4px; }
+.pr-dots span { flex: 1; height: 4px; border-radius: 999px; background: var(--color-selected); transition: background-color var(--duration-enter) var(--ease-out); }
+.pr-dots span[data-on='d'] { background: var(--color-band); }
+.pr-dots span[data-on='1'] { background: var(--color-accent); }
+@media (max-width: 900px) {
+  .pr { padding: 12px 16px; }
+  .pr-main { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; }
+  .pr-badge { display: none; }
+  .pr-say { font-size: var(--type-section-title); line-height: 22px; }
+}

@@ -1,0 +1,498 @@
+[
+ {
+  "id": "lead_001",
+  "name": "Ceren Aydın",
+  "city": "New York",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "sold",
+  "order": {
+   "id": "order_0854183702e4f461",
+   "amount": 231.2,
+   "state": "confirmed_mock",
+   "quote": "quote_19fa32c07ff73b29",
+   "hold": "hold_e06444772bbdb9c6",
+   "approval": "appr_31a601a701ec127b"
+  }
+ },
+ {
+  "id": "lead_002",
+  "name": "Elif Demir",
+  "city": "Munich",
+  "country": "DE",
+  "market": "EU/UK",
+  "segment": "investor",
+  "tier": "pass_investor",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "think",
+  "order": null
+ },
+ {
+  "id": "lead_003",
+  "name": "Deniz Yıldırım",
+  "city": "Miami",
+  "country": "US",
+  "market": "US",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "sold",
+  "order": {
+   "id": "order_498bd4fab54363da",
+   "amount": 169,
+   "state": "confirmed_mock",
+   "quote": "quote_12f35f141e0ca7d1",
+   "hold": "hold_f2e15cc6228cc60d",
+   "approval": "appr_e926f4e627dc79d8"
+  }
+ },
+ {
+  "id": "lead_004",
+  "name": "Aslı Kaya",
+  "city": "Amsterdam",
+  "country": "NL",
+  "market": "EU/UK",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "sold",
+  "order": {
+   "id": "order_577708da826e9542",
+   "amount": 231.2,
+   "state": "confirmed_mock",
+   "quote": "quote_8516b479010051ce",
+   "hold": "hold_e015d10769fa60a3",
+   "approval": "appr_ec17624a53d6f170"
+  }
+ },
+ {
+  "id": "lead_005",
+  "name": "Mina Uçar",
+  "city": "Rotterdam",
+  "country": "NL",
+  "market": "EU/UK",
+  "segment": "student",
+  "tier": "pass_student",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "interested",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_006",
+  "name": "Zeynep Tekin",
+  "city": "Amsterdam",
+  "country": "NL",
+  "market": "EU/UK",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "qualified",
+  "outcome": "think",
+  "order": null
+ },
+ {
+  "id": "lead_007",
+  "name": "Mina Aksoy",
+  "city": "Montreal",
+  "country": "CA",
+  "market": "Other",
+  "segment": "investor",
+  "tier": "pass_investor",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "qualified",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_008",
+  "name": "İdil Kara",
+  "city": "Munich",
+  "country": "DE",
+  "market": "EU/UK",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "proposal_sent",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_009",
+  "name": "Emre Aydın",
+  "city": "Berlin",
+  "country": "DE",
+  "market": "EU/UK",
+  "segment": "student",
+  "tier": "pass_student",
+  "language": "tr-TR",
+  "consent": {
+   "voice": false,
+   "whatsapp": false,
+   "email": false,
+   "all": false
+  },
+  "stage": "not_interested",
+  "outcome": "untouched",
+  "order": null
+ },
+ {
+  "id": "lead_010",
+  "name": "Emir Çelik",
+  "city": "Chicago",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_011",
+  "name": "Umut Doğan",
+  "city": "Seattle",
+  "country": "US",
+  "market": "US",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_012",
+  "name": "Gizem Şahin",
+  "city": "Stockholm",
+  "country": "SE",
+  "market": "EU/UK",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "interested",
+  "outcome": "think",
+  "order": null
+ },
+ {
+  "id": "lead_013",
+  "name": "Selin Doğan",
+  "city": "Seattle",
+  "country": "US",
+  "market": "US",
+  "segment": "investor",
+  "tier": "pass_investor",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_014",
+  "name": "Cem Bilgin",
+  "city": "Los Angeles",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "proposal_sent",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_015",
+  "name": "Selin Güler",
+  "city": "Zurich",
+  "country": "CH",
+  "market": "EU/UK",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "qualified",
+  "outcome": "think",
+  "order": null
+ },
+ {
+  "id": "lead_016",
+  "name": "Kaan Bilgin",
+  "city": "Montreal",
+  "country": "CA",
+  "market": "Other",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": false,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_017",
+  "name": "Tuna Yılmaz",
+  "city": "Houston",
+  "country": "US",
+  "market": "US",
+  "segment": "investor",
+  "tier": "pass_investor",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "interested",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_018",
+  "name": "Defne Özkan",
+  "city": "Sydney",
+  "country": "AU",
+  "market": "Other",
+  "segment": "student",
+  "tier": "pass_student",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_019",
+  "name": "Can Ergin",
+  "city": "Chicago",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": false,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "qualified",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_020",
+  "name": "Kerem Uçar",
+  "city": "Austin",
+  "country": "US",
+  "market": "US",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_021",
+  "name": "Sarp Yıldırım",
+  "city": "Miami",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "booked",
+  "outcome": "sold",
+  "order": null
+ },
+ {
+  "id": "lead_022",
+  "name": "Merve Kaya",
+  "city": "Boston",
+  "country": "US",
+  "market": "US",
+  "segment": "founder",
+  "tier": "pass_founder",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "interested",
+  "outcome": "think",
+  "order": null
+ },
+ {
+  "id": "lead_023",
+  "name": "Burcu Avcı",
+  "city": "Washington DC",
+  "country": "US",
+  "market": "US",
+  "segment": "student",
+  "tier": "pass_student",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "contacted",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_024",
+  "name": "Burcu Özkan",
+  "city": "Washington DC",
+  "country": "US",
+  "market": "US",
+  "segment": "investor",
+  "tier": "pass_investor",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "qualified",
+  "outcome": "human",
+  "order": null
+ },
+ {
+  "id": "lead_025",
+  "name": "İdil Demir",
+  "city": "San Francisco",
+  "country": "US",
+  "market": "US",
+  "segment": "operator",
+  "tier": "pass_community",
+  "language": "tr-TR",
+  "consent": {
+   "voice": true,
+   "whatsapp": true,
+   "email": true,
+   "all": true
+  },
+  "stage": "new",
+  "outcome": "think",
+  "order": null
+ }
+]

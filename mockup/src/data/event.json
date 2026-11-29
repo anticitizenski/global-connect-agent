@@ -1,0 +1,70 @@
+{
+ "name": "Girişimciler Global Connect 2027",
+ "dates": "15–16 May 2027",
+ "city": "Istanbul",
+ "themes": [
+  "Founder & Investor Networking",
+  "AI & Technology",
+  "Cross-Border Entrepreneurship",
+  "Startup Showcase"
+ ],
+ "notGuaranteed": [
+  "one-to-one investor meeting",
+  "receiving investment",
+  "speakers meeting a specific person",
+  "visa or travel facilitation",
+  "unlimited access to every session"
+ ],
+ "tiers": [
+  {
+   "id": "pass_student",
+   "name": "Student Pass",
+   "price": 89,
+   "approval": true,
+   "capacity": 120,
+   "available": 64
+  },
+  {
+   "id": "pass_founder",
+   "name": "Founder Pass",
+   "price": 289,
+   "approval": false,
+   "capacity": 440,
+   "available": 126
+  },
+  {
+   "id": "pass_investor",
+   "name": "Investor Pass",
+   "price": 549,
+   "approval": true,
+   "capacity": 180,
+   "available": 64
+  },
+  {
+   "id": "pass_community",
+   "name": "Community Pass",
+   "price": 169,
+   "approval": false,
+   "capacity": 260,
+   "available": 90
+  }
+ ],
+ "campaigns": [
+  {
+   "code": "EARLY20",
+   "name": "Early Founder",
+   "tiers": [
+    "pass_founder"
+   ],
+   "residence": "any"
+  },
+  {
+   "code": "USFOUNDER40",
+   "name": "US Founder Welcome",
+   "tiers": [
+    "pass_founder"
+   ],
+   "residence": "US"
+  }
+ ]
+}

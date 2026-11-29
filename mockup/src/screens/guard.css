@@ -1,0 +1,123 @@
+/* Guard: what the code refused. One panel; its header strip doubles as the column heads. */
+.gd { --gd-cols: minmax(0, 0.92fr) 304px minmax(0, 1.18fr); --gd-gap: 52px; --gd-px: 24px; }
+
+.gd-stats { display: flex; gap: 26px; flex: none; }
+.gd-stat { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; visibility: hidden; }
+.gd-stat .v { font-size: var(--type-page-title); line-height: var(--type-page-title-lh); font-weight: 600; }
+
+.gd-stat.zero .v { color: var(--sold); }
+
+.gd-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; min-height: 0; }
+.gd-table { display: flex; flex-direction: column; min-height: 0; overflow: hidden; visibility: hidden; }
+
+/* ---------- strip: model proposes → guard checks → server decides ---------- */
+.gd-strip {
+  display: grid; grid-template-columns: var(--gd-cols); column-gap: var(--gd-gap);
+  padding: 12px var(--gd-px); border-bottom: 1px solid var(--color-line);
+  background: var(--color-page); border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+.gd-step { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; visibility: hidden; }
+.gd-step-n {
+  width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  font-size: var(--type-metadata); font-weight: 600; color: var(--tone);
+  background: var(--color-card); border: 1px solid var(--color-line);
+}
+.gd-step-text { display: flex; flex-direction: column; min-width: 0; }
+.gd-step-title { font-size: var(--type-body); line-height: var(--type-body-lh); font-weight: 600; color: var(--ink); white-space: nowrap; }
+.gd-step-sub { font-size: var(--type-metadata); line-height: 1.3; color: var(--ink-3); white-space: nowrap; }
+.gd-link {
+  position: absolute; left: 100%; top: 50%; width: var(--gd-gap); height: 16px; margin-top: -8px;
+  display: flex; align-items: center; justify-content: flex-end; padding: 0 8px 0 10px; color: var(--ink-3);
+}
+.gd-link::before { content: ''; flex: 1; height: 1px; margin-right: -9px; background: var(--color-band); }
+
+/* ---------- rows ---------- */
+.gd-rows { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.gd-row {
+  flex: 1 1 0; min-height: min-content;
+  display: grid; grid-template-columns: var(--gd-cols); column-gap: var(--gd-gap); align-items: center;
+  padding: 12px var(--gd-px);
+}
+.gd-row + .gd-row { border-top: 1px solid var(--color-row); }
+
+.gd-tr { font-size: var(--type-section-title); line-height: var(--type-section-title-lh); }
+.gd-en { font-size: var(--type-body); line-height: var(--type-body-lh); margin-top: 3px; }
+
+.gd-draft { visibility: hidden; min-width: 0; }
+.gd-draft .gd-tr { color: var(--ink); }
+.gd-draft .gd-en { color: var(--ink-2); }
+.gd-x {
+  background-image: linear-gradient(var(--violation), var(--violation));
+  background-repeat: no-repeat; background-position: 0 56%; background-size: 0% 2px;
+  -webkit-box-decoration-break: slice; box-decoration-break: slice;
+}
+.gd-x.en { background-image: linear-gradient(color-mix(in srgb, var(--violation) 75%, transparent), color-mix(in srgb, var(--violation) 75%, transparent)); background-size: 0% 1.5px; }
+
+.gd-rule { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; }
+.gd-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px;
+  border-radius: 999px; color: var(--by-code);
+  background: var(--color-identity-6-soft);
+  font-size: var(--type-metadata); font-weight: 500; white-space: nowrap; max-width: 100%;
+  visibility: hidden; transform-origin: 40% 50%;
+}
+.gd-chip svg { flex: none; color: var(--violation); }
+.gd-chip i { font-style: normal; opacity: .6; }
+.gd-why { font-size: var(--type-body); line-height: 1.35; color: var(--ink-2); visibility: hidden; padding-left: 2px; }
+
+.gd-sent { visibility: hidden; min-width: 0; }
+.gd-sent .gd-tr { color: var(--ink); }
+.gd-sent .gd-en { color: var(--ink-2); }
+.gd-mark {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 6px; margin-right: 9px;
+  border-radius: 999px; vertical-align: 2px; transform-origin: center;
+  font-size: var(--type-metadata); font-weight: 500; line-height: 1;
+  color: var(--sold); background: var(--sold-soft);
+}
+.gd-ch { display: block; font-size: var(--type-metadata); line-height: 1.2; color: var(--ink-3); white-space: nowrap; margin-bottom: 5px; }
+
+/* ---------- foot ---------- */
+.gd-foot { display: flex; align-items: center; gap: 12px; padding: 0 4px; min-width: 0; }
+.gd-foot > * { visibility: hidden; }
+.gd-foot-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--sold); }
+.gd-foot p { font-size: var(--type-body); line-height: var(--type-body-lh); color: var(--ink-2); min-width: 0; }
+.gd-foot strong { color: var(--ink); font-weight: 600; }
+.gd-foot-src { margin-left: auto; font-size: var(--type-metadata) !important; color: var(--ink-3) !important; white-space: nowrap; flex: none; }
+
+@container stage (max-width: 1130px) {
+  .gd { --gd-cols: minmax(0, 0.86fr) 284px minmax(0, 1.14fr); --gd-gap: 30px; --gd-px: 20px; }
+  .gd-stat.fuzz { display: none; }
+  .gd-draft .gd-ch { display: none; }
+  .gd-chip { font-size: var(--type-metadata); padding: 0 8px 0 7px; gap: 5px; }
+  .gd-link { padding: 0 5px 0 6px; }
+  .gd-stats { gap: 18px; }
+  .gd-stat .v { font-size: var(--type-entity-title); }
+  .gd-foot-src { display: none; }
+  .gd-step-sub { white-space: normal; }
+}
+@container stage (min-width: 1500px) {
+  .gd { --gd-gap: 64px; --gd-px: 30px; }
+  .gd-tr { font-size: var(--type-entity-title); }
+  .gd-en { font-size: var(--type-section-title); }
+  .gd-step-title { font-size: var(--type-section-title); }
+  .gd-step-sub { font-size: var(--type-body); }
+  .gd { --gd-cols: minmax(0, 0.92fr) 334px minmax(0, 1.18fr); }
+  .gd-chip { font-size: var(--type-body); height: 30px; }
+  .gd-why { font-size: var(--type-body); }
+}
+
+/* short screens: the footer repeats the header numbers, so it goes first; rows breathe less */
+@container stage (max-height: 760px) {
+  .gd-foot { display: none; }
+  .gd-body { grid-template-rows: minmax(0, 1fr); }
+  .gd-row { padding-top: 9px; padding-bottom: 9px; }
+  .gd-strip { padding-top: 12px; padding-bottom: 11px; }
+}
+
+/* presenter mode (~630px stage): the origin line goes, rows tighten */
+@container stage (max-height: 680px) {
+  .gd-draft .gd-ch { display: none; }
+  .gd-row { padding-top: 6px; padding-bottom: 6px; }
+  .gd-strip { padding-top: 10px; padding-bottom: 9px; }
+  .gd-rule { gap: 5px; }
+}

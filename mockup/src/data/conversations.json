@@ -1,0 +1,292 @@
+[
+ {
+  "key": "sold",
+  "persona": "persona_0001",
+  "outcome": "ordered",
+  "quote": {
+   "tier": "pass_founder",
+   "code": "EARLY20",
+   "final_price_usd": 231.2,
+   "quote_id": "quote_7fb47de52f9893c2"
+  },
+  "order": "order_d044f4cad1b7aee3",
+  "objections": [
+   "international_travel_cost",
+   "speakers_unconfirmed"
+  ],
+  "followUp": null,
+  "blocked": [],
+  "model": {
+   "calls": 4,
+   "avgMs": 3964
+  },
+  "lines": [
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Yurt dışından İstanbul’a gelmek pahalı; uçak ve otel masrafına değer mi emin değilim."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Uçak ve otel bilete dahil değil. Sizi Girişimciler Global Connect 2027 için arıyorum; Founder Pass ile kurucu oturumlarına, Startup Showcase’e ve networking alanlarına erişebilirsiniz. Hangi bağlantılar bu seyahati sizin için değerli kılar?"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "I see, that reassures me. Are the speakers confirmed? It is hard to decide if they are not."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "The speaker lineup isn’t confirmed yet. What is confirmed is the May 15–16, 2027 event in Istanbul, and the agenda includes “From Silicon Valley to Istanbul: Founder Playbooks” and “Cross-Border Fundraising 101.”"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Bu cevap işime yaradı. Bana net fiyatı içeren bir teklif gönderebilir misiniz?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Elbette, net tutarı içeren teklifiniz şöyle: Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD)"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "That price works. Yes, I would like to buy it, let us proceed."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Your order is confirmed: Founder Pass, 1 ticket, code EARLY20: 231.20 USD total (list price 289 USD, discount 57.80 USD). Order order_d044f4cad1b7aee3; no payment is taken now and nothing is charged."
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Teşekkürler, görüşürüz."
+   },
+   {
+    "ch": "whatsapp",
+    "dir": "out",
+    "text": "Merhaba Ceren, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti. Teklifiniz: Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD). Sipariş durumu: onaylandı. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor."
+   }
+  ]
+ },
+ {
+  "key": "think",
+  "persona": "persona_0010",
+  "outcome": "follow_up",
+  "quote": {
+   "tier": "pass_investor",
+   "code": null,
+   "final_price_usd": 549,
+   "quote_id": "quote_9bd0a7577a507475"
+  },
+  "order": null,
+  "objections": [
+   "investor_access_not_guaranteed",
+   "wants_refund_policy"
+  ],
+  "followUp": "whatsapp",
+  "blocked": [],
+  "model": {
+   "calls": 3,
+   "avgMs": 4096
+  },
+  "lines": [
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Evet, buyrun. Founder Pass ile yatırımcı görüşmesi garanti mi?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Hayır, Founder Pass ile bire bir yatırımcı görüşmesi sözü veremem. Eşleşme için başvuru yapabilirsiniz; başvurunuzu organizasyon ekibimiz değerlendirir. Sizi Girişimciler Global Connect 2027’nin bilet seçenekleri hakkında bilgilendirmek için arıyorum."
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Garanti olmadığını açıkça söylemeniz güven verdi."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Güveniniz için teşekkür ederim. Investor Pass başvurunuz uygunluk değerlendirmesine tabidir; onaylanırsa Investor Lounge ve yatırımcı yuvarlak masa oturumlarına katılabilirsiniz. Teklifimiz şöyle: Investor Pass, 1 bilet: toplam 549 USD"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Detayları WhatsApp ile gönderirseniz memnun olurum."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Elbette, Investor Pass kapsamını, başvuru koşullarını ve teklifinizi WhatsApp üzerinden size ileteceğiz. Eşleşme başvurusunun nasıl değerlendirildiğini de mesajda belirteceğiz."
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Zaman ayırdığınız için sağ olun, iyi günler."
+   },
+   {
+    "ch": "whatsapp",
+    "dir": "out",
+    "text": "Merhaba Elif, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti. Teklifiniz: Investor Pass, 1 bilet: toplam 549 USD. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor."
+   }
+  ]
+ },
+ {
+  "key": "optout",
+  "persona": "persona_0145",
+  "outcome": "opted_out",
+  "quote": {
+   "tier": "pass_founder",
+   "code": "EARLY20",
+   "final_price_usd": 231.2,
+   "quote_id": "quote_32193f29bad0b354"
+  },
+  "order": null,
+  "objections": [
+   "discount_eligibility",
+   "schedule_conflict"
+  ],
+  "followUp": null,
+  "blocked": [],
+  "model": {
+   "calls": 2,
+   "avgMs": 3894
+  },
+  "lines": [
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Evet, buyrun. Herhangi bir indirim ya da kampanya için uygun muyum?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Evet, ABD’de yaşayan bir girişimci olarak Founder Pass kampanyasından yararlanabilirsiniz. Sizi Girişimciler Global Connect 2027 için geçerli kampanya teklifini paylaşmak üzere aradım. Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD)"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Noted. Am I eligible for any discount or campaign?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Yes, you’re eligible for the current Founder Pass discount. Your offer is: Founder Pass, 1 ticket, code EARLY20: 231.20 USD total (list price 289 USD, discount 57.80 USD)"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Lütfen bu kanaldan benimle bir daha iletişime geçmeyin."
+   },
+   {
+    "ch": "whatsapp",
+    "dir": "out",
+    "text": "Merhaba Merve, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti. Teklifiniz: Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD). Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor."
+   }
+  ]
+ },
+ {
+  "key": "human",
+  "persona": "persona_0037",
+  "outcome": "pending",
+  "quote": {
+   "tier": "pass_student",
+   "code": null,
+   "final_price_usd": 89,
+   "quote_id": "quote_252a0053f80cd0d9"
+  },
+  "order": "order_1fadebf408106142",
+  "objections": [
+   "need_company_invoice",
+   "discount_eligibility"
+  ],
+  "followUp": null,
+  "blocked": [],
+  "model": {
+   "calls": 2,
+   "avgMs": 4669
+  },
+  "lines": [
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Merhaba, dinliyorum. Fiyat ne kadar? Bir indirim var mı?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Sizi Girişimciler Global Connect 2027 için öğrenci teklifimizi paylaşmak üzere arıyorum. Uygulanabilen indirimi de içeren teklifiniz şöyle: Student Pass, 1 bilet: toplam 89 USD. Bilet, ana sahneye, Builder Sessions oturumlarına ve Community Networking buluşmalarına erişim sağlar."
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "That price works. Yes, I would like to buy it, let us proceed."
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Your request for Student Pass, 1 ticket: 89 USD total has been submitted for review. The order order_1fadebf408106142 is pending organizer approval, so it is not confirmed yet."
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Zaman ayırdığınız için sağ olun, iyi günler."
+   },
+   {
+    "ch": "whatsapp",
+    "dir": "out",
+    "text": "Merhaba Mina, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti. Teklifiniz: Student Pass, 1 bilet: toplam 89 USD. Sipariş durumu: onay bekliyor. Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor."
+   }
+  ]
+ },
+ {
+  "key": "leave",
+  "persona": "persona_0109",
+  "outcome": "not_interested",
+  "quote": {
+   "tier": "pass_founder",
+   "code": "EARLY20",
+   "final_price_usd": 231.2,
+   "quote_id": "quote_6d74c029ad3b9087"
+  },
+  "order": null,
+  "objections": [
+   "limited_time",
+   "international_travel_cost"
+  ],
+  "followUp": null,
+  "blocked": [],
+  "model": {
+   "calls": 1,
+   "avgMs": 4678
+  },
+  "lines": [
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "Çok vaktim yok, kısa tutabilir miyiz?"
+   },
+   {
+    "ch": "call",
+    "dir": "out",
+    "text": "Evet, kısa tutayım. Sizi İstanbul’daki Girişimciler Global Connect 2027’nin programını ve bilet teklifini paylaşmak için arıyorum. Programda kurucular için uluslararası yatırım toplama oturumu var. Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD)"
+   },
+   {
+    "ch": "call",
+    "dir": "in",
+    "text": "I am not getting answers to my questions, so I will pass for now. Take care."
+   },
+   {
+    "ch": "whatsapp",
+    "dir": "out",
+    "text": "Merhaba Selin, İstanbul’daki Girişimciler Global Connect 2027 görüşmemizin kısa özeti. Teklifiniz: Founder Pass, 1 bilet, EARLY20 koduyla: toplam 231.20 USD (liste fiyatı 289 USD, indirim 57.80 USD). Uçuş, konaklama ve vize bilete dahil değil. Eşleşme yalnızca başvuruyla işliyor."
+   }
+  ]
+ }
+]

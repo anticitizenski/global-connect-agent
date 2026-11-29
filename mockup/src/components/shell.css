@@ -1,0 +1,107 @@
+/* Shell after Tahtasi's app frame: white sidebar (232), white top bar (56), the work on the cream page. */
+.shell {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--top-h) auto minmax(0, 1fr);
+  grid-template-areas: 'rail top' 'rail bar' 'rail stage';
+  background: var(--color-page);
+}
+.shell[data-presenting='1'] {
+  --rail-w: 68px;
+  grid-template-rows: var(--top-h) minmax(0, 1fr) auto;
+  grid-template-areas: 'rail top' 'rail stage' 'rail cap';
+}
+
+/* ── sidebar ── */
+.rail { grid-area: rail; display: flex; flex-direction: column; min-height: 0; background: var(--color-card); border-right: 1px solid var(--color-line); }
+.rail-head { height: var(--top-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--color-line); }
+.mark { flex: none; display: block; }
+.brand-name { font-size: var(--type-section-title); line-height: var(--type-section-title-lh); font-weight: 600; white-space: nowrap; }
+.rail-nav { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; min-height: 0; overflow: auto; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 8px 12px; width: 100%;
+  border-radius: var(--radius-control); text-align: left;
+  font-size: var(--type-body); line-height: var(--type-body-lh); font-weight: 500; color: var(--color-muted);
+  transition: background-color var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out);
+}
+.nav-item svg { flex: none; }
+.nav-item:hover { background: var(--color-page); color: var(--color-ink); }
+.nav-item[aria-current='page'] { background: var(--color-selected); color: var(--color-ink); font-weight: 600; }
+.nav-title { min-width: 0; white-space: nowrap; overflow: hidden; }
+.rail-foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--color-line); }
+.present-btn[aria-pressed='true'] { background: var(--color-selected); color: var(--color-ink); }
+.kbd {
+  margin-left: auto; flex: none; min-width: 22px; height: 20px; padding: 0 5px; display: inline-grid; place-items: center;
+  border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-card);
+  font-family: var(--font-sans); font-size: var(--type-metadata); line-height: 1; font-weight: 500; color: var(--color-muted);
+}
+
+/* presenter: the sidebar folds to icons (Tahtasi compact sidebar, 68 px) */
+.shell[data-presenting='1'] .brand-name, .shell[data-presenting='1'] .nav-title, .shell[data-presenting='1'] .kbd { display: none; }
+.shell[data-presenting='1'] .rail-head { justify-content: center; padding: 0; }
+.shell[data-presenting='1'] .nav-item { justify-content: center; padding: 10px 0; }
+.shell[data-presenting='1'] .rail-nav, .shell[data-presenting='1'] .rail-foot { padding-left: 10px; padding-right: 10px; }
+
+/* ── top bar ── */
+.top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; padding: 0 24px; background: var(--color-card); border-bottom: 1px solid var(--color-line); }
+.top-run { display: flex; align-items: center; gap: 12px; min-width: 0; white-space: nowrap; }
+.live { display: inline-flex; align-items: center; gap: 8px; font-size: var(--type-body); font-weight: 600; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-success); }
+.top-meta { font-size: var(--type-metadata); color: var(--color-faint); }
+.top-stats { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* pill: a status role, fg on soft (Tahtasi task pills) */
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: var(--type-metadata); font-weight: 500; white-space: nowrap; }
+.pill b { font-weight: 600; }
+.pill-success { background: var(--color-success-soft); color: var(--color-success); }
+.pill-warning { background: var(--color-highlight-soft); color: var(--color-highlight); }
+.pill-danger { background: var(--color-danger-soft); color: var(--color-danger); }
+.pill-info { background: var(--color-info-soft); color: var(--color-info); }
+.pill-neutral { background: var(--color-selected); color: var(--color-ink); }
+/* chip: neutral, hairline, for facts that are not a status */
+.channels { display: inline-flex; gap: 6px; margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--color-line); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--color-line); border-radius: 999px; font-size: var(--type-metadata); color: var(--color-ink); white-space: nowrap; background: var(--color-card); }
+.chip svg { color: var(--color-success); }
+
+.stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; overflow: hidden; container: stage / size; }
+
+/* ── section bar: every view of the current section one click away, on the page itself ── */
+.secbar { grid-area: bar; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px 28px 2px; overflow-x: auto; scrollbar-width: none; }
+.secbar::-webkit-scrollbar { display: none; }
+.secbar-sep { width: 1px; height: 20px; background: var(--color-line); flex: none; }
+
+/* ── segmented control (Tahtasi): track on the selected wash, white thumb, 10/7 px concentric radii ── */
+.seg { position: relative; display: inline-flex; flex: none; padding: 3px; border-radius: 10px; background: var(--color-selected); }
+.seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; border-radius: 7px; background: var(--color-card); transition: transform var(--duration-quick) var(--ease-out), width var(--duration-quick) var(--ease-out); }
+.seg-opt { position: relative; z-index: 1; height: 28px; padding: 0 12px; border-radius: 7px; font-size: var(--type-body); font-weight: 500; color: var(--color-muted); white-space: nowrap; transition: color var(--duration-quick) var(--ease-out), transform var(--duration-quick) var(--ease-out); }
+.seg-opt:hover, .seg-opt[aria-checked='true'] { color: var(--color-ink); }
+.seg-opt:active { transform: scale(0.96); }
+.seg-sm .seg-opt { height: 24px; padding: 0 10px; font-size: var(--type-metadata); }
+
+@media (max-width: 1500px) { .top-meta { display: none; } }
+@media (max-width: 1280px) { .channels .chip { padding: 0 8px; } }
+@media (max-width: 1180px) { .channels { display: none; } }
+
+/* narrow windows (600–900 px): the sidebar becomes a top strip with the three sections */
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px var(--top-h) auto minmax(0, 1fr); grid-template-areas: 'rail' 'top' 'bar' 'stage'; }
+  .shell[data-presenting='1'] { --rail-w: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px var(--top-h) minmax(0, 1fr) auto; grid-template-areas: 'rail' 'top' 'stage' 'cap'; }
+  .rail { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .rail-head { height: 100%; border-bottom: 0; padding: 0 12px 0 16px; }
+  .brand-name { display: none; }
+  .rail-nav { flex-direction: row; padding: 0 4px; overflow: visible; }
+  .nav-item { width: auto; min-height: 34px; padding: 6px 10px; }
+  .rail-foot { margin: 0 12px 0 auto; padding: 0; border-top: 0; }
+  .rail-foot .kbd { display: none; }
+  .shell[data-presenting='1'] .nav-title { display: inline; }
+  .shell[data-presenting='1'] .rail-head { padding: 0 12px 0 16px; }
+  .shell[data-presenting='1'] .nav-item { padding: 6px 10px; }
+  .top { padding: 0 16px; gap: 10px; }
+  .top-meta, .channels { display: none; }
+  .secbar { padding: 12px 16px 2px; }
+}
+@media (max-width: 700px) {
+  .data-toggle { display: none; }
+  .top-stats .pill { padding: 0 8px; }
+}

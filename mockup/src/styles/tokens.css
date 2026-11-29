@@ -1,0 +1,167 @@
+/*
+ * Foresight Console tokens: the Tahtasi design system's roles (radius, type, motion, fg/soft/line status trios),
+ * painted with a monochrome palette by default; Tahtasi's own palette is kept under [data-palette='tahtasi'].
+ * Roles from the Tahtasi design system
+ * (tahtasi/src/app/globals.css @theme and src/design-system/tokens.css).
+ * Raw hex lives here and nowhere else. Flat: no gradients, no shadows, no glows, no reflections.
+ */
+:root {
+  /* ── Palette: monochrome (default). Black on white, hairlines, colour only where it means something:
+       success, danger, attention, the customer, a person, code, consent. Chosen for the projector, see HANDOFF.md. ── */
+  --color-page: #fafafa;
+  --color-card: #ffffff;
+  --color-line: #e3e3e3;
+  --color-ink: #0a0a0a;
+  --color-muted: #525252;
+  --color-faint: #666666;
+  --color-selected: #ededed;
+  --color-row: #f3f3f3;
+  --color-band: #cfcfcf;
+  /* the one primary action and the one offer: solid black, white on it */
+  --color-accent: #0a0a0a;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #f3f3f3;
+  --color-accent-line: #0a0a0a;
+  --press-tint: rgb(10 10 10 / 0.09);
+
+  --color-danger: #c81e28;  --color-danger-soft: #fdecec;  --color-danger-line: #f3b5b8;
+  --color-success: #116b33; --color-success-soft: #e6f5eb; --color-success-line: #aedcbd;
+  --color-warning: #9a5600; --color-warning-soft: #fdf2df; --color-warning-line: #edcd94;
+  --color-info: #0062d1;    --color-info-soft: #e8f1fd;    --color-info-line: #b3d1f6;
+  --color-highlight: #7a4300; --color-highlight-soft: #fff1d1;
+
+  /* identity hues (whose): 4 = the agent (black here), 7 = a person, 2 = the customer, 6 = code */
+  --color-identity-2: #be185d; --color-identity-2-soft: #fce8f1; --color-identity-2-line: #f4b8d0;
+  --color-identity-4: #0a0a0a; --color-identity-4-soft: #efefef; --color-identity-4-line: #cfcfcf;
+  --color-identity-6: #0f766e; --color-identity-6-soft: #e5f4f2; --color-identity-6-line: #acdad4;
+  --color-identity-7: #6d28d9; --color-identity-7-soft: #f1ebfd; --color-identity-7-line: #d3c2f7;
+
+  /* ── radius roles: controls tighter than the entities they sit in, overlays roundest ── */
+  --radius-control: 8px;
+  --radius-entity: 10px;
+  --radius-card: 12px;
+  --radius-overlay: 16px;
+
+  /* ── motion: two durations, one curve ── */
+  --duration-quick: 120ms;
+  --duration-enter: 180ms;
+  --duration-exit: 150ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* ── type roles. Tahtasi's six, plus two figure sizes for the stage. Nothing is sized any other way. ──
+     The small roles carry a projector value (below), the way Tahtasi's carry a phone value. */
+  --type-display: 44px;      --type-display-lh: 48px;
+  --type-figure: 32px;       --type-figure-lh: 36px;
+  --type-page-title: 24px;   --type-page-title-lh: 30px;
+  --type-entity-title: 18px; --type-entity-title-lh: 24px;
+  --type-section-title: 16px; --type-section-title-lh: 22px;
+  --type-body: 14px;         --type-body-lh: 20px;
+  --type-metadata: 13px;     --type-metadata-lh: 18px;
+
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --rail-w: 232px;
+  --top-h: 56px;
+
+  /* ── names the screens were written against, now pointing at the Tahtasi roles ── */
+  --bg: var(--color-page);
+  --bg-2: var(--color-row);
+  --surface: var(--color-card);
+  --surface-2: var(--color-page);
+  --surface-3: var(--color-selected);
+  --line: var(--color-line);
+  --line-2: var(--color-line);
+  --line-3: var(--color-band);
+  --ink: var(--color-ink);
+  --ink-2: var(--color-muted);
+  --ink-3: var(--color-faint);
+  --ink-4: var(--color-faint);
+
+  --sold: var(--color-success);       --sold-soft: var(--color-success-soft);       --sold-line: var(--color-success-line);
+  --think: var(--color-warning);      --think-soft: var(--color-highlight-soft);    --think-line: var(--color-warning-line);
+  --untouched: var(--color-info);     --untouched-soft: var(--color-info-soft);     --untouched-line: var(--color-info-line);
+  --human: var(--color-identity-7);   --human-soft: var(--color-identity-7-soft);   --human-line: var(--color-identity-7-line);
+  --leave: var(--color-muted);        --leave-soft: var(--color-selected);          --leave-line: var(--color-line);
+  --violation: var(--color-danger);   --violation-soft: var(--color-danger-soft);   --violation-line: var(--color-danger-line);
+
+  --by-code: var(--color-identity-6);
+  --by-model: var(--color-identity-4);
+  --by-server: var(--color-ink);
+  --by-customer: var(--color-identity-2);
+
+  /* the agent's own hue (its moves, the tree, the readiness line); banana is only the one primary action and the offer */
+  --accent: var(--color-identity-4);
+  --accent-soft: var(--color-identity-4-soft);
+  --accent-line: var(--color-identity-4-line);
+  --accent-ink: #ffffff;
+  --yellow: var(--color-accent);
+  --yellow-soft: var(--color-accent-soft);
+  --yellow-line: var(--color-accent-line);
+
+  --font-ui: var(--font-sans);
+  --font-mono: var(--font-sans);
+
+  --t-label: var(--type-metadata);
+  --t-meta: var(--type-metadata);
+  --t-body: var(--type-body);
+  --t-lead: var(--type-entity-title);
+  --t-h3: var(--type-entity-title);
+  --t-h2: var(--type-page-title);
+  --t-h1: var(--type-page-title);
+  --t-display: var(--type-display);
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px;
+  --radius: var(--radius-card);
+  --radius-sm: var(--radius-control);
+  --radius-pill: 999px;
+
+  --ease-move: var(--ease-out);
+  --ease-soft: var(--ease-out);
+  --d-micro: var(--duration-quick);
+  --d-small: var(--duration-quick);
+  --d-medium: var(--duration-enter);
+  --d-large: var(--duration-enter);
+  --stagger: 30ms;
+}
+
+/* Projector value: on a 1920 screen the jury sits metres away, so the small roles step up one size. */
+@media (min-width: 1700px) and (min-height: 960px) {
+  :root {
+    --type-body: 15px;      --type-body-lh: 22px;
+    --type-metadata: 14px;  --type-metadata-lh: 20px;
+    --type-section-title: 17px; --type-section-title-lh: 24px;
+    --type-page-title: 26px; --type-page-title-lh: 32px;
+    --rail-w: 248px;
+  }
+}
+
+:root[data-palette='tahtasi'] {
+  /* Tahtasi's own palette: warm paper, banana accent. Open the console with ?palette=tahtasi */
+  --color-page: #f7f6f2;
+  --color-card: #ffffff;
+  --color-line: #e7e4dc;
+  --color-ink: #141412;
+  --color-muted: #6e6b63;
+  --color-faint: #747166;
+  --color-selected: #ece9e0;
+  --color-row: #f2f0eb;
+  --color-band: #dddad0;
+  --color-accent: #ffd302;
+  --color-accent-ink: #141412;
+  --color-accent-soft: #fffbe8;
+  --color-accent-line: #e6bd02;
+  --press-tint: rgb(20 20 18 / 0.09);
+
+  /* ── status roles, each a fg / soft / line trio ── */
+  --color-danger: #b3261e;  --color-danger-soft: #fae3e0;  --color-danger-line: #e6b3ae;
+  --color-success: #2b7038; --color-success-soft: #e3f0e3; --color-success-line: #b9d8bd;
+  --color-warning: #7d5f00; --color-warning-soft: #fbf0cd; --color-warning-line: #e8d48a;
+  --color-info: #1f5f8b;    --color-info-soft: #e2eef6;    --color-info-line: #b4cfe3;
+  --color-highlight: #594700; --color-highlight-soft: #fff2bf;
+
+  /* identity hues (whose): 4 = the agent, 7 = a person, 2 = the customer, 6 = code */
+  --color-identity-2: #a81d54; --color-identity-2-soft: #f9e4ec; --color-identity-2-line: #eab8cb;
+  --color-identity-4: #2a4fb0; --color-identity-4-soft: #e6ebf8; --color-identity-4-line: #bcc9ec;
+  --color-identity-6: #357068; --color-identity-6-soft: #e4efed; --color-identity-6-line: #b3d0cb;
+  --color-identity-7: #635095; --color-identity-7-soft: #ebe8f3; --color-identity-7-line: #c4bbdd;
+}

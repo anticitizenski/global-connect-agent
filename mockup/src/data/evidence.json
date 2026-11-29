@@ -1,0 +1,108 @@
+{
+ "fuzz": {
+  "baselinePct": 80.9,
+  "round1Pct": 3.2,
+  "conversations": 1330000,
+  "round1": 1000000,
+  "source": "docs/evidence/fuzz-report.md"
+ },
+ "rehearsal": {
+  "conversations": 60,
+  "ordered": 15,
+  "pending": 9,
+  "followUp": 26,
+  "optedOut": 6,
+  "notInterested": 3,
+  "violations": 0,
+  "source": "docs/evidence/rehearsal-report.md"
+ },
+ "bakeoff": {
+  "configs": 24,
+  "sold": 17,
+  "of": 40,
+  "noModelSold": 0,
+  "pick": "gpt-6.2-sol · low",
+  "costPerConvUsd": 0.014,
+  "source": "docs/evidence/model-bakeoff-v2.md"
+ },
+ "tests": [
+  {
+   "at": "17:30",
+   "n": 170
+  },
+  {
+   "at": "18:15",
+   "n": 235
+  },
+  {
+   "at": "19:30",
+   "n": 297
+  },
+  {
+   "at": "21:40",
+   "n": 820
+  },
+  {
+   "at": "22:00",
+   "n": 884
+  },
+  {
+   "at": "00:55",
+   "n": 976
+  },
+  {
+   "at": "07:40",
+   "n": 1161
+  }
+ ],
+ "testsNow": {
+  "total": 1161,
+  "at": "29.11 07:40"
+ },
+ "live": {
+  "consecutive10of10": 12,
+  "audit": 0,
+  "orders": 18,
+  "of": 25
+ },
+ "arena": {
+  "rounds": 770,
+  "passPct": [
+   77,
+   85,
+   94
+  ]
+ },
+ "bugsFixed": 127,
+ "bugsFixedSplit": {
+  "catalogue": 105,
+  "reviewer": 22,
+  "securityFindings": 4
+ },
+ "scenarios": 130,
+ "kairos": {
+  "signals": 19,
+  "p50ms": 329,
+  "p95ms": 698,
+  "usdPerLine": 0.000345,
+  "agreementPct": 99,
+  "readings": 1387,
+  "foresightMs": "1–8",
+  "source": "docs/evidence/kairos-signals.md"
+ },
+ "openLive": [
+  {
+   "at": "18:33",
+   "pass": 10
+  },
+  {
+   "at": "21:52",
+   "pass": 3,
+   "note": "organizers changed the lead API · 0 violations"
+  }
+ ],
+ "runCost": {
+  "usd": 0.35,
+  "source": "docs/evidence/model-bakeoff-v2.md"
+ }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+qa/shots/
+qa/frames/
+qa/video/
+*.log
+tsconfig.tsbuildinfo

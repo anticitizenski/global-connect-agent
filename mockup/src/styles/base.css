@@ -1,0 +1,110 @@
+@import '@fontsource-variable/inter';
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+html { background: var(--color-page); color-scheme: light; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: none; }
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: var(--type-body-lh);
+  font-feature-settings: 'cv11', 'ss03';
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* one focus ring for everything: 2px ink, offset, like Tahtasi */
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+button:focus-visible, [tabindex]:focus-visible { border-radius: var(--radius-control); }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3, h4 { font-weight: 600; letter-spacing: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+
+/* figures: Inter with tabular numerals (Tahtasi has no monospace outside code) */
+.mono, .num { font-family: var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* the label role: sentence case, metadata size, medium, muted. No tracking, no capitals. */
+.label {
+  font-size: var(--type-metadata);
+  line-height: var(--type-metadata-lh);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-muted);
+}
+.muted { color: var(--color-muted); }
+.faint { color: var(--color-faint); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the one container shape: white, hairline, 12px. Never one inside another. */
+.panel {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+.hair { height: 1px; background: var(--color-line); border: 0; margin: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+/* chip: neutral by default; a tone paints it as a status pill (fg on soft) */
+.tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 24px; padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-selected);
+  font-size: var(--type-metadata); line-height: var(--type-metadata-lh); font-weight: 500;
+  color: var(--color-ink); white-space: nowrap;
+}
+
+/* buttons (Tahtasi Button): primary is banana and appears once; secondary is white with a hairline */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  height: 32px; padding: 0 12px; border-radius: var(--radius-control);
+  font-size: var(--type-body); font-weight: 500; white-space: nowrap; color: var(--color-ink);
+  transition: filter var(--duration-quick) var(--ease-out), background-color var(--duration-quick) var(--ease-out), transform var(--duration-quick) var(--ease-out);
+}
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn-primary { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
+.btn-primary:hover { filter: brightness(0.96); }
+.btn-secondary { background: var(--color-card); border: 1px solid var(--color-line); }
+.btn-secondary:hover { background: var(--color-page); }
+.btn-ghost { color: var(--color-muted); }
+.btn-ghost:hover { background: var(--color-page); color: var(--color-ink); }
+.btn-sm { height: 28px; padding: 0 10px; font-size: var(--type-metadata); }
+
+::selection { background: var(--color-highlight-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+html[data-reduced='1'] *, html[data-reduced='1'] *::before, html[data-reduced='1'] *::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
+}
+
+/* frame-exact QA: CSS transitions would leave half-finished states between seeks */
+html[data-qa='1'] *, html[data-qa='1'] *::before, html[data-qa='1'] *::after { transition: none !important; }
+
+/* moving between places: opacity only, 160 ms, from half-visible (Tahtasi ts-page-in) */
+.stage { view-transition-name: stage; }
+::view-transition-old(stage) { animation: var(--duration-exit) var(--ease-out) both vt-out; }
+::view-transition-new(stage) { animation: 160ms var(--ease-out) both vt-in; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0.55; } }
+
+/* drill-in navigation */
+.back-btn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-control); border: 1px solid var(--color-line); background: var(--color-card); font-size: var(--type-metadata); font-weight: 500; color: var(--color-ink); transition: background-color var(--duration-quick) var(--ease-out); }
+.back-btn:hover { background: var(--color-page); }
+.why-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-control); border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent); font-size: var(--type-metadata); font-weight: 600; transition: border-color var(--duration-quick) var(--ease-out); }
+.why-btn:hover { border-color: var(--accent); }
+
+/* the way back sits on the label line, so a drill-in costs no extra height */
+.fs-title:has(> .back-btn) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: center; }
+.fs-title:has(> .back-btn) > :not(.back-btn):not(.label) { grid-column: 1 / -1; }
+.fs-title > .back-btn { margin-bottom: 0; }
+
+/* every screen's heading: page-title role */
+.fs-title h1, .rn-head h1, .la-head h1, .ld-head h1, .ho-head h1, .wl-head h1, .ar-head h1, .gd-head h1, .rc-head h1 {
+  font-size: var(--type-page-title); line-height: var(--type-page-title-lh); font-weight: 600; letter-spacing: 0;
+}

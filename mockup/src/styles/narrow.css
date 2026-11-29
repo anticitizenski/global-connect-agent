@@ -1,0 +1,94 @@
+/* Narrow stage (window 600–900 px): every screen becomes one column that scrolls top to bottom.
+   Wide layouts are compositions that fit one screen; here nothing has to fit, so heights follow the content. */
+@container stage (max-width: 860px) {
+  /* roots scroll; the header-plus-body grid sizes to content */
+  .fs, .ld, .rn, .la, .ho, .wl, .ar, .gd, .tc {
+    overflow-y: auto; overflow-x: hidden;
+    grid-template-rows: auto auto !important; align-content: start;
+    padding: 16px 16px 28px !important; gap: 14px !important;
+  }
+  .fs-head, .ld-head, .rn-head, .la-head, .ho-head, .wl-head, .ar-head, .gd-head, .rc .fs-head {
+    flex-wrap: wrap; align-items: flex-start; gap: 10px 16px;
+  }
+  .fs-title h1, .ld-head h1, .rn-head h1, .la-head h1, .ho-head h1, .wl-head h1, .ar-head h1, .gd-head h1 {
+    font-size: var(--type-page-title) !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  }
+  .fs-title .label, .ld-head .label, .rn-head .label { white-space: normal; }
+
+  /* content decides heights: no box is squeezed to fit the screen */
+  :is(.fs, .ld, .rn, .la, .ho, .wl, .ar, .gd, .rc) :is(div, section, aside, header, ol, ul, nav) { min-height: auto !important; }
+
+  /* Live run: lanes 2 × 2, events under the board */
+  .rn-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .rn-board { grid-template-rows: 60px auto !important; }
+  .rn-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .rn-feed { height: 360px; }
+  .rn-kpis { gap: 16px; }
+  .rn-kpi-v { font-size: var(--type-entity-title) !important; }
+
+  /* Launch: cards stacked, START between them */
+  .la-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .la-center { padding: 8px 0; }
+  .tc-title { font-size: var(--type-figure) !important; }
+  .tc-kpis { gap: 24px !important; flex-wrap: wrap; justify-content: center; }
+  .tc-v { font-size: var(--type-figure) !important; }
+
+  /* Conversation: lead summary, feed, readiness, facts */
+  .ld-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .ld-left { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px !important; }
+  .ld-left .ld-token { grid-column: 1 / -1; margin-top: 0; }
+  .ld-center { grid-template-rows: 520px auto !important; }
+  .ld-line { max-width: 92% !important; }
+  .ld-tabs { flex-wrap: wrap; }
+
+  /* Foresight: tree full width with a fixed height, verdict under it */
+  .fs-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .fs-main { grid-template-rows: auto 540px !important; }
+  .fs-lines { grid-template-columns: minmax(0, 1fr) !important; }
+  .fs-bubble.reply { grid-column: 1 !important; grid-row: auto !important; }
+  .fs-ghost { grid-column: 1 !important; }
+  .fs-counters { flex-wrap: wrap; gap: 12px 18px !important; }
+  .fs-counter { align-items: flex-start !important; }
+  .fs-counter .v { font-size: var(--type-entity-title) !important; }
+  .fs-verdict { overflow: visible !important; }
+  .fv-hyp-block { display: flex !important; }
+  .sl-row { grid-template-columns: minmax(0, 1fr) !important; gap: 6px !important; }
+
+  /* Receipts: paper, then the side column */
+  .rc-body { grid-template-columns: minmax(0, 1fr) !important; row-gap: 20px; }
+  .rc { --pw: min(600px, calc(100cqw - 72px)); }
+
+  /* Guard: draft, rule and replacement stacked in each row */
+  .gd { --gd-cols: minmax(0, 1fr); --gd-gap: 8px; --gd-px: 14px; }
+  .gd-body { grid-template-rows: auto auto !important; }
+  .gd-table { overflow: visible !important; }
+  .gd-strip { display: none !important; }
+  .gd-row { row-gap: 8px; }
+
+  /* Edge of authority: one column; live cards one per row */
+  .ho-map { grid-template-columns: minmax(0, 1fr) !important; gap: 20px; }
+  .ho-edge-wrap { display: none !important; }
+  .ho-cards { grid-template-columns: minmax(0, 1fr) !important; grid-auto-rows: auto !important; }
+
+  /* Arena: panels one under another */
+  .ar-body { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-template-areas: 'au' 'sl' 'jd' 'ls' 'lg' 'cv' !important; }
+  /* the short-stage layout unwraps .ls into named areas this one-column grid does not have: keep it a block */
+  .ar .ls { display: flex !important; flex-direction: column; }
+  .ar .ls-card, .ar .gt { grid-area: auto !important; }
+
+  /* Proving wall: tiles, then the detail panel */
+  .wl-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .wl-open { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+
+  .fs-card-text { -webkit-line-clamp: 3 !important; }
+  .fs-chip { overflow: visible !important; }
+  .rn-banner { position: relative !important; left: auto !important; bottom: auto !important; transform: none !important; width: auto !important; grid-column: 1 / -1; margin-top: 12px; }
+  .rn-slot, .rn-tok:not(.mini) { height: 48px !important; }
+  .ho-k { white-space: normal !important; }
+  .wl-body > :nth-child(2) { display: none; }
+  .wl-groups { --t: 28px !important; grid-template-columns: repeat(2, calc(var(--t) * 8.2)) !important; row-gap: 18px; }
+  .wl-band-note { display: none !important; }  /* tile detail is a hover aid; on a narrow screen the tiles carry the story */
+
+  /* Proof sections flow instead of filling one screen each */
+  .pf-sec > * { position: relative !important; inset: auto !important; overflow: visible !important; }
+}
