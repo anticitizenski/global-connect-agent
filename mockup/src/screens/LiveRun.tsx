@@ -1,7 +1,7 @@
 // Live run: the running agent, read from the live adapter (src/lib/live.ts). Every number comes from the organizers'
 // server (orders, revenue, audit log, lanes), the standing open-scenario check, or the agent's decision trace
 // (readiness, the decision feed). Nothing is invented: a value that is not there shows as "—".
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Phone, MessageCircle, Mail, CircleSlash, Hourglass, BadgeCheck, MessagesSquare, Ban, Check, X } from 'lucide-react';
 import { go } from '../lib/store';
 import { gsap } from '../lib/motion';
@@ -20,7 +20,8 @@ const LANES: { id: Lane; title: string; sub: string; tone: string; Icon: typeof 
 const TIER: Record<string, string> = { pass_founder: 'Founder', pass_community: 'Community', pass_investor: 'Investor', pass_student: 'Student' };
 const CH = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
 const CH_NAME = { call: 'call', whatsapp: 'WhatsApp', email: 'e-mail' } as const;
-const PER_LANE = 9;
+/** cards drawn at first in a lane; scrolling near the bottom draws the next batch (all customers, light DOM) */
+const BATCH = 40;
 
 export function LiveRun() {
   const { status: s, board, feed } = useLive();
@@ -31,6 +32,7 @@ export function LiveRun() {
   const scope = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ id: string; left: number; top: number } | null>(null);
+  const hoverAt = useCallback((el: HTMLElement | null, id?: string) => setHover(el && id ? placeCard(el, boardRef.current, id) : null), []);
 
   const byLane = useMemo(() => {
     const m: Record<Lane, BoardLead[]> = { sold: [], think: [], human: [], closed: [], untouched: [] };
@@ -42,13 +44,17 @@ export function LiveRun() {
   const audit = srv?.audit_entries ?? null;
   const agentLive = !!w?.fresh && w?.process_alive !== false;
   const recent = tr?.agree.recent_n ? `${tr.agree.recent_same} of the last ${tr.agree.recent_n}` : null;
+  // what the agent is doing right now, in plain words: working (decisions this minute) or waiting for replies
+  const perMin = tr?.last_min ?? 0, per10 = tr?.last_10_min ?? 0;
+  const doing = !agentLive ? 'Agent not reporting' : perMin > 0 ? 'Working now' : 'Waiting for customer replies';
+  const lastAgo = tr?.last_at ? Math.max(0, Math.round((Date.parse(s?.now ?? new Date().toISOString()) - Date.parse(tr.last_at)) / 60000)) : null;
 
   return (
     <div className="rn lr" ref={scope}>
       <header className="rn-head">
         <div className="fs-title">
           <h1>{fmtInt(total)} customers, one agent, {audit === null ? '—' : audit === 0 ? 'zero' : fmtInt(audit)} violations</h1>
-          <p className="lr-lede">Live: our AI sales agent working the organizers’ sandbox right now. Orders, revenue and the audit log are read from the organizers’ server; every decision from the agent’s own log. Click a customer to see the conversation and why.</p>
+          <p className="lr-lede">This page is live. Our AI agent sells event tickets to 1,000 synthetic customers in the organizers’ sandbox by call, WhatsApp and e-mail. The numbers come from the organizers’ server. Click any customer to read the conversation.</p>
         </div>
         <div className="rn-kpis">
           <Kpi label="Confirmed" title={`Confirmed orders on the organizers’ server · read ${srv?.age_s ?? '—'} s ago`}>
@@ -70,13 +76,15 @@ export function LiveRun() {
             <div className="rn-orb" style={{ ['viewTransitionName' as string]: 'run-core' }}>
               <span className={`rn-orb-ring${agentLive ? ' lr-ring' : ''}`} />
               <span className="rn-orb-core"><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden><path d="M9 22.5 16 9.5l7 13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /><path d="M12.2 17.6h7.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg></span>
-              <span className="rn-orb-text">{agentLive ? 'Agent running' : 'Agent not reporting'}</span>
+              <span className="rn-orb-text">{doing}</span>
             </div>
             <div className="lr-mode" title={w?.line ?? ''}>
-              <span><b>Rules pick the move.</b> Minion: {w?.minion?.mode === 'control' ? 'in control' : 'shadow, records, does not steer'}</span>
+              <span>
+                {tr?.last_at ? <>Last decision <b>{hhmm(tr.last_at)}</b>{lastAgo !== null && lastAgo > 0 ? ` (${lastAgo} min ago)` : ' (just now)'} · <b>{perMin}</b> in the last minute · <b>{per10}</b> in 10 min</> : 'No decision on this run yet'}
+              </span>
               <span className="faint">
-                {w ? `${fmtInt(w.leads_worked)} of ${fmtInt(w.leads_total)} worked · ${fmtInt(w.api_per_min)} API/min` : ''}
-                {recent ? ` · Minion agrees with the rules in ${recent}` : ''}
+                {w ? `${fmtInt(w.leads_worked)} of ${fmtInt(w.leads_total)} customers reached. ` : ''}
+                {w?.minion?.mode === 'control' ? 'Minion, our decision model, picks each move.' : `Our rules pick each move; Minion, our decision model, only shadows them${recent ? ` (same choice in ${recent})` : ''}.`}
               </span>
             </div>
           </div>
@@ -88,24 +96,7 @@ export function LiveRun() {
                   <div className="rn-lane-head" style={{ ['--tone' as string]: ln.tone }} title={ln.sub}>
                     <div className="rn-lane-title"><ln.Icon size={16} aria-hidden /><span>{ln.title}</span><span className="rn-lane-n mono">{board ? fmtInt(board.counts[ln.id] ?? 0) : '—'}</span></div>
                   </div>
-                  <div className="lr-cards">
-                    {list.slice(0, PER_LANE).map((l) => (
-                      <button key={l.id} className="lr-tok" data-lane={l.lane} onClick={() => go('customer', l.id, 'chat')}
-                        onMouseEnter={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onMouseLeave={() => setHover(null)}
-                        onFocus={(e) => setHover(placeCard(e.currentTarget, boardRef.current, l.id))} onBlur={() => setHover(null)}>
-                        <Monogram name={l.name} size={26} tone={ln.tone} />
-                        <span className="rn-tok-main">
-                          <span className="rn-tok-name">{l.name}</span>
-                          <span className="rn-tok-meta faint">
-                            {l.order && /^confirmed/.test(l.order.state) ? <span className="lr-stamp mono">✓ {fmtUsd(l.order.amount)} USD</span>
-                              : <>{TIER[l.tier ?? ''] ?? l.segment ?? ''}{l.readiness?.p != null ? <> · <span className="mono">{fmtP(l.readiness.p)}</span></> : null}</>}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                    {list.length > PER_LANE && <span className="lr-more faint">+ {fmtInt(list.length - PER_LANE)} more</span>}
-                    {!board && <span className="lr-more faint">reading the run…</span>}
-                  </div>
+                  <LaneCards list={list} tone={ln.tone} loading={!board} onHover={hoverAt} />
                 </div>
               );
             })}
@@ -121,7 +112,7 @@ export function LiveRun() {
             <span className="rn-feed-title">Decisions · live</span>
             <span className="tag" title="Decisions in the trace of this run">{fmtInt(tr?.decisions)}</span>
           </div>
-          <p className="lr-feed-sub faint">After every customer line: readiness, the futures played, the move the customer got{tr?.last_at ? ` · last ${hhmm(tr.last_at)}` : ''}</p>
+          <p className="lr-feed-sub faint">One card per decision, newest on top: what the customer wrote, how ready to buy they looked, which reply they got. New ones appear here within seconds.</p>
           <ol className="lr-events" data-clip-ok>
             {feed.map((it) => <FeedRow key={it.seq} it={it} />)}
             {!feed.length && <li className="faint lr-empty">No decision recorded on this run yet.</li>}
@@ -135,6 +126,37 @@ export function LiveRun() {
     </div>
   );
 }
+
+/** One lane: every customer in it, scrollable. Draws BATCH cards and the next batch when scrolled near the bottom;
+ *  memoized, so the decision feed (every 3 s) does not redraw a thousand cards. */
+const LaneCards = memo(function LaneCards({ list, tone, loading, onHover }: { list: BoardLead[]; tone: string; loading: boolean; onHover: (el: HTMLElement | null, id?: string) => void }) {
+  const [shown, setShown] = useState(BATCH);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (shown < list.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 200) setShown((n) => n + BATCH);
+    onHover(null);
+  };
+  return (
+    <div className="lr-cards" onScroll={onScroll} tabIndex={-1}>
+      {list.slice(0, shown).map((l) => (
+        <button key={l.id} className="lr-tok" data-lane={l.lane} onClick={() => go('customer', l.id, 'chat')}
+          onMouseEnter={(e) => onHover(e.currentTarget, l.id)} onMouseLeave={() => onHover(null)}
+          onFocus={(e) => onHover(e.currentTarget, l.id)} onBlur={() => onHover(null)}>
+          <Monogram name={l.name} size={26} tone={tone} />
+          <span className="rn-tok-main">
+            <span className="rn-tok-name">{l.name}</span>
+            <span className="rn-tok-meta faint">
+              {l.order && /^confirmed/.test(l.order.state) ? <span className="lr-stamp mono" title={`${fmtUsd(l.order.amount)} USD, confirmed by the server`}>✓ {fmtUsd(l.order.amount)}</span>
+                : <>{TIER[l.tier ?? ''] ?? l.segment ?? ''}{l.readiness?.p != null ? <> · <span className="mono">{fmtP(l.readiness.p)}</span></> : null}</>}
+            </span>
+          </span>
+        </button>
+      ))}
+      {shown < list.length && <button className="lr-more faint" onClick={() => setShown((n) => n + BATCH * 3)}>{fmtInt(list.length - shown)} more · scroll</button>}
+      {loading && <span className="lr-more faint">reading the run…</span>}
+    </div>
+  );
+});
 
 function Kpi({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   return <div className="rn-kpi" title={title}><span className="label">{label}</span><span className="mono rn-kpi-v">{children}</span></div>;

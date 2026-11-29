@@ -360,6 +360,8 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
       server: srv.at ? { ...summarize(srv), fetched_at: new Date(srv.at).toISOString(), age_s: Math.round((Date.now() - srv.at) / 1000), error: srv.error } : { error: srv.error ?? (api.key ? 'loading' : 'GC_API_KEY is not set'), fetched_at: null },
       trace: { file: trace.file ? path.basename(trace.file) : null, bytes: trace.pos, decisions: s.decisions, shadow: s.shadow, control: s.control, last_at: s.last_at,
         agree: { n: s.shadow_with_rules, same: s.agree, recent_n: s.recent.length, recent_same: s.recent.filter(Boolean).length },
+        last_min: trace.feed.filter((x) => Date.now() - Date.parse(x.at) < 60000).length,
+        last_10_min: trace.feed.filter((x) => Date.now() - Date.parse(x.at) < 600000).length,
         predictions: { n: s.outcomes, hit: s.hits } },
       handoffs: { count: handoffs.count, by_kind: handoffs.byKind, last_at: handoffs.items.at(-1)?.at ?? null },
       api: { used_last_min: api.used(), max_per_min: api.max, total: api.total, errors: api.errors },

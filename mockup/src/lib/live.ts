@@ -29,7 +29,7 @@ export interface LiveStatus {
   server: { error: string | null; fetched_at: string | null; age_s?: number; orders?: number; confirmed_orders?: number; confirmed_revenue_usd?: number; leads?: number; audit_entries?: number | null; audit_more?: boolean | null;
     stages?: Record<string, number>; orders_by_tier?: Record<string, number>; orders_by_segment?: Record<string, number>; leads_by_segment?: Record<string, number>;
     seats?: { tier_id: string; price_usd: number | null; available: number; capacity: number; state: string }[] };
-  trace: { file: string | null; decisions: number; shadow: number; control: number; last_at: string | null; agree: { n: number; same: number; recent_n: number; recent_same: number }; predictions: { n: number; hit: number } };
+  trace: { file: string | null; decisions: number; shadow: number; control: number; last_at: string | null; last_min?: number; last_10_min?: number; agree: { n: number; same: number; recent_n: number; recent_same: number }; predictions: { n: number; hit: number } };
   handoffs: { count: number; by_kind: Record<string, number>; last_at: string | null };
   api: { used_last_min: number; max_per_min: number };
 }
