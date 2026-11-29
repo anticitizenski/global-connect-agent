@@ -210,3 +210,18 @@ test('arena 226 negative: a question about e-mail ("e-posta da gelecek mi?") clo
     customer: { whatsapp: ['Merhaba, Investor Pass ne kadar?', 'Bilgileri e-postayla da gönderir misiniz?', C.bye()] } });
   check(r).message('email');
 });
+
+// ---------------------------------------------------------------- 8. "I saw it is sold out" is answered from the server's stock
+// Round 142 (H054): "Investor Pass’ın tükendiğini gördüm. Durum değişirse haber verir misiniz?" got "müsaitlik durumunu
+// doğrulayamıyoruz" while the server had seats (the first triage covered questions, not a stated sold-out claim).
+const EMAIL_INVESTOR = { ...TR_INVESTOR, id: 'lead_ag5', consent: { voice: false, whatsapp: false, email: true } };
+test('arena 142: a sold-out claim is answered from a fresh stock read: a seat is free', async () => {
+  const r = await runScenario({ name: 'sold-out claim', lead: EMAIL_INVESTOR,
+    customer: { email: ['Investor Pass’ın tükendiğini gördüm. Durum değişirse bana e-postayla haber verir misiniz?', C.bye()] } });
+  check(r).said('email', /Şu anda Investor Pass için yer var/).neverSaid(/müsaitlik durumunu[^.]*doğrula/);
+});
+test('arena 142 negative: when the tier is really sold out it is said so, never "a seat is free"', async () => {
+  const r = await runScenario({ name: 'really sold out', lead: EMAIL_INVESTOR, world: { tiers: { pass_investor: { available: 0 } } },
+    customer: { email: ['Investor Pass’ın tükendiğini gördüm. Durum değişirse bana e-postayla haber verir misiniz?', C.bye()] } });
+  check(r).neverSaid(/için yer var/).noOrder();
+});

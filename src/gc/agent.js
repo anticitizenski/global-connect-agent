@@ -203,7 +203,7 @@ const FACT_QUESTIONS = {
 const UNANSWERED_RE = /not been answered|haven't answered|have not answered|didn't answer|did not answer|missed my question|repeat my question|let me repeat|still waiting for an answer|kaçırdınız|tekrar edeyim|cevaplamadınız|yanıtlamadınız|cevap vermediniz|yanıt vermediniz|sorumu (?:cevap|yanıt)/iu;
 const GREETING_ONLY = /^(?:hi|hello|hey|merhaba|selam|iyi günler|good (?:morning|afternoon|evening))\b[^.?!]{0,40}[.!]?$/iu;
 // A question about seats being left ("yer var mı", "yer hâlâ varsa", "iptalden yer açıldı mı", "is there a seat left").
-const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]kendi\s*mi|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out\?/iu;
+const AVAIL_Q_RE = /(?:yer|koltuk|kontenjan)\p{L}*\s+(?:h[âa]l[âa]\s+)?(?:var\s*m[ıi]|varsa|kald[ıi]\s*m[ıi]|a[cç][ıi]ld[ıi]\s*m[ıi]|mevcut\s+mu)|t[üu]ken(?:di|mi[şs]|di[ğg]i\p{L}*)|yer\s+kalma(?:d[ıi]|m[ıi][şs]|d[ıi][ğg][ıi]\p{L}*)|m[üu]sait\s+mi|is\s+there\s+(?:still\s+)?(?:a\s+)?(?:seat|space|spot|room)|any\s+(?:seats?|tickets?|spots?)\s+(?:left|available)|still\s+available\?|sold\s+out|no\s+seats?\s+left|m[üu]saitlik\p{L}*/iu;
 // "Fiyat ne kadar? Bir indirim var mı?": the customer asks what it costs (narrower than PRICE_Q_RE, which also matches
 // the words offer / quote / teklif in any sentence).
 const PRICE_ASK_RE = /fiyat\p{L}*\s+(?:ne\s+kadar|ned[iı]r|kaç)|ne\s+kadar(?!\s+s[üu]r)|kaç\s+(?:para|dolar|usd|lira)|kaça(?!\p{L})|[üu]creti?\s+ne|how\s+much|what(?:'s|\s+is|\s+does)[^.?!]{0,40}(?:price|cost)|\bprice\s*\?|indirim\p{L}*\s+var\s+m[ıi]|(?:any|is\s+there\s+an?y?)\s+discount/iu;
@@ -1809,7 +1809,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
           : avail <= 0 ? (mem.language === 'tr' ? `${name} şu anda tükendi.` : `The ${name} is sold out right now.`) : null;
         if (line && !text.includes(line)) {
           // A drafted "I cannot verify whether a seat is free" contradicts the server: that sentence goes.
-          const doubt = /(?:yer|koltuk|kontenjan|seat|availab|spot)[^.?!]*(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify)|unable\s+to\s+(?:confirm|verify))|(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify))[^.?!]*(?:yer|koltuk|kontenjan|seat|availab|spot)/iu;
+          const doubt = /(?:yer|koltuk|kontenjan|seat|availab|spot|m[üu]sait)[^.?!]*(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify)|unable\s+to\s+(?:confirm|verify))|(?:doğrula(?:ya)?m|teyit\s+edem|cannot\s+(?:confirm|verify)|can't\s+(?:confirm|verify))[^.?!]*(?:yer|koltuk|kontenjan|seat|availab|spot|m[üu]sait)/iu;
           const rest = text.split(/(?<=[.!?])\s+/u).filter(s => !doubt.test(s)).join(' ').trim();
           text = rest ? `${line} ${rest}` : line;
           step(mem, 'availability_answer', { tier_id: tierFor(mem), available: avail > 0 });
