@@ -23,11 +23,14 @@ function DataBadge() {
   }
   const s = l.status;
   const w = s?.watcher;
+  // how old the shown data is (the time the adapter read it); amber after 30 s so a stall is visible, never a blank
+  const age = s?.now ? Math.max(0, Math.round((Date.now() - Date.parse(s.now)) / 1000)) : null;
+  const stale = age !== null && age > 30;
   const agent = !w ? 'agent status unknown' : w.fresh && w.process_alive !== false ? 'agent running' : 'agent not reporting';
   return (
     <span className="data-badges">
       {data.mode === 'live'
-        ? <span className="pill pill-success data-badge" title={w?.line ?? ''}><i className="live-dot" aria-hidden />Live · run {s?.run.run_id?.slice(0, 8) ?? '—'} · {s?.run.kind ?? ''}{w?.hidden ? ' (hidden)' : ''} · {agent}</span>
+        ? <span className={`pill ${stale ? 'pill-warning' : 'pill-success'} data-badge`} title={w?.line ?? ''}><i className="live-dot" aria-hidden />Live · run {s?.run.run_id?.slice(0, 8) ?? '—'} · {s?.run.kind ?? ''}{w?.hidden ? ' (hidden)' : ''} · {stale ? `updated ${age! < 120 ? `${age} s` : `${Math.round(age! / 60)} min`} ago` : agent}</span>
         : <span className="pill pill-warning data-badge">Sample data</span>}
       <Segmented size="sm" className="data-toggle" label="Data source" value={data.mode} onChange={(v) => setDataMode(v)}
         options={[{ value: 'live', label: 'Live' }, { value: 'sample', label: 'Sample' }] as const} />

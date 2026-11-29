@@ -74,23 +74,28 @@ async function getJson<T>(url: string, ms = 8000): Promise<T> {
 }
 
 let started = false;
-/** Start polling once (Shell calls it). status 5 s, feed 3 s, board 30 s (the public copy runs over a thin link);
- *  a failed status flips to sample. */
+/** Start polling once (Shell calls it). status 5 s, feed 3 s, board 30 s. Once live data has arrived the screen
+ *  stays live: a slow or failed answer keeps the last data (the badge shows its age), it never flips to the sample.
+ *  Only a console that never reached the live data falls back to the sample. */
 export function startLive() {
   if (started || typeof window === 'undefined') return;
   started = true;
   let failures = 0; // one slow answer does not flip a live screen to the sample
   const status = async () => {
     try { const s = await getJson<LiveStatus>('/api/live/status', 15000); failures = 0; set({ up: true, status: s, error: null, at: Date.now() }); }
-    catch (e) { failures++; if (failures >= 2 || state.up !== true) set({ up: false, error: String((e as Error).message ?? e) }); }
+    catch (e) {
+      failures++;
+      if (state.status) set({ error: String((e as Error).message ?? e) }); // keep showing the last live data
+      else if (failures >= 2) set({ up: false, error: String((e as Error).message ?? e) });
+    }
   };
   const feed = async () => {
-    if (state.up === false) return;
+    if (state.up === false && !state.status) return;
     try { const f = await getJson<{ seq: number; items: FeedItem[] }>('/api/live/feed?limit=25'); if (f.items.length !== state.feed.length || f.items[0]?.seq !== state.feed[0]?.seq || JSON.stringify(f.items[0]?.outcome) !== JSON.stringify(state.feed[0]?.outcome)) set({ feed: f.items }); }
     catch { /* status decides up/down */ }
   };
   const board = async () => {
-    if (state.up === false) return;
+    if (state.up === false && !state.status) return;
     try { set({ board: await getJson<Board>('/api/live/board', 15000) }); } catch { /* keep the last board */ }
   };
   status().then(() => { feed(); board(); });

@@ -97,7 +97,11 @@ cd /Volumes/KIOXIA/Projects/openai-hackathon/mockup && npm run dev
   конфигурация) «Sent» — ход правил, Minion — предложение, как в `explain.js`. Образец (`Sample`) остался только
   запасным вариантом: переключатель справа вверху и плашка «Sample data · live link offline», когда чтение не отвечает.
 - **Публичная копия** https://muztahtasi.muzdolabi.com: файлы сайта лежат на VPS в `/srv/muztahtasi` (Caddy отдаёт их сам,
-  со сжатием), через туннель идёт только живой JSON `/api/live/*` (gzip, около 3 КБ на ленту). Обновить файлы сайта:
+  со сжатием). Живой JSON (`status`, `feed`, `board`, `handoffs`, `campaign`) Mac сам отправляет на VPS каждые 4 с
+  (`node server/publish.js`, одно постоянное SSH-соединение, файлы заменяются атомарно) — посетители никогда не ждут
+  Mac и сеть площадки; если отправка сорвётся, сайт показывает последний снимок, плашка — его возраст. Через туннель
+  идёт только переписка одного клиента (`/api/live/lead/*`). Страница, получив живые данные, больше не переключается
+  на образец. Обновить файлы сайта:
   `npm run build && rsync -a --delete -e "ssh -i ~/.ssh/muzdolabi_vps_ed25519" dist/ claude@159.195.249.12:/srv/muztahtasi/`.
   Живой JSON — `npm run site` (статический сайт + `/api/live` на 127.0.0.1:4812), SSH-туннель на VPS Netcup (`-R 127.0.0.1:4812:127.0.0.1:4812`, ключ `~/.ssh/muzdolabi_vps_ed25519`),
   на VPS — `/etc/caddy/Caddyfile.d/zz-muztahtasi.active.caddy` (`reverse_proxy 127.0.0.1:4812`), DNS — A-запись
