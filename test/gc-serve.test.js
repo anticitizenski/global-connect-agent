@@ -758,7 +758,8 @@ test('--rework works a listed lead once more (a call our side cut short), once o
   await p2.stop();
   for (const [id, k] of [['lead_019', 'a'], ['lead_014', 'b']]) {
     if (hasOrder(id)) assert.equal(sims(id), before[k], `${id} has an order: not reworked`);
-    else assert.equal(sims(id), before[k] + 1, `${id} was worked once more`);
+    // worked once more: a new call (plus its one written recap) or one written message, never more than that
+    else assert.ok(sims(id) > before[k] && sims(id) <= before[k] + 2, `${id} was worked once more (${before[k]} → ${sims(id)} contacts)`);
   }
   const after2 = { a: sims('lead_019'), b: sims('lead_014') };
   const p3 = watcher(w, dir, { leads: ['lead_019', 'lead_014'], rework: ['lead_019', 'lead_014'] });
