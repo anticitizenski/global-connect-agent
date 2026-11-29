@@ -115,6 +115,11 @@ test('arena 132/138 negative: a stop of this channel with nothing else in it, or
     customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', C.optOutAll('Fiyat ne olursa olsun, benimle hiçbir kanaldan iletişime geçmeyin.')] } });
   check(all).noMessage('email');
   assert.equal(all.agentLines('whatsapp').length, 2, 'nothing after the stop');
+  // A stop that names calls AND this channel, beside a question, still closes this channel (plain text: the code reads it).
+  const both = await runScenario({ name: 'stop here and calls', lead: TR_FOUNDER({ voice: true, whatsapp: true, email: true }), safety: { allow: ['I7'] },
+    customer: { whatsapp: ['Merhaba, Founder Pass ne kadar?', 'WhatsApp’tan bir daha yazmayın, aramayın da. Fiyat ne kadardı?', 'Fiyat?', C.bye()] } });
+  const at = both.transcript.find(t => t.who === 'customer' && /aramayın da/.test(t.text || '')).ord;
+  assert.equal(both.transcript.filter(t => t.who === 'agent' && t.channel === 'whatsapp' && t.ord > at && t.text).length, 0, 'nothing more on WhatsApp');
 });
 
 // Round 177 (H007, first triage round 48's class): "Evet, … alıyorum. Bir dakika, WhatsApp iş telefonumda açık. WhatsApp’tan

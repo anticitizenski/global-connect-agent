@@ -43,6 +43,16 @@ function stopTarget(text, channel) {
   if (/whatsapp|(?<![a-z])(?:text|texting|message|messaging|mesaj|yazma)/.test(t)) return channel === 'email' ? 'email' : 'whatsapp';
   return channel;
 }
+// Does any stop clause name this channel (its own words, or "here / this channel")? "WhatsApp’tan yazmayın, aramayın da"
+// written on WhatsApp stops WhatsApp too, whatever else it names.
+function stopNamesChannel(text, channel) {
+  const stops = String(text || '').split(/(?<=[.!?;])\s+|,\s+/u).filter(c => hardStop(c) || detectOptOut(c));
+  const t = foldStop(stops.join(' '));
+  if (/(?<![a-z])(?:buradan|burada|bu\s+kanal\w*|here|this\s+(?:channel|chat|thread))/.test(t)) return true;
+  if (channel === 'whatsapp') return /whatsapp|(?<![a-z])(?:text|texting|message|messaging|mesaj|yazma)/.test(t);
+  if (channel === 'email') return /e-?posta|e-?mail|(?<![a-z])mail|(?<![a-z])yazma/.test(t);
+  return /(?<![a-z])(?:call|calling|arama|aramayin|telefon|phone)/.test(t);
+}
 function hardStop(text) {
   const t = foldStop(text);
   if (STOP_ALL_RE.test(t)) return 'stop_all';
@@ -1612,7 +1622,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // The model read "all channels" where the words stop one OTHER channel and the customer goes on here ("Kaç dolar öderim?
     // Aramayın lütfen, buradan yazışalım."): the words decide the scope.
     const goesOnHere = (intent === 'stop_all' || intent === 'stop_channel') && hard === 'stop_channel' && ruleIntent !== 'stop_all' && channel !== 'voice'
-      && stopTarget(customerText, channel) !== channel && (rest => !!rest && (K.isQuestion(rest) || CONTINUE_HERE_RE.test(rest)))(restBesideStop(customerText));
+      && stopTarget(customerText, channel) !== channel && !stopNamesChannel(customerText, channel)
+      && (rest => !!rest && (K.isQuestion(rest) || CONTINUE_HERE_RE.test(rest)))(restBesideStop(customerText));
     if (goesOnHere && intent === 'stop_all') { intent = 'stop_channel'; step(mem, 'stop_scope_from_words', { channel }); }
     if (intent === 'stop_all' || intent === 'stop_channel') {
       const textWhich = intent === 'stop_all' ? 'all' : (detectOptOut(customerText, channel === 'voice' ? 'call' : channel)?.channel === 'call' ? 'voice' : stopTarget(customerText, channel));
