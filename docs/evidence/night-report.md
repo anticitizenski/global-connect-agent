@@ -1,5 +1,10 @@
 # Отчёт о ночи 28–29.11.2026
 
+> **Current configuration (for reviewers):** since 29.11 11:19 the hand-written rules choose every move on the judged
+> run and the decision core Minion runs in shadow (it records what it would do). This report also covers the night,
+> when Minion was admitted to control and then taken back; the decision and its reasons are in
+> [../../pitch/HOW-IT-WORKS.md](../../pitch/HOW-IT-WORKS.md), section 4.
+
 Что сделано за ночь перед сдачей, что измерено вживую и что осталось. Таблицы ниже собирает
 `node scripts/night-report.js --write docs/evidence/night-report.md` из записей прогонов; текст вокруг написан руками.
 

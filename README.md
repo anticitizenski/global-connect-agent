@@ -43,7 +43,7 @@ simulation runners in `src/sim`, and `src/live`, `src/seller` and `src/ui`, are 
 | Live fault drills (lost confirm, sold out, opt-out) | one order, no order, silence | [hidden-scenario-drills.md](docs/evidence/hidden-scenario-drills.md) |
 | Possible hidden scenarios, catalogued and turned into tests | 109 + 21 from a reviewer | [CATALOGUE.md](docs/hidden-scenarios/CATALOGUE.md) |
 
-Two findings shaped the work. The bake-off: every model sells the same, so the outcome is set by the agent's order of
+Two findings shaped the work. The bake-off: the models we tried sold about the same in this sandbox (16–17 of 40 personas in the full cells; see the table for the smaller cells and the two configurations not measured), so the outcome is set mostly by the agent's order of
 actions, not by the model's prose. The randomised experiment: in this sandbox the customer decides, not the timing
 of the ask. So the effort went into rules that never break (the Shield), into a decision that can be shown and
 measured (Minion), and into finding failures before the jury does (the arena).

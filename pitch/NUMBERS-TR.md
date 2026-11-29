@@ -32,6 +32,9 @@ Daha sonra, **14:28**'de, ham API yanıtları [docs/evidence/live-2911/](../docs
 | **Tümü** | **1,000** | **663** | **566** | **408** | **304** |
 
 - Ulaşılan müşterilerde satın alma oranı **45.9 %**, "evet" deme oranı 61.5 %.
+- Segment müşteriyi, bilet satın alınanı gösterir: 117 kurucu 107 Founder Pass ve 10 Community Pass, 73 yatırımcı
+  42 Investor Pass ve 31 Community Pass (bütçeleri kendi biletlerinin altındaydı), 50 operatör Community, 64 öğrenci
+  Student aldı (13:54 itibarıyla; toplam 91 Community).
 - Ulaşılmayan 333 operatöre bilerek temas edilmedi: onların bileti (Community) tükenmişti, sunacak bir şey yoktu.
 - 104 müşteri "evet" dedi ama siparişi yok. Bunların 97'sine "tükendi" denildi, çünkü yazılı evetleri yaklaşık
   50 dakika geç yanıtlandı (yazılı mesajlar tek tek işleniyordu). Saat 14:00'te düzeltildi; bkz.

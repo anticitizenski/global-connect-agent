@@ -30,6 +30,9 @@ Later, at **14:28**, the raw API responses were saved in [docs/evidence/live-291
 | **All** | **1,000** | **663** | **566** | **408** | **304** |
 
 - Of the customers reached, **45.9 % bought** and 61.5 % said yes.
+- Segment is the customer, pass is what they bought: 117 founders bought 107 Founder Passes and 10 Community Passes,
+  73 investors bought 42 Investor Passes and 31 Community Passes (their budget was below their own pass), 50
+  operators bought Community, 64 students bought Student (at 13:54; total 91 Community).
 - The 333 operators not reached were not contacted on purpose: their pass (Community) was sold out, so there was
   nothing to offer them.
 - 104 customers said yes and have no order. 97 of them were told "sold out" because their written yes was answered
