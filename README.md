@@ -2,7 +2,7 @@
 
 🇹🇷 Türkçe: [Nasıl çalışır](pitch/HOW-IT-WORKS-TR.md) · [Rakamlar](pitch/NUMBERS-TR.md) · [Tek sayfalık teknik açıklama](docs/ONE-PAGER-TR.md)
 
-Hackathon entry, YC Ayı Hackathonu (QNBEYOND, Istanbul, 28–29.11.2026). Team: Max, Selim, Fedor and Katerina.
+**Team Muzdolabi** (Max, Selim, Fedor, Katerina) · Global Diaspora AI Sales Challenge, YC Ayı Hackathonu (QNBEYOND, Istanbul, 28–29.11.2026).
 
 The agent sells tickets for the fictional event "Girişimciler Global Connect 2027" to synthetic customers in the
 organizers' sandbox. It calls the customer (an AI-to-AI text call), follows up on WhatsApp or e-mail, asks the server
