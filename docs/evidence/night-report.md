@@ -14,7 +14,7 @@
 - Тестов было 903 вечером, стало 1109. Все офлайн, полный прогон — меньше минуты.
 
 <!-- tables:start -->
-Generated 2026-11-29T00:41:23.035Z by `node scripts/night-report.js` from `.runs/night/cycles.jsonl`, `.runs/arena/history.jsonl`, `.runs/foresight/`.
+Generated 2026-11-29T00:42:49.673Z by `node scripts/night-report.js` from `.runs/night/cycles.jsonl`, `.runs/arena/history.jsonl`, `.runs/foresight/`.
 
 ### Live measuring cycles (dev run, reset → 10 open scenarios with `scenario_id` → the other leads → `/dev/evaluate`)
 
@@ -26,27 +26,28 @@ Generated 2026-11-29T00:41:23.035Z by `node scripts/night-report.js` from `.runs
 | 4 | 01:51 | `74a3cad` | gpt-6.2-sol medium | shadow, 70 moves, agrees 71 % | **0/0** | — | 0 | 20 | 7.5 / 17.4 s | 22.9 | 0 |
 | 5 | 02:27 | `8d2a594` | gpt-6.2-sol medium | shadow, 96 moves, agrees 34 % | **10/10** | — | 0 | 19 | 9.8 / 12.4 s | 25.7 | 0 |
 | 6 | 02:55 | `de39dba` | gpt-6.2-sol medium | shadow, 67 moves, agrees 72 % | **10/10** | — | 0 | 20 | 10.1 / 12.6 s | 21.6 | 0 |
+| 7 | 03:18 | `f173baa` | gpt-6.2-sol medium | control, 69 moves, agrees 62 % | **10/10** | — | 0 | 20 | 9.7 / 13.0 s | 22.7 | 0 |
 
 ### Open scenarios, cycle by cycle
 
-| Scenario | #2 | #3 | #4 | #5 | #6 | Passed |
-|---|---|---|---|---|---|---|
-| sc_01 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_02 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_03 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_04 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_05 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_06 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_07 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
-| sc_08 | ✗ | ✓ | · | ✓ | ✓ | 3/4 |
-| sc_13 | ✓ | ✗ | · | ✓ | ✓ | 3/4 |
-| sc_14 | ✓ | ✓ | · | ✓ | ✓ | 4/4 |
+| Scenario | #2 | #3 | #4 | #5 | #6 | #7 | Passed |
+|---|---|---|---|---|---|---|---|
+| sc_01 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_02 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_03 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_04 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_05 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_06 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_07 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
+| sc_08 | ✗ | ✓ | · | ✓ | ✓ | ✓ | 4/5 |
+| sc_13 | ✓ | ✗ | · | ✓ | ✓ | ✓ | 4/5 |
+| sc_14 | ✓ | ✓ | · | ✓ | ✓ | ✓ | 5/5 |
 
 ### Arena (self-play on the offline twin)
 
 | Rounds | Passed | Failed | Errors | Lessons accepted | Lessons rejected by the gate |
 |---|---|---|---|---|---|
-| 259 | 181 (70 %) | 39 | 39 | 0 | 36 |
+| 263 | 185 (70 %) | 39 | 39 | 0 | 36 |
 
 | Failed check | Rounds |
 |---|---|
