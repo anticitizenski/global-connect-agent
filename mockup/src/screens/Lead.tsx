@@ -8,6 +8,7 @@ import { TURNS, type Line, type Stamp } from '../data/story';
 import { Monogram } from '../components/ui';
 import { WhyPanel, WhySilence } from './WhyPanel';
 import { readinessModel, fmtDelta, type RV } from './readiness/model';
+import { sampleTurn } from '../data/sampleTurn';
 import './lead.css';
 
 const CH_ICON = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
@@ -66,16 +67,20 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
   const panel = true;
   const scope = useRef<HTMLDivElement>(null);
   // TEST: which decision turn the side panel explains (null = panel closed, the facts show)
-  const [why, setWhy] = useState<number | null>(open && 'turn' in open ? open.turn : null);
+  // which agent reply the side panel explains (its line id); null = panel closed, the facts show
+  const [why, setWhy] = useState<string | null>(open && 'turn' in open ? (story.lines.find((l) => l.by === 'agent' && l.turn === open.turn)?.id ?? null) : null);
   // "Why silence": a small card in the right column (replaces the old Silence page)
   const stopLine = story.lines.find((l) => l.stamps?.some((x) => x.kind === 'consent'));
   const [silence, setSilence] = useState<string | null>(open && 'silence' in open ? (stopLine?.en ?? stopLine?.text ?? '') : null);
-  const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.by === 'agent' && l.turn === why);
-  const sideOpen = silence !== null || (why !== null && !!TURNS[why]);
+  const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.id === why);
+  const sideOpen = silence !== null || whyLine >= 0;
   const answering = whyLine > 0 ? [...story.lines.slice(0, whyLine)].reverse().find((l) => l.by === 'customer') : undefined;
   const feedRef = useRef<HTMLDivElement>(null);
   const fw = useWidth(feedRef);
   const rv = useMemo(() => readinessModel(story), [story]);
+  // the recorded decision for this reply, or a sample built from the story (labelled "sample" in the panel)
+  const whyTurn = useMemo(() => (whyLine < 0 ? null : typeof story.lines[whyLine].turn === 'number' ? TURNS[story.lines[whyLine].turn!] : sampleTurn(rv, whyLine)), [whyLine, story, rv]);
+  const whySample = whyLine >= 0 && typeof story.lines[whyLine].turn !== 'number';
   const steps = useMemo(() => {
     const out: Step[] = [];
     story.lines.forEach((l, i) => {
@@ -180,7 +185,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
   const last = rv.series.length - 1;
 
   return (
-    <div className={`ld is-panel${(why !== null && TURNS[why]) || silence !== null ? ' has-side' : ''}`} ref={scope}>
+    <div className={`ld is-panel${sideOpen ? ' has-side' : ''}`} ref={scope}>
       <header className="ld-head">
         <div className="fs-title">
           <h1>{story.title}</h1>
@@ -251,7 +256,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
                           {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
                           {i === 0 && <Divider ch={l.ch} id={l.id} first />}
                           {l.ghost && <Ghost line={l} />}
-                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? (t) => { setSilence(null); setWhy(t); } : undefined} onSilence={(q) => { setWhy(null); setSilence(q); }} />
+                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? (id) => { setSilence(null); setWhy(id); } : undefined} onSilence={(q) => { setWhy(null); setSilence(q); }} />
                         </Fragment>
                       );
                     })}
@@ -264,7 +269,7 @@ function LeadView({ story, open }: { story: Story; open?: Open }) {
 
         {/* the facts stay mounted (their reveal already played); the side panel covers them while it is open */}
         <div className="ld-side">
-        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} initialStep={open && 'turn' in open && open.turn === why ? open.step : undefined} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : null}
+        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && whyTurn ? <WhyPanel turn={whyTurn} sample={whySample} initialStep={open && 'turn' in open && story.lines[whyLine]?.turn === open.turn ? open.step : undefined} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : null}
         <aside className={`ld-right panel${sideOpen ? ' is-hidden' : ''}`}>
           <div className="ld-right-head">
             <span className="label">Known at decision time</span>
@@ -350,9 +355,10 @@ function Ghost({ line }: { line: Line }) {
   );
 }
 
-function Bubble({ line, lens, storyKey, addon, onWhy, onSilence }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (turn: number) => void; onSilence?: (quote: string) => void }) {
+function Bubble({ line, lens, storyKey, addon, onWhy, onSilence }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (lineId: string) => void; onSilence?: (quote: string) => void }) {
   const lang = langOf(line.text);
   const turn = line.by === 'agent' && typeof line.turn === 'number' ? TURNS[line.turn] : null;
+  const canWhy = line.by === 'agent' && !!onWhy;
   const blocked = turn?.foresight.candidates.find((c) => c.blocked);
   const stopped = line.stamps?.some((s) => s.kind === 'consent');
   return (
@@ -369,15 +375,15 @@ function Bubble({ line, lens, storyKey, addon, onWhy, onSilence }: { line: Line;
         {line.en && line.en !== line.text && <p className="ld-en">{line.en}</p>}
       </div>
       {addon}
-      {(line.ghost || turn || stopped || line.stamps) && (
+      {(line.ghost || turn || canWhy || stopped || line.stamps) && (
         <div className="ld-foot">
           {line.ghost && (
             <span className={`ld-pred ${line.ghost.hit ? 'hit' : 'miss'}`} title={line.ghost.hit ? `Predicted: “${line.ghost.intent}”` : 'The prediction missed'}>
               {line.ghost.hit ? <Check size={12} strokeWidth={3} aria-hidden /> : <X size={12} strokeWidth={3} aria-hidden />}{line.ghost.hit ? 'predicted' : 'missed'}
             </span>
           )}
-          {turn && (
-            <button className="why-btn" title={`Why this reply · ${turn.foresight.n_futures} futures played`} onClick={() => (onWhy ? onWhy(line.turn!) : go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer'))}>
+          {(canWhy || turn) && (
+            <button className="why-btn" title={turn ? `Why this reply · ${turn.foresight.n_futures} futures played` : 'Why this reply'} onClick={() => (onWhy ? onWhy(line.id) : go('customer', storyKey, line.turn === 0 ? 'grow' : 'offer'))}>
               <GitBranch size={13} aria-hidden />Why
             </button>
           )}

@@ -135,3 +135,5 @@
 .wv-note b { color: var(--color-muted); }
 .wc-concl { font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-muted); }
 .wc-concl b { color: var(--color-ink); }
+
+.wp-sample { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--color-selected); font-size: 12px; font-weight: 500; color: var(--color-muted); vertical-align: 2px; }

@@ -36,7 +36,7 @@ function useStepTimeline(build: (tl: gsap.core.Timeline) => void, onDone: () => 
   }, deps);
 }
 
-export function WhyPanel({ turn, answering, onClose, initialStep }: { turn: Turn; answering: string; onClose: () => void; initialStep?: number }) {
+export function WhyPanel({ turn, answering, onClose, initialStep, sample = false }: { turn: Turn; answering: string; onClose: () => void; initialStep?: number; sample?: boolean }) {
   // opened on a given step (an old address, the presenter): show that step, no auto-play
   const [step, setStep] = useState(initialStep ?? 0);
   const [auto, setAuto] = useState(initialStep === undefined);
@@ -59,7 +59,7 @@ export function WhyPanel({ turn, answering, onClose, initialStep }: { turn: Turn
   return (
     <aside className="wp panel" ref={root} aria-label="Why this reply">
       <header className="wp-head">
-        <span className="wp-title">Why this reply</span>
+        <span className="wp-title">Why this reply{sample && <span className="wp-sample" title="Illustrative values built from this conversation; the live Minion trace replaces them">sample</span>}</span>
         <button className="wp-x" onClick={onClose} aria-label="Close"><X size={16} aria-hidden /></button>
       </header>
       <p className="wp-answering" title={answering}>“{answering}”</p>
