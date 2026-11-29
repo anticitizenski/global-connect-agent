@@ -70,6 +70,12 @@ function noNeedChannels(text) {
   const of = w => (/^(?:arama|aranma|telefon|call|phone|ring)/.test(w) ? 'voice' : /^(?:whatsapp|mesaj|text|message)/.test(w) ? 'whatsapp' : 'email');
   for (const m of t.matchAll(NEED_TR)) out.add(of(m[1]));
   for (const m of t.matchAll(NEED_EN)) out.add(of(m[1]));
+  // "E-postayı kapattım", "e-posta bildirimlerini kapattım", "I turned off e-mail": the customer closed that channel on
+  // their side. Nothing more goes there in this conversation (the server's consent stays the authority for opening one).
+  const OFF_TR = /(?<![a-z])(whatsapp\w*|mesaj\w*|e-?posta\w*|mail\w*)\s+(?:\w+\s+)?(?:kapattim|kapattik|kapali|devre\s+disi\s+biraktim|iptal\s+ettim)/gu;
+  const OFF_EN = /(?:turned|switched)\s+off\s+(?:my\s+|the\s+)?(e-?mails?|whatsapp|messages)|(e-?mails?|whatsapp)\s+(?:notifications?\s+)?(?:is\s+|are\s+)?(?:now\s+)?(?:turned\s+off|switched\s+off|disabled)/gu;
+  for (const m of t.matchAll(OFF_TR)) out.add(of(m[1]));
+  for (const m of t.matchAll(OFF_EN)) out.add(of(m[1] || m[2]));
   return [...out];
 }
 // A pure closing line ("Teşekkürler, görüşürüz.", "Thanks, goodbye.") needs no answer on a written channel.
@@ -1861,6 +1867,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // open, a follow-up task, no pressure). Only an actual refusal or stop said in words stays a "no".
     else if (intent === 'no' && !hard && ruleIntent !== 'no' && B.deferralNotDecline(text)) { intent = 'later'; step(mem, 'deferral_not_refusal', {}); }
     else if (intent === 'yes' && !isUnconditionalYes(text, 'yes')) intent = conditionalIn(text) ? 'yes_if' : 'other';
+    // "Evet, başvurumu iletin." on an approval tier: a yes to filing the application, not to buying (no words of buying).
+    // It files the eligibility request (the review-request rule in respond()); the purchase waits for its own yes.
+    if (intent === 'yes' && F.REVIEW_REQ_RE.test(text) && !BUY_WISH_RE.test(text) && !mem.order && needsApproval(mem, mem.quote?.tier_id ?? tierFor(mem))) {
+      intent = 'other'; step(mem, 'yes_to_application_only', {});
+    }
     const yes = intent === 'yes';
     // A hold waits only for this customer's yes: any other answer releases it, so no hold is left dangling.
     if (mem.openHold && !mem.order && !yes) { await ops.releaseHold(mem, mem.openHold, 'no_yes_after_hold'); mem.openHold = null; }

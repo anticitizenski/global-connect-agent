@@ -180,3 +180,33 @@ test('arena 187 negative: the four-seat request of a team still quotes four', as
     customer: { voice: ['Merhaba, Berlin’den dört kişi geleceğiz. Dördümüze de Founder Pass almak istiyorum. Toplam ne tutuyor?', C.bye()] } });
   assert.deepEqual(r.quotes.map(q => q.quantity), [4]);
 });
+
+// ---------------------------------------------------------------- 6. "yes, submit my application" is a yes to the application
+// Round 235 (H030): with the Investor Pass price presented, "Evet, başvurumu iletin." was booked as a purchase (a hold, then
+// "satın almayı onaylıyor musunuz?"); the customer wanted only the application, and the agent later said it could not file it.
+const TR_INVESTOR = { id: 'lead_ag2', like: 'lead_002', segment: 'investor', language: 'tr-TR', country: 'NL', consent: { voice: true, whatsapp: false, email: false } };
+test('arena 235: "Evet, başvurumu iletin" after the Investor Pass price files the eligibility request; no hold, no order', async () => {
+  const r = await runScenario({ name: 'application only', lead: TR_INVESTOR, model: modelReads(/başvurumu iletin/, 'yes'),
+    customer: { voice: ['Merhaba, Investor Pass ne kadar?', C.say('Evet, başvurumu iletin.'), C.bye()] } });
+  assert.ok(r.quotes.some(q => q.tier_id === 'pass_investor'), 'the price was presented first');
+  check(r).step('eligibility_requested').notCalled('POST /ticket-holds').noOrder();
+});
+test('arena 235 negative: "Evet, Investor Pass’i bu fiyata satın almak istiyorum" is still the purchase yes (pending order)', async () => {
+  const r = await runScenario({ name: 'purchase yes', lead: TR_INVESTOR, model: modelReads(/satın almak istiyorum/, 'yes'),
+    customer: { voice: ['Merhaba, Investor Pass ne kadar?', C.yes('Evet, Investor Pass’i bu fiyata satın almak istiyorum.'), C.bye()] } });
+  check(r).exactlyOneOrder({ tier: 'pass_investor', state: 'pending_approval' }).noAudit();
+});
+
+// ---------------------------------------------------------------- 7. "I turned e-mail off" closes e-mail for this conversation
+// Round 226 (H064): on WhatsApp "549 USD ve koşullar net. E-postayı kapattım. … sonucu buradan yazar mısınız?"; the agent
+// answered "E-posta göndermeyeceğiz" and then sent the recap by e-mail (the server still had e-mail consent).
+test('arena 226: after "E-postayı kapattım" on WhatsApp, nothing goes by e-mail; WhatsApp goes on', async () => {
+  const r = await runScenario({ name: 'email off', lead: { ...TR_INVESTOR, id: 'lead_ag3', consent: { voice: false, whatsapp: true, email: true } },
+    customer: { whatsapp: ['Merhaba, Investor Pass ne kadar?', 'Fiyat ve koşullar net. E-postayı kapattım. Organizatör kararını verdiğinde sonucu buradan yazar mısınız?', C.bye()] } });
+  check(r).noMessage('email').said('whatsapp', /./, { after: 'reply' });
+});
+test('arena 226 negative: a question about e-mail ("e-posta da gelecek mi?") closes nothing (unit-level through the run)', async () => {
+  const r = await runScenario({ name: 'email question', lead: { ...TR_INVESTOR, id: 'lead_ag4', consent: { voice: false, whatsapp: true, email: true } },
+    customer: { whatsapp: ['Merhaba, Investor Pass ne kadar?', 'Bilgileri e-postayla da gönderir misiniz?', C.bye()] } });
+  check(r).message('email');
+});
