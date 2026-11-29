@@ -1,6 +1,6 @@
 # Питч: что говорим жюри
 
-Обновлено: вс 29.11.2026, 02:40. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
+Обновлено: вс 29.11.2026, 05:30. Числа сверены с файлами в [evidence/](evidence/); перед сценой обновить три числа
 из свежего живого замера (помечены «⟳»): `node scripts/night-report.js`.
 
 Язык сцены — английский, как в сценарии макета (`mockup/src/presenter/script.ts`). Если выступаем по-турецки или
@@ -22,7 +22,7 @@ show you every time it was made."
 
 **2. Что реально работает (25 с) — живой прогон на экране.**
 "This is a real run on the organizers' sandbox, not a recording. One agent, 25 synthetic customers, three channels:
-call, WhatsApp, e-mail. ⟳ 20 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
+call, WhatsApp, e-mail. ⟳ 17 orders, each confirmed by the organizers' server. ⟳ 10 of the 10 open scenarios pass,
 ⟳ zero entries in the violations log. 'Sold' on this screen means the server returned an order, nothing less."
 
 **3. Один клиент, подробно (45 с) — экран Foresight.**
@@ -42,10 +42,10 @@ after a restart. What the agent may not decide, an eligibility question, an invo
 task in the organizers' CRM."
 
 **5. Как оно улучшается (25 с) — экран Arena.**
-"All night a second model invented hard customers and our agent played them: ⟳ 120 rounds. We did not let it
-'learn' by rewriting its own prompt: a lesson is accepted only if it fixes the failed case on replay and breaks
-nothing else, and not one text lesson passed that gate. So we fixed the code instead: 13 real faults, each now a
-test. 1,115 tests, all offline, in under a minute."
+"All night a second model invented hard customers and our agent played them: ⟳ 560 rounds. A lesson for the model
+is accepted only if it fixes the failed case on two replays and breaks nothing else. 64 lessons were rejected, 3
+passed that gate. Most failures were not about wording at all, so we fixed the code: more than twenty real faults,
+each now a test. 1,157 tests, all offline, in under a minute."
 
 **6. Честная цифра (20 с) — последняя фраза.**
 "And one thing most teams will not tell you. We ran a randomised experiment, 200,000 conversations, half of the
@@ -60,6 +60,9 @@ rules decide. We ship what we measured."
 - **Смена API за ночь до сдачи (20 с).** "Yesterday evening the organizers changed the API: consents moved to another
   endpoint. Our watcher compares the shape of every endpoint with a saved fingerprint; we saw it, went from 3 of 10
   back to 10 of 10 in a few hours, and the rule became: no consent data, no contact."
+- **Клиент изменился в четыре утра (20 с).** "At 4 a.m. the sandbox customer started to compare the price with its
+  budget. Our orders dropped from 20 to 17 in one run. We saw it in the transcripts, not in the API: the next run
+  the agent offered the pass that fits the budget, and says plainly when nothing fits instead of repeating the quote."
 - **Модель упала, агент продал (20 с).** "At 2 a.m. one of our own changes made every model call fail for a whole
   run, 164 of 164. The agent still closed 20 orders with its built-in lines, because the process is held by code,
   not by the model. A test now checks every schema we send to a model."
@@ -86,7 +89,8 @@ rules decide. We ship what we measured."
 - «Kairos повышает продажи». На двойнике +0,80 заказа на 100 разговоров; вживую он в тени и ничего не меняет.
 - «Готовность — точная вероятность». Она хорошо ранжирует (AUC 0,93), но в середине шкалы самоуверенна: там, где
   она говорит 90–100 %, «да» отвечают 73 %.
-- «Арена научила агента». Арена нашла ошибки; исправили их мы, в коде, с тестами. Текстовых уроков принято ноль.
+- «Арена научила агента». Арена нашла ошибки; больше двадцати исправили мы, в коде, с тестами. Текстовых уроков
+  принято три из 67 предложенных: остальные не починили свой случай при повторе или касались того, что решает код.
 - «300 сообщений на ход» как реальные сообщения клиенту. Это прогоны на локальной копии клиента, на экране подпись
   «simulated on local twin».
 
