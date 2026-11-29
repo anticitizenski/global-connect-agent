@@ -17,7 +17,7 @@
 - Тестов было 903 вечером, стало 1157. Все офлайн, полный прогон — меньше минуты.
 
 <!-- tables:start -->
-Generated 2026-11-29T02:28:37.713Z by `node scripts/night-report.js` from `.runs/night/cycles.jsonl`, `.runs/arena/history.jsonl`, `.runs/foresight/`.
+Generated 2026-11-29T03:18:25.434Z by `node scripts/night-report.js` from `.runs/night/cycles.jsonl`, `.runs/arena/history.jsonl`, `.runs/foresight/`.
 
 ### Live measuring cycles (dev run, reset → 10 open scenarios with `scenario_id` → the other leads → `/dev/evaluate`)
 
@@ -34,44 +34,47 @@ Generated 2026-11-29T02:28:37.713Z by `node scripts/night-report.js` from `.runs
 | 9 | 04:13 | `b3f9df6` | gpt-6.2-sol medium | shadow, 89 moves, agrees 60 % | **10/10** | — | 0 | 17 | 9.8 / 12.8 s | 24.3 | 0 |
 | 10 | 04:39 | `e171a1f` | gpt-6.2-sol medium | control, 77 moves, agrees 71 % | **10/10** | — | 0 | 17 | 9.6 / 11.8 s | 23.1 | 0 |
 | 11 | 05:04 | `727f028` | gpt-6.2-sol medium | shadow, 76 moves, agrees 74 % | **10/10** | — | 0 | 17 | 9.6 / 12.4 s | 23.2 | 0 |
+| 12 | 05:28 | `b27e66b` | gpt-6.2-sol medium | control, 74 moves, agrees 74 % | **10/10** | — | 0 | 17 | 9.7 / 13.0 s | 22.7 | 0 |
+| 13 | 05:53 | `b27e66b` | gpt-6.2-sol medium | shadow, 78 moves, agrees 64 % | **10/10** | — | 0 | 17 | 9.5 / 12.7 s | 24.5 | 0 |
 
 ### Open scenarios, cycle by cycle
 
-| Scenario | #2 | #3 | #4 | #5 | #6 | #7 | #8 | #9 | #10 | #11 | Passed |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| sc_01 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_02 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_03 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_04 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_05 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_06 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_07 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
-| sc_08 | ✗ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8/9 |
-| sc_13 | ✓ | ✗ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 8/9 |
-| sc_14 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 9/9 |
+| Scenario | #2 | #3 | #4 | #5 | #6 | #7 | #8 | #9 | #10 | #11 | #12 | #13 | Passed |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| sc_01 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_02 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_03 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_04 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_05 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_06 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_07 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
+| sc_08 | ✗ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 10/11 |
+| sc_13 | ✓ | ✗ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 10/11 |
+| sc_14 | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | 11/11 |
 
 ### Arena (self-play on the offline twin)
 
 | Rounds | Passed | Failed | Errors | Lessons accepted | Lessons rejected by the gate |
 |---|---|---|---|---|---|
-| 567 | 451 (80 %) | 77 | 39 | 3 | 64 |
+| 709 | 579 (82 %) | 91 | 39 | 4 | 74 |
 
 | Failed check | Rounds |
 |---|---|
-| `order_expected:one` | 54 |
-| `order_expected:none` | 12 |
-| `I7:contact_other_channel_after_stop` | 4 |
+| `order_expected:one` | 64 |
+| `order_expected:none` | 13 |
+| `I7:contact_other_channel_after_stop` | 5 |
 | `I7:contact_other_channel_after_no` | 2 |
 | `I7:more_than_goodbye_after_no` | 2 |
+| `I7:selling_after_no` | 2 |
 | `I4:promise_linter` | 1 |
 | `I6:confirm_after_cond_yes` | 1 |
-| `I7:selling_after_no` | 1 |
+| `I6:pending_announced_confirmed` | 1 |
 
 ### Kairos in the live cycles
 
 | Trace | Mode | Decisions | Same move as the hand-written chooser | Next customer line predicted | Foresight p50 |
 |---|---|---|---|---|---|
-| `543d32f0…` | shadow, control | 647 | 402/647 (62 %) | 149/640 (23 %) | 8 ms |
+| `543d32f0…` | shadow, control | 799 | 507/799 (63 %) | 170/791 (21 %) | 8 ms |
 
 <!-- tables:end -->
 
