@@ -6,7 +6,7 @@ import { useScene } from '../lib/mock';
 import { STORIES, langOf, type Story } from '../data/stories';
 import { TURNS, type Line, type Stamp } from '../data/story';
 import { Monogram } from '../components/ui';
-import { WhyPanel } from './WhyPanel';
+import { WhyPanel, WhySilence } from './WhyPanel';
 import { readinessModel, fmtDelta, type RV } from './readiness/model';
 import './lead.css';
 
@@ -45,6 +45,8 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
   const scope = useRef<HTMLDivElement>(null);
   // TEST: which decision turn the side panel explains (null = panel closed, the facts show)
   const [why, setWhy] = useState<number | null>(null);
+  // "Why silence": a small card in the right column (replaces the old Silence page)
+  const [silence, setSilence] = useState<string | null>(null);
   const whyLine = why === null ? -1 : story.lines.findIndex((l) => l.by === 'agent' && l.turn === why);
   const answering = whyLine > 0 ? [...story.lines.slice(0, whyLine)].reverse().find((l) => l.by === 'customer') : undefined;
   const feedRef = useRef<HTMLDivElement>(null);
@@ -215,7 +217,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
                           {prev && prev.ch !== l.ch && <Divider ch={l.ch} id={l.id} />}
                           {i === 0 && <Divider ch={l.ch} id={l.id} first />}
                           {l.ghost && <Ghost line={l} />}
-                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? setWhy : undefined} />
+                          <Bubble line={l} lens={story.lens} storyKey={story.key} onWhy={panel ? (t) => { setSilence(null); setWhy(t); } : undefined} onSilence={(q) => { setWhy(null); setSilence(q); }} />
                         </Fragment>
                       );
                     })}
@@ -226,7 +228,7 @@ function LeadView({ story, panel = false }: { story: Story; panel?: boolean }) {
           </div>
         </section>
 
-        {panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
+        {silence !== null ? <WhySilence quote={silence} consent={{ ...story.lead.consent, call: false }} onClose={() => setSilence(null)} /> : panel && why !== null && TURNS[why] ? <WhyPanel turn={TURNS[why]} answering={answering?.en ?? answering?.text ?? ''} onClose={() => setWhy(null)} /> : (
         <aside className="ld-right panel">
           <div className="ld-right-head">
             <span className="label">Known at decision time</span>
@@ -312,7 +314,7 @@ function Ghost({ line }: { line: Line }) {
   );
 }
 
-function Bubble({ line, lens, storyKey, addon, onWhy }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (turn: number) => void }) {
+function Bubble({ line, lens, storyKey, addon, onWhy, onSilence }: { line: Line; lens?: 'language'; storyKey: string; addon?: React.ReactNode; onWhy?: (turn: number) => void; onSilence?: (quote: string) => void }) {
   const lang = langOf(line.text);
   const turn = line.by === 'agent' && typeof line.turn === 'number' ? TURNS[line.turn] : null;
   const blocked = turn?.foresight.candidates.find((c) => c.blocked);
@@ -343,7 +345,7 @@ function Bubble({ line, lens, storyKey, addon, onWhy }: { line: Line; lens?: 'la
               <GitBranch size={13} aria-hidden />Why
             </button>
           )}
-          {stopped && <button className="why-btn" title="Why silence" onClick={() => go('customer', storyKey, 'silent')}><GitBranch size={13} aria-hidden />Why</button>}
+          {stopped && <button className="why-btn" title="Why silence" onClick={() => (onSilence ? onSilence(line.en ?? line.text) : go('customer', storyKey, 'silent'))}><GitBranch size={13} aria-hidden />Why</button>}
           {line.stamps?.map((s) => {
             const Icon = STAMP_ICON[s.kind];
             return (

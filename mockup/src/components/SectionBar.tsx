@@ -13,7 +13,7 @@ const STORIES = [
 ] as const;
 const VIEWS = [
   { value: 'chat', label: 'Conversation' }, { value: 'panel', label: 'Panel (test)' }, { value: 'grow', label: 'Futures' }, { value: 'converge', label: 'Compare' },
-  { value: 'chosen', label: 'Reply' }, { value: 'offer', label: 'Offer' }, { value: 'silent', label: 'Silence' }, { value: 'receipt', label: 'Receipt' },
+  { value: 'chosen', label: 'Reply' }, { value: 'offer', label: 'Offer' }, { value: 'receipt', label: 'Receipt' },
 ] as const;
 const PROOF = [
   { value: 'guard', label: 'Rules' }, { value: 'authority', label: 'Edge of authority' }, { value: 'arena', label: 'Arena' }, { value: 'wall', label: '140 scenarios' },
@@ -35,7 +35,7 @@ export function SectionBar({ route }: { route: Route }) {
         <>
           <Segmented label="Customer" options={STORIES} value={route.state as never} onChange={(v) => go('customer', v, route.arg)} />
           <span className="secbar-sep" aria-hidden />
-          <Segmented label="View" options={VIEWS} value={(route.arg ?? 'chat') as never} onChange={(v) => go('customer', v === 'silent' ? 'optout' : v === 'receipt' && route.state === 'think' ? 'sold' : route.state, v)} />
+          <Segmented label="View" options={VIEWS} value={(route.arg ?? 'chat') as never} onChange={(v) => go('customer', v === 'receipt' && route.state === 'think' ? 'sold' : route.state, v)} />
         </>
       )}
       {route.screen === 'proof' && (
