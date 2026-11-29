@@ -24,6 +24,10 @@ fi
 # (hard rule H10, the closed conversation). It stays in shadow because a clean live run with the refitted Minion
 # deciding could not be measured without resetting the dev run that holds the sales.
 CONC="${GC_CONCURRENCY:-3}"
+# GC_BASE: the model route. codex (default) = the ChatGPT subscription through the Codex CLI, about 10 s per answer;
+# an OpenAI-compatible URL (https://api.openai.com/v1) = the paid API, 2–4 s per answer, metered against LLM_BUDGET_USD in
+# .env and switched back to the subscription automatically when that budget is used up.
+BASE="${GC_BASE:-codex}"
 DECIDER="${GC_DECIDER:-shadow}"
 export LLM_CONCURRENCY="${LLM_CONCURRENCY:-$CONC}"
 # The repo is on an external disk. When that disk drops out and comes back (29.11, twice in three minutes), a process
@@ -37,9 +41,9 @@ while true; do
   fi
   mkdir -p .runs/serve
   echo $$ > .runs/serve/loop.pid
-  echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD), decider $DECIDER ---" >> .runs/serve/watch.out
+  echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD), decider $DECIDER, model route $BASE ---" >> .runs/serve/watch.out
   /opt/homebrew/bin/node src/gc/serve.js --decider "$DECIDER" --lessons src/gc/minion/lessons.json \
-    --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
+    --base "$BASE" --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
     --max-outbound 10 --grace 60 --evaluate-dev ${=GC_EXTRA} >> .runs/serve/watch.out 2>&1 &
   pid=$!
   echo $pid > .runs/serve/watch.pid          # the watcher itself (SIGTERM goes here), not a wrapper
