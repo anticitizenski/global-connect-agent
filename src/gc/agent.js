@@ -3569,6 +3569,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     try { return await handleEventInner(ev); } catch (err) {
       const leadId = ev?.data?.lead_id || ev?.lead_id || null;
       if (leadId) step(memoryFor(leadId), 'error', { code: err?.code ?? null, message: String(err?.message || err).slice(0, 300) });
+      // The server could not be reached (network, 5xx): the message is forgotten as "seen", so the watcher's retry of the
+      // event is answered. Whether an answer already went out is checked on the server first (alreadyAnswered).
+      const status = Number(err?.status);
+      const msgId = ev?.data?.message_id || ev?.payload?.message_id || null;
+      if (leadId && msgId && (status === 0 || status >= 500 || /NETWORK|TIMEOUT|UNAVAILABLE/.test(String(err?.code || '')))) memoryFor(leadId).seenMessages?.delete(msgId);
       return { lead_id: leadId, action: 'error', stopped_reason: 'error', error: { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 300) } };
     }
   }

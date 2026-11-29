@@ -105,29 +105,35 @@ test('watcher: a reset that happened while the watcher was down is seen at resta
 // seen ("last_event_sequence 7142 < 7145 already seen"). It was taken for an organizer reset: the state file was
 // archived, every memory dropped and six open conversations ended in errors. A reset shortens the log for good; an
 // answer that is a moment behind does not.
-function staleStates(w, pick) {
+// Installed BEFORE the watcher is created (its client keeps the fetch it was created with); set ctl.pick later.
+function staleStates(w) {
   const inner = w.fetch;
   let n = 0;
+  const ctl = { pick: () => null, served: 0 };
   w.fetch = async (url, init = {}) => {
+    const pick = ctl.pick;
     const res = await inner(url, init);
     if (String(init.method || 'GET').toUpperCase() !== 'GET' || !/\/runs\/[^/]+\/state(?:\?|$)/.test(String(url))) return res;
     const body = JSON.parse(await res.text());
     const seq = pick(n++, Number(body.last_event_sequence));
-    if (seq !== null) body.last_event_sequence = seq;
+    if (seq !== null) { body.last_event_sequence = seq; ctl.served++; }
     return new Response(JSON.stringify(body), { status: res.status, headers: res.headers });
   };
+  return ctl;
 }
 
 test('watcher: a run state that is a few events behind the event feed is not a reset', async () => {
   const w = H.world({ kind: 'dev', runId: 'run_stale_state' });
   const dir = H.tmpDir();
+  const ctl = staleStates(w);
   const p = H.watcher(w, dir, { leads: ['lead_019', 'lead_014'] });
   assert.ok((await p.runOnce()).ok);
   assert.ok((await p.runOnce()).ok);
   const before = w.outbound('lead_019').length + w.outbound('lead_014').length;
-  staleStates(w, (i, real) => Math.max(0, real - 3)); // every answer three events behind
+  ctl.pick = (i, real) => Math.max(0, real - 3); // every answer three events behind
   assert.ok((await p.runOnce()).ok);
   assert.ok((await p.runOnce()).ok);
+  assert.ok(ctl.served > 0, 'the stale answers reached the watcher');
   assert.deepEqual(p.lines.filter(l => /RUN RESET/.test(l)), []);
   assert.deepEqual(fs.readdirSync(dir).filter(n => /\.reset-/.test(n)), [], 'the state file was archived for a reset that did not happen');
   assert.equal(w.outbound('lead_019').length + w.outbound('lead_014').length, before, 'a customer was contacted again');
@@ -141,11 +147,13 @@ test('watcher and agent: one answer that looks like an emptied log is checked by
   for (const blip of [false, true]) {
     const w = H.world({ kind: 'dev', runId: `run_blip_${blip}` });
     const dir = H.tmpDir();
+    const ctl = staleStates(w);
     const p = H.watcher(w, dir, { leads: ['lead_019', 'lead_014'] });
     assert.ok((await p.runOnce()).ok);
-    if (blip) staleStates(w, i => (i % 2 === 0 ? 0 : null));
+    if (blip) ctl.pick = i => (i % 2 === 0 ? 0 : null);
     assert.ok((await p.runOnce()).ok);
     assert.ok((await p.runOnce()).ok);
+    if (blip) assert.ok(ctl.served > 0, 'the blips reached the watcher');
     assert.deepEqual(p.lines.filter(l => /RUN RESET/.test(l)), [], `blip ${blip}`);
     assert.deepEqual(fs.readdirSync(dir).filter(n => /\.reset-/.test(n)), []);
     assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);

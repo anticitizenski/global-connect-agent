@@ -804,6 +804,14 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const seq = Number(ev?.sequence);
     if (Number.isFinite(seq) && seq > (c.state.events.max_sequence || 0)) c.state.events.max_sequence = seq;
     const res = await onEventInner(c, ev);
+    // The agent could not answer because the API was unreachable (network, 5xx, after the client's own retries): the
+    // event is NOT marked handled. The pump keeps its cursor and offers it again on the next drain, so a customer is not
+    // left without an answer across a restart because of an outage (reviewer finding, 29.11). Before an answer goes out,
+    // the agent checks the server for one already sent, so a retry never answers twice.
+    if (ACTING_EVENT.test(String(ev?.event_type || ev?.type || '')) && res && res.action === 'error' && apiUnreachable(res)) {
+      record(c, { lead: res.lead_id ?? null, action: 'event_retry_later', event_id: ev?.event_id ?? null, ...(res.error || {}) });
+      throw refusal('EVENT_RETRY', `event ${ev?.event_id} not answered: the API was unreachable; it is offered again`);
+    }
     // An event the agent may have answered is persisted as handled right away, not at the end of the page: a crash
     // later in the same page must not make the next process answer it a second time.
     const type = String(ev?.event_type || ev?.type || '');
@@ -846,6 +854,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const res = ACTING_EVENT.test(type) ? await withLock(c, leadId, () => c.agent.handleEvent(ev)) : await c.agent.handleEvent(ev);
     if (type === 'message.received' && !L.done) { L.done = true; L.reason = 'inbound_first'; saveState(c); }
     record(c, { lead: leadId, action: 'event_handled', type, result: res?.action ?? null, ...(res?.error ? { error: res.error } : {}) });
+    return res;
   }
 
   async function peekEvents(c) {

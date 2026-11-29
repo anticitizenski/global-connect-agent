@@ -677,3 +677,33 @@ test('written messages of different customers are answered side by side; each ex
   assert.deepEqual(w.twin.state.audit.filter(a => a.kind === 'blocked_contact'), []);
   await p2.stop();
 });
+
+// Reviewer finding, 29.11: an inbound message the agent could not answer because the API was down was still saved as
+// handled, so the customer stayed unanswered across restarts. Now it is offered again until it is answered, once.
+test('a written message that cannot be answered during an outage is answered once the API is back, exactly once', async () => {
+  const w = world({ kind: 'hidden', runId: 'run_outage_inbound' });
+  const dir = tmpDir();
+  // (the wrapper is installed before the watcher: its client keeps the fetch it was created with)
+  let down = false;
+  const inner = w.fetch;
+  w.fetch = async (url, init = {}) => {
+    const post = String(init.method || 'GET').toUpperCase() === 'POST' && /\/messages$/.test(new URL(String(url)).pathname);
+    if (down && post) return new Response(JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'down', retryable: true } }), { status: 503, headers: { 'content-type': 'application/json' } });
+    return inner(url, init);
+  };
+  const p = watcher(w, dir, { leads: ['lead_019'], concurrency: 2 });
+  assert.ok((await p.runOnce()).ok);
+  const before = w.outbound('lead_019').length;
+  down = true;
+  w.twin.inbound('lead_019', 'whatsapp', 'Merhaba, Founder Pass fiyatı ne kadar?');
+  const inboundEv = w.twin.state.events.find(e => e.event_type === 'message.received' && e.lead_id === 'lead_019');
+  await p.runOnce();
+  await p.runOnce();
+  assert.equal(w.outbound('lead_019').length, before, 'nothing went out while the API was down');
+  assert.ok(!(readState(dir, 'run_outage_inbound').events.seen || []).includes(inboundEv.event_id), 'the unanswered message was not saved as handled');
+  down = false;
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  assert.equal(w.outbound('lead_019').length, before + 1, 'answered once the API is back, exactly once');
+  await p.stop();
+});

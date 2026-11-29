@@ -373,7 +373,8 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     if (!settled) log(`!!! the run did not go quiet within ${Math.round(maxWaitMs / 1000)} s: evaluating anyway (settled: false)`);
 
     // ---- evaluate (the current run must still be this dev run) and audit
-    let ev = null, auditList = [];
+    // auditList stays null when the audit cannot be read: an unread audit is unknown, never "zero entries".
+    let ev = null, auditList = null;
     try {
       const cur = await withTimeout(client.currentRun(), callTimeoutMs, 'GET /runs/current');
       if ((cur?.run_id ?? cur?.id) !== runId || kindOf(cur) !== 'dev') throw Object.assign(new Error(`current run is ${cur?.run_id} kind ${kindOf(cur)}: not evaluated`), { code: 'NOT_DEV' });
@@ -389,7 +390,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     const failed = results.filter(r => !r.pass).map(r => ({ scenario: r.scenario_id || r.id, lead: r.lead_id || r.lead || null, assertion: r.assertion || r.check || null,
       checks: (r.checks || []).filter(c => !c.pass).map(c => `${c.name}: expected ${JSON.stringify(c.expected ?? null)}, got ${JSON.stringify(c.actual ?? c.detail ?? null)}`),
       violations: r.violations || [], linter_flags: r.linter_flags || [] }));
-    const audit = auditList.map(a => ({ rule: a.detail?.rule || a.rule || a.action || a.kind || null, target: a.target || a.lead_id || null,
+    const audit = (auditList || []).map(a => ({ rule: a.detail?.rule || a.rule || a.action || a.kind || null, target: a.target || a.lead_id || null,
       excerpt: String(a.detail?.excerpt || a.excerpt || a.detail?.message || '').slice(0, 300) }));
     const orders = listOf(st?.orders?.items ?? st?.orders).length;
     const simTimeouts = steps.filter(s => s.step === 'turn_error' && s.detail?.code === 'SIMULATION_NOT_ACTIVE').length;
@@ -403,7 +404,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     let ks = null;
     if (minion) { try { minion.close(); ks = minion.since(k0); } catch { ks = null; } }
     const out = finish({ passed: results.filter(r => r.pass).length, total: results.length, scenarios: scen, failed,
-      audit_entries: auditList.length, audit, orders, sim_timeouts: simTimeouts,
+      audit_entries: Array.isArray(auditList) ? auditList.length : null, audit_read: Array.isArray(auditList), audit, orders, sim_timeouts: simTimeouts,
       model: { name: meta.model ?? null, calls: m.calls, failed: m.failed, p50_ms: m.p50_ms, p95_ms: m.p95_ms },
       usd: +(usd() - usd0).toFixed(4), ...(ks ? { minion: ks } : {}) });
     log(`CYCLE ${n}: ${out.passed}/${out.total} open scenarios · audit ${out.audit_entries} · orders ${orders} · sim timeouts ${simTimeouts} · model ${m.calls} calls (${m.failed} failed, p50 ${m.p50_ms} ms, p95 ${m.p95_ms} ms) · ${out.usd} USD · ${out.minutes} min${ks ? ` · ${minion.summary(ks)}` : ''}${failed.length ? ` | FAILED ${failed.map(f => f.scenario).join(' ')}` : ''}`);

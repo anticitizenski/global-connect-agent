@@ -60,11 +60,20 @@ function show(conv, out = console.log) {
     out(`        readiness: ${bar(R.p)} ${pct(R.prev)} → ${pct(R.p)}   (asks when at or above ${pct(R.threshold)})`);
     const cands = (F.candidates || []).filter(c => !c.blocked).map(c => `${(MOVE[c.move] || c.move).toLowerCase()}: buys in ${pct(c.outcomes?.buy)} of futures`);
     if (cands.length) out(`        looked ahead: ${F.n_futures} futures, ${F.n_messages} simulated messages, ${F.ms} ms on the local customer model → ${cands.join(' · ')}`);
-    out(`        move:      ${MOVE[D.move] || D.move}${r.legacy_move && r.legacy_move !== D.move ? `   (the hand-written rules would: ${(MOVE[r.legacy_move] || r.legacy_move).toLowerCase()})` : ''}`);
-    out(`        why:       ${D.reason}`);
+    // The move the customer actually got. In shadow mode the hand-written rules choose it and Minion's choice is only
+    // recorded; in control mode Minion's choice is the one executed. The line never shows a recorded proposal as done.
+    const shadow = r.mode !== 'control';
+    const executed = shadow ? (r.legacy_move || D.move) : D.move;
+    const differs = r.legacy_move && r.legacy_move !== D.move;
+    out(`        move:      ${MOVE[executed] || executed}   (${shadow ? 'chosen by the hand-written rules' : 'chosen by Minion'})`);
+    if (differs) out(`        ${shadow ? 'Minion would: ' : 'rules would:  '}${(MOVE[shadow ? D.move : r.legacy_move] || (shadow ? D.move : r.legacy_move)).toLowerCase()}`);
+    out(`        ${shadow ? 'Minion: ' : 'why:    '}   ${D.reason}`);
     const o = conv.slice(i + 1).find(x => x.kind === 'outcome' && x.turn === r.turn);
     const pred = r.prediction?.next_customer_en || r.prediction?.next_customer;
-    if (pred) out(`        expected next: "${String(pred).replace(/\s+/g, ' ').slice(0, 110)}"${o ? `  → customer actually: ${o.actual_label}${o.hit ? ' ✓' : ' ✗'}` : ''}`);
+    // A prediction is checked against the customer's answer only when the move it was made for is the move the customer
+    // got; on a turn where Minion was overruled the answer says nothing about Minion's move.
+    const checkable = executed === D.move;
+    if (pred && checkable) out(`        expected next: "${String(pred).replace(/\s+/g, ' ').slice(0, 110)}"${o ? `  → customer actually: ${o.actual_label}${o.hit ? ' ✓' : ' ✗'}` : ''}`);
     else if (o) out(`        customer then: ${o.actual_label}`);
     out('');
   }
