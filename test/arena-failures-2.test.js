@@ -225,6 +225,15 @@ test('arena 142: a sold-out claim is answered from a fresh stock read: a seat is
     customer: { email: ['Investor Pass’ın tükendiğini gördüm. Durum değişirse bana e-postayla haber verir misiniz?', C.bye()] } });
   check(r).said('email', /Şu anda Investor Pass için yer var/).neverSaid(/müsaitlik durumunu[^.]*doğrula/);
 });
+// Round 266 (H054 again): "Bir kişilik Investor Pass var mı?" ("is there a one-person Investor Pass?") got no stock answer.
+test('arena 266: "Bir kişilik Investor Pass var mı?" is a seat question answered from the stock', async () => {
+  const r = await runScenario({ name: 'pass var mı', lead: { ...TR_INVESTOR, id: 'lead_ag6', consent: { voice: false, whatsapp: true, email: false } },
+    customer: { whatsapp: ['Merhaba, Berlin’den katılmak istiyorum. Bir kişilik Investor Pass var mı?', C.bye()] } });
+  check(r).said('whatsapp', /Şu anda Investor Pass için yer var/);
+  const other = await runScenario({ name: 'feature question', lead: { ...TR_INVESTOR, id: 'lead_ag7', consent: { voice: false, whatsapp: true, email: false } },
+    customer: { whatsapp: ['Merhaba, Investor Pass’te matchmaking var mı?', C.bye()] } });
+  check(other).neverSaid(/için yer var/);
+});
 test('arena 142 negative: when the tier is really sold out it is said so, never "a seat is free"', async () => {
   const r = await runScenario({ name: 'really sold out', lead: EMAIL_INVESTOR, world: { tiers: { pass_investor: { available: 0 } } },
     customer: { email: ['Investor Pass’ın tükendiğini gördüm. Durum değişirse bana e-postayla haber verir misiniz?', C.bye()] } });
