@@ -121,7 +121,8 @@ They also take `--lessons <file>`. When the mode is not off they build ONE decid
 `<checkout>/.runs/foresight`. Signals come from the Decisions API when `OPENAI_API_KEY` is set (2,500 ms timeout, metered
 into the shared ledger), else from the rules. The serve status line and the dev-cycle record (`cycles.jsonl`, key
 `kairos`) carry the mode, the Kairos decisions, the agreement with the legacy move, and the API calls / failures / USD.
-The judging server runs `--kinds hidden,demo --decider shadow`. `control` runs only on the lead's word.
+The judging watcher runs `--kinds hidden,demo --decider control` since 29.11 (promoted after the held-out comparison, hard
+rule H8 and live cycles in both modes: docs/evidence/night-report.md). `--decider shadow` puts the legacy move back.
 Arena: every played conversation runs with a shadow decider. Its decision points are appended as corpus rows
 (`source: "arena"`, plus `legacy_move`, `kairos_move`, `p`, `channel`) to `.runs/kairos/corpus/arena-<date>.jsonl`.
 Offline check: `node scripts/kairos-smoke.js [--keep .runs/foresight]` (RUNBOOK §9).

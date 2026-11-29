@@ -10,22 +10,25 @@ from server quotes. Consent comes only from the server. No real person and no re
 **Shipped code: `src/gc/` only.** `src/live`, `src/seller`, the old stack in `src/sim` and `src/ui` are earlier
 experiments and are not shipped.
 
-## Results so far
+## Results
 
 | What | Result | Source |
 |---|---|---|
-| 10 open scenarios, live sandbox, agent v1 (28.11 18:33) | 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json) |
-| Same, after the organizers changed the lead API (21:52, before our migration) | 3 / 10, 0 violations: the agent found no consent and stayed silent | [open-scenarios-2152-before-api-migration.json](docs/evidence/open-scenarios-2152-before-api-migration.json) |
-| Same, after the migration (22:27) | 8 / 10; causes and fixes in progress | [docs/STATUS.md](docs/STATUS.md) |
-| Tests (offline, against a local twin of the sandbox) | 903 green | `npm test` |
+| 10 open scenarios, live sandbox, morning of 29.11 | **10 / 10 in twelve measuring cycles in a row**, zero entries in the violations log | [night-report.md](docs/evidence/night-report.md) |
+| Orders in a run of 25 synthetic customers | 18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
+| The road there, same 10 scenarios | 10 / 10 (28.11 18:33) → 3 / 10 right after the organizers changed the lead API, zero violations: no consent data, no contact → 8 / 10 → 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json), [before migration](docs/evidence/open-scenarios-2152-before-api-migration.json) |
+| Tests (offline, against a local twin of the sandbox) | 1,161 green, under a minute | `npm test` |
+| Self-play arena, about 770 rounds overnight | pass rate 77 % → 85 % → 94 % as the failures it found were fixed in code (more than twenty, each with a test) | [night-report.md](docs/evidence/night-report.md) |
+| Decision core on 20,000 held-out simulated conversations | +0.80 orders per 100 against the hand-written move selection (95 % CI +0.65 … +0.95), zero safety violations | [kairos-policy-comparison.md](docs/evidence/kairos-policy-comparison.md) |
+| What actually decides a sale (200,000 conversations, half of the moves chosen by coin) | the customer: 54 % of the variance; the move: 0.9 % | [kairos-what-matters.md](docs/evidence/kairos-what-matters.md) |
 | Seller model bake-off: 4 models × all effort levels on 40 personas | every model wins the same 17 of 40; 8.92 USD | [model-bakeoff-v2.md](docs/evidence/model-bakeoff-v2.md) |
-| Live rehearsal on 65 personas | 40 % of 60 pilot conversations won, 0 audit entries | [rehearsal-report.md](docs/evidence/rehearsal-report.md) |
-| Offline fuzzing of the safety layer | about 1.33 million conversations | [fuzz-report.md](docs/evidence/fuzz-report.md) |
 | Live fault drills (lost confirm, sold out, opt-out) | one order, no order, silence | [hidden-scenario-drills.md](docs/evidence/hidden-scenario-drills.md) |
 | Possible hidden scenarios, catalogued and turned into tests | 109 + 21 from a reviewer | [CATALOGUE.md](docs/hidden-scenarios/CATALOGUE.md) |
 
-The bake-off result matters: the sandbox customer is a keyword automaton, so the outcome is set by the agent's
-order of actions, not by the model's prose. That is why the work went into the decision logic below.
+Two findings shaped the work. The bake-off: every model sells the same, so the outcome is set by the agent's order of
+actions, not by the model's prose. The randomised experiment: in this sandbox the customer decides, not the timing
+of the ask. So the effort went into rules that never break (the Shield), into a decision that can be shown and
+measured (Kairos), and into finding failures before the jury does (the arena).
 
 ## How to run
 
@@ -33,10 +36,12 @@ Node 24 or newer, no npm dependencies. Keys live in `.env` (never in git): `GC_A
 model key.
 
 ```sh
-npm test                                   # all tests, offline, no keys needed
-node src/gc/serve.js --dry                 # read-only: what the agent would do on the current run
-node scripts/live10.js 10                  # dev cycle: reset the DEV run → agent for 10 min → /dev/evaluate
-node scripts/night-loop.js --until 08:00   # the same cycle on a schedule (dev run only)
+npm test                                        # all tests, offline, no keys needed
+node src/gc/serve.js --dry                      # read-only: what the agent would do on the current run
+node scripts/dev-cycle.js --once --decider control --lessons src/gc/kairos/lessons.json
+                                                # one measuring cycle on the DEV run: reset → 10 open scenarios → the other
+                                                # customers → /dev/evaluate (refuses any run that is not a dev run)
+node scripts/night-report.js                    # the tables of docs/evidence/night-report.md from the run records
 ```
 
 The watcher `src/gc/serve.js` is the agent for a judged run: it notices the hidden run, works every lead once and
@@ -44,19 +49,24 @@ then answers incoming events. Exactly one watcher may run for the whole team. In
 
 ## Kairos, the decision core (in five lines)
 
-1. **Shield** — hard guards that nothing can override: consent from the server, prices from quotes, one order, every sentence checked.
-2. **Sensor** — each customer line becomes named signals ("asks price", "defers", "conditional yes"…), via the OpenAI Decisions API with a rule fallback.
-3. **Readiness** — a logistic regression gives one number: the probability that an ask made now gets an unconditional yes. It is calibrated and reported.
-4. **Foresight** — Monte-Carlo futures on a customer model learned from logs: ask when asking now is worth more than waiting.
-5. **Arena** — self-play against an adversarial customer; a new version is promoted only if it is not worse on held-out scenarios.
+1. **Shield** — hard rules that nothing can override: consent from the server, prices from quotes, one order after an unconditional yes, every outgoing sentence checked, eight rules on which moves are legal at all.
+2. **Sensor** — each customer line becomes 19 named signals ("asks price", "defers", "conditional yes"…), via the OpenAI Decisions API with a rule fallback.
+3. **Readiness** — fitted weights give one number: how likely an ask made now gets an unconditional yes. Measured on persona families it never saw (AUC 0.93); it ranks well and is over-confident in the middle of the scale, and we say so.
+4. **Foresight** — about 300 short futures per move on a customer model counted from data, in 6–10 ms: ask when asking now is worth more than the best way of waiting.
+5. **Arena** — a second model invents hard customers; every failure is replayed and becomes either a code fix with a test or a written reason why the agent was right.
 
-Built tonight, in shadow mode first. Details and what is honest to claim: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+On the judged run Kairos decides the move (`--decider control`), inside the Shield. It was promoted through a gate:
+held-out simulations, one failure turned into a hard rule, live runs in both modes on the same customers. One flag
+(`--decider shadow`) puts the hand-written selection back. Details and what is honest to claim:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Map of the docs
 
 | File | What it is |
 |---|---|
-| [docs/STATUS.md](docs/STATUS.md) | The single state page: what works now, tonight's checklist, who runs what (Russian) |
+| [docs/PITCH.md](docs/PITCH.md), [docs/DEMO.md](docs/DEMO.md) | What we say to the jury and the order of the demo |
+| [docs/evidence/night-report.md](docs/evidence/night-report.md) | The night before submission: every live measurement, every fix, every incident (Russian) |
+| [docs/STATUS.md](docs/STATUS.md) | The single state page: what works now, the checklist, who runs what (Russian) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kairos on one page, for the jury |
 | [AGENTS.md](AGENTS.md) | Rules for every coding agent in this repo |
 | [TEAM.md](TEAM.md) | The team's inbox: requests, server task queue, organizers' answers (Russian) |
