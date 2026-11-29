@@ -705,7 +705,9 @@ test('keyword customer: the second "you missed my question" triggers a factual a
   ]);
   const out = await makeAgent(w, llm).workLead('lead_014');
   assert.match(llm.requests[2].messages.at(-1).content, /not answered: "Uçak ve otel dahil mi\?"/);
-  assert.match(w.said()[3], /Uçak, otel ve vize bilete dahil değil|bilet kapsamı dışındadır/);
+  // First miss: the model is asked (it may hear a stop), the words come from our data. Second miss: no model at all.
+  assert.match(w.said()[2], /Uçak, otel ve vize bilete dahil değil|bilet kapsamı dışındadır/);
+  assert.match(w.said()[3], /Uçak, otel ve vize bilete dahil değil|bilet kapsamı dışındadır|dahil değil/);
   assert.equal(llm.requests.length, 4, 'no model call for the emergency answer');
   assert.ok(out.steps.some(s => s.step === 'emergency_answer'));
 });
@@ -720,7 +722,10 @@ test('an opt-out inside a "you missed my question" line stops the call instead o
   ]);
   const out = await makeAgent(w, llm).workLead('lead_014');
   assert.ok(!out.steps.some(s => s.step === 'emergency_answer'), 'no canned answer after a stop');
-  assert.ok(!w.said().some(x => /dahil değil/.test(x)), 'the selling answer was never sent');
+  // The first "you missed my question" (no stop in it) gets the factual sentence from our data; the line with the stop
+  // gets nothing: three agent lines in all (greeting, first reply, the factual answer), none after the stop.
+  assert.match(w.said()[2], /dahil değil/, 'the first miss is answered from data');
+  assert.equal(w.said().length, 3, `nothing is said after the stop: ${JSON.stringify(w.said())}`);
   assert.equal(w.count('sendMessage'), 0, 'no follow-up on any channel after the stop');
   const { hardStop } = require('../src/gc/agent');
   assert.equal(hardStop('Do not call me again, please.'), 'stop_channel');

@@ -93,13 +93,19 @@ test('decider: rule value_table picks a clearly better move and keeps the legacy
   assert.equal(typeof d.observe, 'function');
 });
 
-test('rewind fork: restating the quote sells, closing with a written follow-up loses the low-patience customer (persona 7)', async () => {
+// Until 29.11 09:30 the second branch lost this customer ("not interested"). Since the agent answers the first "you
+// missed my question" from its own data, it recovers: the wrong move now costs one of the customer's two chances (the
+// customer has to repeat the objection), not the sale. The fork shows that difference, and the test pins it.
+test('rewind fork: restating the quote sells at once; closing with a written follow-up costs a repeated objection, then the agent recovers (persona 7)', async () => {
   const { rewindFork } = require('../src/gc/kairos/rewind');
   const r = await rewindFork({ lead: 'lead_014', persona: 7, fork: 'price_objection_close' });
   assert.ok(r, 'the fork is reached');
   assert.deepEqual(r.branches.map(b => b.move), ['quote', 'follow_up']);
   assert.equal(r.branches[0].outcome, 'ordered');
-  assert.ok(!['ordered', 'pending_approval'].includes(r.branches[1].outcome), r.branches[1].outcome);
+  const firstCustomer = b => (b.rest || []).find(x => x.by === 'customer')?.text || '';
+  assert.ok(!/Tekrar edeyim|kaçırdınız|missed my question|not been answered/.test(firstCustomer(r.branches[0])), 'the quote is accepted as an answer');
+  assert.match(firstCustomer(r.branches[1]), /Tekrar edeyim|kaçırdınız|missed my question|not been answered/, 'the close is a miss: the customer repeats the objection');
+  assert.equal(r.branches[1].outcome, 'ordered', 'the agent recovers with the data answer');
   assert.match(r.prefix[r.prefix.length - 1].text_en, /price feels a bit high/);
   assert.ok(r.legal_moves.includes('follow_up') && r.legacy_move === 'quote');
 });

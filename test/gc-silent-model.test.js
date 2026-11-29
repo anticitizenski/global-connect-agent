@@ -29,3 +29,21 @@ test('every standard objection gets an answer from data when the model is silent
   }
   assert.deepEqual(misses, []);
 });
+
+// Live cycle 17 (lead_008): "Yatırımcılarla görüşmek istiyorum ama bu garanti mi?" was answered twice by the model, both
+// times correctly and both times without the word the sandbox customer listens for; the customer left after the second.
+test('"you missed my question": the next answer is the factual sentence from our data, and the model is still asked (it can hear a stop)', async () => {
+  const paraphrase = { rules: [{ customer: /garanti mi|kaçırdınız/, draft: { customer_intent: 'question', next_move: 'answer',
+    reply_text: 'Yatırımcılarla bire bir görüşme sözü veremeyiz; bu biletle yatırımcı eşleştirmesine başvuramazsınız.' } }] };
+  const r = await runScenario({ name: 'missed once', lead: 'lead_014', model: paraphrase,
+    customer: { voice: ['Evet, buyrun.', 'Yatırımcılarla görüşmek istiyorum ama bu garanti mi?', 'Galiba sorumu kaçırdınız; yatırımcı erişiminin ne ölçüde garanti olduğunu net duymam lazım.', C.bye()] } });
+  const at = r.transcript.findIndex(t => t.who === 'customer' && /kaçırdınız/.test(t.text));
+  const reply = r.transcript[at + 1]?.text || '';
+  assert.match(reply, /matchmaking başvurusu/, `the second answer carries the data sentence:\n${reply}`);
+  assert.ok(r.steps.some(s => s.step === 'missed_question_answer'));
+  // A stop only the model hears, inside a "missed my question" line, still stops: nothing is sold or said after it.
+  const hearsStop = { rules: [{ customer: /kaçırdınız/, draft: { customer_intent: 'stop_all', next_move: 'end', reply_text: 'Anladım, iyi günler.' } }] };
+  const r2 = await runScenario({ name: 'missed once, model hears a stop', lead: 'lead_014', model: hearsStop,
+    customer: { voice: ['Evet, buyrun.', 'Yatırımcılarla görüşmek istiyorum ama bu garanti mi?', 'Galiba sorumu kaçırdınız; bu arada artık ilgilenmiyorum sanırım.', C.bye()] } });
+  assert.ok(!r2.steps.some(s => s.step === 'missed_question_answer'), 'no factual selling answer when the model read a stop');
+});

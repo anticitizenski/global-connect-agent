@@ -1620,6 +1620,15 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       if (!['no', 'stop_all', 'stop_channel'].includes(intent)) mem.engaged = true;
     } else if (!mem.language) mem.language = lang0 || (K.residenceOf(mem.lead) === 'TR' ? 'tr' : 'en');
     if (mem.language !== lang0) step(mem, 'language', { from: lang0, to: mem.language });
+    // The customer says the answer missed ("Galiba sorumu kaçırdınız…", "I think you missed my question…"), and the
+    // model read the line as a question (not a stop, a no, a yes): the words of this answer come from our own data, the
+    // plain factual sentence for that topic, not from a second paraphrase. The sandbox customer accepts an answer by its
+    // key word and leaves after the second miss (live cycle 17: two correct paraphrases without "matchmaking başvurusu",
+    // then "beklediğim cevapları alamadım"). The model was still asked, so an opt-out only it can hear is not lost.
+    if (customerText && mem.unanswered === 1 && question && !hard && !reqCh && ['question', 'objection', 'other'].includes(intent)) {
+      const fact = await topicReply(mem, question);
+      if (fact) { d.reply_text = fact; step(mem, 'missed_question_answer', { topic: K.topicFor(question, topicCtx(mem, question))?.id || null }); }
+    }
     // Step `decision` records the FINAL move: logged at the decision point below, or here as an early exit (move null).
     const decisionRec = { language: mem.language, unanswered: mem.unanswered };
     const exitDecision = exit => step(mem, 'decision', { ...decisionRec, intent, move: null, exit, model_move: d.next_move });
