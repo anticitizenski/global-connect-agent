@@ -2,12 +2,15 @@
 // each customer line carrying the readiness the agent computed after it (decision trace), each agent reply
 // carrying its decision ("Why" opens the side panel with the futures Minion played). Drawn by Max's LeadView.
 import { useEffect, useState } from 'react';
-import { fetchLead, moveLabel, fmtUsd, fmtP, hhmm, type LeadDetail, type RawDecision } from '../lib/live';
+import { fetchLead, setLastLead, moveLabel, fmtUsd, fmtP, hhmm, type LeadDetail, type RawDecision } from '../lib/live';
+import { go } from '../lib/store';
+import { ArrowLeft } from 'lucide-react';
 import { currentTimeline } from '../lib/mock';
 import { toTurn } from '../data/live';
 import type { Line, Stamp, Turn, Ch } from '../data/story';
 import type { Story, Fact } from '../data/stories';
 import { LeadView } from './Lead';
+import './liverun.css';
 
 const TIER: Record<string, string> = { pass_founder: 'Founder Pass', pass_community: 'Community Pass', pass_investor: 'Investor Pass', pass_student: 'Student Pass' };
 const VERDICT: Record<string, { label: string; tone: string; note: string }> = {
@@ -126,13 +129,19 @@ export function buildStory(d: LeadDetail): Story | null {
 
 export function LiveLead({ id }: { id: string }) {
   const [d, setD] = useState<LeadDetail | null>(null);
+  useEffect(() => { setLastLead(id); }, [id]);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchLead(id).then((x) => { if (alive) { setD(x); setErr(null); } }, (e) => { if (alive) setErr(String(e?.message ?? e)); });
+    let t = 0;
+    // the server history may be held back by the request limit: then ask again in 10 s, otherwise every 30 s
+    const load = () => fetchLead(id).then((x) => {
+      if (!alive) return;
+      setD(x); setErr(null);
+      t = window.setTimeout(load, x.messages === null && x.note ? 10000 : 30000);
+    }, (e) => { if (alive) { setErr(String(e?.message ?? e)); t = window.setTimeout(load, 10000); } });
     load();
-    const t = window.setInterval(load, 30000);
-    return () => { alive = false; window.clearInterval(t); };
+    return () => { alive = false; window.clearTimeout(t); };
   }, [id]);
   const story = d ? buildStory(d) : null;
   // a live conversation can be long: play it three times faster than the sample stories
@@ -141,8 +150,14 @@ export function LiveLead({ id }: { id: string }) {
     const t = window.setTimeout(() => currentTimeline()?.timeScale(3), 60);
     return () => window.clearTimeout(t);
   }, [story?.key, story?.lines.length]);
-  if (err && !d) return <div className="ld-empty faint" style={{ padding: 32 }}>Could not read {id}: {err}</div>;
-  if (!d) return <div className="ld-empty faint" style={{ padding: 32 }}>Reading {id} from the organizers’ server and the decision trace…</div>;
-  if (!story) return <div className="ld-empty faint" style={{ padding: 32 }}>{d.lead?.name ?? id}: no conversation yet on this run.</div>;
-  return <LeadView key={`${story.key}-${story.lines.length}`} story={story} />;
+  if (err && !d) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Could not read {id}: {err}</div>;
+  if (!d) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Reading {id} from the organizers’ server and the decision trace…</div>;
+  if (!story && d.messages === null && d.note) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />Reading {d.lead?.name ?? id}’s conversation from the organizers’ server… (it opens in a few seconds)</div>;
+  if (!story) return <div className="ld-empty faint" style={{ padding: 32 }}><BackToBoard />{d.lead?.name ?? id} has not been contacted on this run{d.lead?.lane === 'untouched' ? ': the pass they want is sold out, or there is no consent' : ''}.</div>;
+  return <><BackToBoard /><LeadView key={`${story.key}-${story.lines.length}`} story={story} /></>;
+}
+
+/** the way back to every customer (the board), always in the same place */
+export function BackToBoard() {
+  return <button className="btn btn-secondary btn-sm lr-back" onClick={() => go('run', 'running')}><ArrowLeft size={14} aria-hidden />All customers</button>;
 }

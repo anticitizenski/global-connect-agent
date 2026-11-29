@@ -14,7 +14,8 @@ export interface Route {
 }
 
 export const SCREENS: { id: ScreenId; title: string; hint: string; states: string[] }[] = [
-  { id: 'run', title: 'Run', hint: 'Launch, then the live run', states: ['idle', 'importing', 'ready', 'running', 'done', 'ratelimit', 'apichange'] },
+  // 'running' first: the Run button (and any bare Run address) opens the board with every customer; Launch is #/run/idle
+  { id: 'run', title: 'Run', hint: 'Launch, then the live run', states: ['running', 'idle', 'importing', 'ready', 'done', 'ratelimit', 'apichange'] },
   { id: 'customer', title: 'Customer', hint: 'One conversation, every decision', states: ['sold', 'think', 'optout', 'human', 'mixed'] },
   { id: 'proof', title: 'Proof', hint: 'Rules, practice, 140 scenarios', states: ['guard', 'authority', 'arena', 'wall', 'test'] },
 ];

@@ -16,7 +16,9 @@ test('watcher status line: numbers in both line formats', async () => {
   assert.equal(a.run_short, '543d32f0'); assert.equal(a.kind, 'dev'); assert.equal(a.leads_worked, 667); assert.equal(a.leads_total, 1000);
   assert.equal(a.orders, 303); assert.equal(a.audit, 0); assert.deepEqual(a.model, { ok: 16, late: 0, fail: 0, avg_s: 9.6 });
   assert.equal(a.api_per_min, 169); assert.deepEqual(a.minion, { mode: 'shadow', decisions: 4, agree_pct: 75 }); assert.equal(a.handoffs, 11);
+  assert.deepEqual(a.last_event, { type: 'message.received', age_s: 4 }, 'the newest server event and its age');
   const b = parseWatchLine('[serve 2026-11-29T11:39:26.329Z] run 543d32f0 kind dev (HIDDEN) · leads worked 667/1000 · orders 305 · model 0 ok/0 late/0 fail · minion shadow: 0 decisions');
+  assert.equal(b.last_event, null);
   assert.equal(b.hidden, true); assert.equal(b.minion.agree_pct, null); assert.equal(b.model.avg_s, null);
   assert.equal(parseWatchLine('--- watcher start ---'), null);
 });

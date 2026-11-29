@@ -46,7 +46,25 @@ export function LiveRun() {
   const recent = tr?.agree.recent_n ? `${tr.agree.recent_same} of the last ${tr.agree.recent_n}` : null;
   // what the agent is doing right now, in plain words: working (decisions this minute) or waiting for replies
   const perMin = tr?.last_min ?? 0, per10 = tr?.last_10_min ?? 0;
-  const doing = !agentLive ? 'Agent not reporting' : perMin > 0 ? 'Working now' : 'Waiting for customer replies';
+  // a customer event (message, call) in the last 90 s means the agent is on it; otherwise nobody is writing
+  const ev = w?.last_event;
+  const customerJustWrote = !!ev && /^(message|call|simulation|lead)\./.test(ev.type) && ev.age_s < 90;
+  const doing = !agentLive ? 'Agent not reporting' : perMin > 0 || customerJustWrote ? 'Working now' : 'Ready';
+  // why the rest were not contacted, from the data: the pass they want is sold out, or no consent on any channel
+  const why = useMemo(() => {
+    const soldOut = new Map((srv?.seats ?? []).filter((x) => x.available === 0 || x.state === 'sold_out').map((x) => [x.tier_id, TIER[x.tier_id] ?? x.tier_id]));
+    const rest = byLane.untouched;
+    const noConsent = rest.filter((l) => !l.consent || l.consent.opted_out_all || !(l.consent.voice || l.consent.whatsapp || l.consent.email)).length;
+    const byTier = new Map<string, number>();
+    for (const l of rest) if (!(!l.consent || l.consent.opted_out_all || !(l.consent.voice || l.consent.whatsapp || l.consent.email)) && soldOut.has(l.tier ?? '')) byTier.set(soldOut.get(l.tier!)!, (byTier.get(soldOut.get(l.tier!)!) ?? 0) + 1);
+    const sold = [...byTier.values()].reduce((a, n) => a + n, 0);
+    const notYet = rest.length - sold - noConsent;
+    const parts: string[] = [];
+    if (sold) parts.push(`the pass they want is sold out (${[...byTier].map(([k, n]) => `${k} ${fmtInt(n)}`).join(', ')})`);
+    if (noConsent) parts.push(`${fmtInt(noConsent)} gave no consent on any channel`);
+    if (notYet > 0) parts.push(`${fmtInt(notYet)} not reached yet`);
+    return { total: board?.leads.length ?? 0, rest: rest.length, text: parts.join('; ') };
+  }, [byLane, srv?.seats, board]);
   const lastAgo = tr?.last_at ? Math.max(0, Math.round((Date.parse(s?.now ?? new Date().toISOString()) - Date.parse(tr.last_at)) / 60000)) : null;
 
   return (
@@ -56,6 +74,7 @@ export function LiveRun() {
           <h1>{fmtInt(total)} customers, one agent, {audit === null ? '—' : audit === 0 ? 'zero' : fmtInt(audit)} violations</h1>
           <p className="lr-lede">This page is live. Our AI agent sells event tickets to 1,000 synthetic customers in the organizers’ sandbox by call, WhatsApp and e-mail. The numbers come from the organizers’ server. Click any customer to read the conversation.</p>
         </div>
+        <div className="lr-kpibox">
         <div className="rn-kpis">
           <Kpi label="Confirmed" title={`Confirmed orders on the organizers’ server · read ${srv?.age_s ?? '—'} s ago`}>
             <span style={{ color: 'var(--sold)' }}>{fmtUsd(srv?.confirmed_revenue_usd)}</span><span className="rn-unit"> USD</span>
@@ -67,6 +86,8 @@ export function LiveRun() {
           <Kpi label="Audit log" title="Entries in the organizers’ violations log for this run">
             <span style={{ color: audit === 0 ? 'var(--sold)' : audit ? 'var(--color-danger)' : undefined }}>{audit === null ? '—' : fmtInt(audit)}</span>
           </Kpi>
+        </div>
+        <span className="lr-fresh">{srv?.fetched_at ? <>Read from the organizers’ server at <b>{hhmm(srv.fetched_at)}</b> · refreshed every minute{sc?.at_local ? <> · scenarios scored at <b>{sc.at_local.slice(11, 16)}</b></> : null}</> : 'Reading the organizers’ server…'}</span>
         </div>
       </header>
 
@@ -80,10 +101,12 @@ export function LiveRun() {
             </div>
             <div className="lr-mode" title={w?.line ?? ''}>
               <span>
-                {tr?.last_at ? <>Last decision <b>{hhmm(tr.last_at)}</b>{lastAgo !== null && lastAgo > 0 ? ` (${lastAgo} min ago)` : ' (just now)'} · <b>{perMin}</b> in the last minute · <b>{per10}</b> in 10 min</> : 'No decision on this run yet'}
+                {perMin > 0 ? <><b>{perMin}</b> decision{perMin === 1 ? '' : 's'} in the last minute · <b>{per10}</b> in 10 min · last <b>{hhmm(tr?.last_at)}</b></>
+                  : customerJustWrote ? <>A customer just wrote ({ev!.age_s} s ago): the agent is answering</>
+                  : <>No customer is writing right now; the agent answers within seconds when one does{tr?.last_at ? <> (last decision <b>{hhmm(tr.last_at)}</b>)</> : null}</>}
               </span>
               <span className="faint">
-                {w ? `${fmtInt(w.leads_worked)} of ${fmtInt(w.leads_total)} customers reached. ` : ''}
+                {why.total ? `${fmtInt(why.total - why.rest)} of ${fmtInt(why.total)} customers reached${why.rest ? ` · the other ${fmtInt(why.rest)} were not contacted on purpose: ${why.text}` : ''}. ` : ''}
                 {w?.minion?.mode === 'control' ? 'Minion, our decision model, picks each move.' : `Our rules pick each move; Minion, our decision model, only shadows them${recent ? ` (same choice in ${recent})` : ''}.`}
               </span>
             </div>

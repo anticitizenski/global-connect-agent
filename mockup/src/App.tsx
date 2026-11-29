@@ -16,6 +16,14 @@ const VIEWS: Record<ScreenId, ComponentType<{ route: Route }>> = {
 class Boundary extends Component<{ children: ReactNode; k: string }, { err: string | null }> {
   state = { err: null as string | null };
   static getDerivedStateFromError(e: unknown) { return { err: String(e) }; }
+  componentDidCatch(e: unknown) {
+    // a screen file of an older version (a new one was published meanwhile): load the new version once
+    if (/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(String(e))) {
+      let last = 0;
+      try { last = Number(sessionStorage.getItem('muztahtasi-reloaded') ?? 0); } catch { /* storage blocked */ }
+      if (Date.now() - last > 30000) { try { sessionStorage.setItem('muztahtasi-reloaded', String(Date.now())); } catch { /* blocked */ } location.reload(); }
+    }
+  }
   componentDidUpdate(prev: { k: string }) { if (prev.k !== this.props.k && this.state.err) this.setState({ err: null }); }
   render() {
     if (this.state.err) return <div style={{ padding: 32 }} className="faint">This screen could not load. <span className="mono">{this.state.err.slice(0, 160)}</span></div>;

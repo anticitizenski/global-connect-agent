@@ -62,6 +62,8 @@ export function parseWatchLine(line) {
     api_per_min: num(m(/\bapi (\d+)\/min/)?.[1]),
     minion: minion ? { mode: minion[1], decisions: +minion[2], agree_pct: num(minion[3]) } : null,
     handoffs: num(m(/\bhandoffs (\d+)/)?.[1]),
+    // "events 666, last message.received 4s ago": the newest event the organizers' server sent the agent
+    last_event: (() => { const e = m(/\bevents (\d+), last ([\w.]+) (\d+)s ago/); return e ? { type: e[2], age_s: +e[3] } : null; })(),
   };
 }
 
@@ -283,14 +285,14 @@ export function summarize({ orders, leads, state, audit, tickets }) {
 }
 
 // ---------- the live model ----------
-export function createLive({ root = findRoot(), env, intervalMs = 45000, log = () => {} } = {}) {
+export function createLive({ root = findRoot(), env, intervalMs = 60000, log = () => {} } = {}) {
   const e = env ?? { ...readEnv(path.join(root, '.env')), ...process.env };
   const api = new Api({ base: e.GC_API_BASE_URL || 'https://hackathon.girisimciler.co/api/v1', key: e.GC_API_KEY, max: Number(e.LIVE_MAX_PER_MIN) || 18 });
   const trace = new Trace();
   const handoffs = new Handoffs();
-  const srv = { run: null, runAt: 0, state: null, orders: null, leads: null, leadsAt: 0, tickets: null, event: null, campaigns: null, audit: null, at: 0, error: null, busy: false, switches: 0 };
+  const srv = { run: null, runAt: 0, state: null, orders: null, ordersAt: 0, leads: null, leadsAt: 0, tickets: null, event: null, campaigns: null, catalogAt: 0, audit: null, at: 0, error: null, busy: false, switches: 0 };
   const convo = new Map(); // lead → { at, messages, calls, note }; at most 300 customers kept
-  const RESERVE = 6;       // requests a minute always left for the run refresh (orders, audit, state)
+  const RESERVE = 4;       // requests a minute always left for the run refresh (orders, audit, state)
 
   const runId = () => srv.run?.run_id ?? null;
   let lastNudge = 0;
@@ -314,25 +316,32 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
       const run = await api.get('/runs/current');
       if (srv.run && run.run_id !== srv.run.run_id) {
         log(`run changed: ${srv.run.run_id} → ${run.run_id}`);
-        srv.switches++; srv.state = null; srv.orders = null; srv.audit = null; srv.leads = null; srv.leadsAt = 0; srv.at = 0; convo.clear();
+        srv.switches++; srv.state = null; srv.orders = null; srv.ordersAt = 0; srv.audit = null; srv.leads = null; srv.leadsAt = 0; srv.catalogAt = 0; srv.at = 0; convo.clear();
       }
       srv.run = run; srv.runAt = Date.now();
       const id = run.run_id;
       srv.state = await api.get(`/runs/${id}/state`);
-      const orders = []; let cursor = null;
-      for (let i = 0; i < 6; i++) {
-        const j = await api.get(`/orders?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-        orders.push(...items(j)); cursor = j.next_cursor || null;
-        if (!cursor || !items(j).length) break;
+      // the request budget (≤ 18 a minute, shared with nobody but kept small for the watcher's sake): run + state every
+      // minute, orders and the audit log every 2 minutes, names and the catalogue every 15 minutes; the rest of the budget
+      // opens customers' conversations
+      if (!srv.orders || Date.now() - srv.ordersAt > 110000) {
+        const orders = []; let cursor = null;
+        for (let i = 0; i < 6; i++) {
+          const j = await api.get(`/orders?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+          orders.push(...items(j)); cursor = j.next_cursor || null;
+          if (!cursor || !items(j).length) break;
+        }
+        srv.orders = orders;
+        const a = await api.get(`/runs/${id}/audit?limit=200`);
+        srv.audit = { count: items(a).length, more: !!a.has_more, latest: items(a).slice(0, 5) };
+        srv.ordersAt = Date.now();
       }
-      srv.orders = orders;
-      const a = await api.get(`/runs/${id}/audit?limit=200`);
-      srv.audit = { count: items(a).length, more: !!a.has_more, latest: items(a).slice(0, 5) };
-      if (!srv.leads || Date.now() - srv.leadsAt > 10 * 60000) {
-        srv.leads = items(await api.get('/leads?limit=1000')); srv.leadsAt = Date.now();
+      if (!srv.leads || Date.now() - srv.leadsAt > 15 * 60000) { srv.leads = items(await api.get('/leads?limit=1000')); srv.leadsAt = Date.now(); }
+      else if (!srv.catalogAt || Date.now() - srv.catalogAt > 15 * 60000) {
         try { srv.tickets = await api.get('/tickets'); } catch { /* prices are optional */ }
         try { srv.campaigns = items(await api.get('/campaigns')); } catch { /* optional */ }
         if (!srv.event) try { srv.event = await api.get('/event'); } catch { /* optional */ }
+        srv.catalogAt = Date.now();
       }
       srv.at = Date.now(); srv.error = null;
     } catch (err) {
@@ -344,7 +353,8 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
   function start() {
     syncTrace();
     refreshServer();
-    timers = [setInterval(() => { try { syncTrace(); } catch (err) { log(String(err)); } }, 1500), setInterval(refreshServer, intervalMs)];
+    timers = [setInterval(() => { try { syncTrace(); } catch (err) { log(String(err)); } }, 1500), setInterval(refreshServer, intervalMs),
+      setInterval(() => { try { prefetch(); } catch (err) { log(String(err)); } }, 15000)];
     for (const t of timers) t.unref?.();
   }
   function stop() { timers.forEach(clearInterval); timers = []; }
@@ -408,12 +418,31 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
     return { fetched_at: srv.at ? new Date(srv.at).toISOString() : null, counts, leads: out };
   }
 
+  /** a conversation stays cached 10 min, 1 min while the customer is active (a decision in the last 10 min) */
+  function ttlFor(lead) {
+    const r = trace.latest.get(lead);
+    return r?.at && Date.now() - Date.parse(r.at) < 600000 ? 60000 : 600000;
+  }
+  /** In spare budget only (room left for a click), load the conversations people are most likely to open next:
+   *  the top customers of each lane on the board. One customer every 15 s at most. */
+  function prefetch() {
+    if (!srv.leads || api.used() > 4) return;
+    const b = board();
+    const want = [];
+    for (const lane of ['sold', 'human', 'think', 'closed']) {
+      const list = b.leads.filter((l) => l.lane === lane).sort((x, y) => String(y.last_at ?? '').localeCompare(String(x.last_at ?? ''))).slice(0, 12);
+      want.push(...list.map((l) => l.id));
+    }
+    const next = want.find((id) => { const c = convo.get(id); return !inflight.has(id) && (!c || c.messages === null || Date.now() - c.at >= ttlFor(id)); });
+    if (next) conversation(next).catch(() => {});
+  }
+
   // uncached conversations load one at a time; asking twice for the same customer waits for the same load
   let convoChain = Promise.resolve();
   const inflight = new Map();
   function conversation(lead) {
     const c = convo.get(lead);
-    if (c && Date.now() - c.at < 90000) return Promise.resolve(c);
+    if (c && Date.now() - c.at < ttlFor(lead)) return Promise.resolve(c);
     if (inflight.has(lead)) return inflight.get(lead);
     const p = convoChain.then(() => loadConversation(lead), () => loadConversation(lead)).finally(() => inflight.delete(lead));
     convoChain = p.catch(() => {});
@@ -422,7 +451,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
   }
   async function loadConversation(lead) {
     const c = convo.get(lead);
-    if (c && Date.now() - c.at < 90000) return c;
+    if (c && Date.now() - c.at < ttlFor(lead)) return c;
     const next = { at: Date.now(), messages: c?.messages ?? null, calls: c?.calls ?? null, note: null };
     try {
       if (!api.canSpend(2 + RESERVE)) throw Object.assign(new Error('request budget reached'), { budget: true });
@@ -440,7 +469,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 45000, log = (
       next.calls = calls;
     } catch (err) {
       next.note = err.budget ? 'request budget reached: showing the decision trace only, retry in a minute' : String(err.message || err);
-      next.at = Date.now() - 60000; // retry sooner
+      next.at = Date.now() - ttlFor(lead) + 10000; // a failed load is retried after 10 s, not kept
     }
     convo.delete(lead); convo.set(lead, next);
     while (convo.size > 300) convo.delete(convo.keys().next().value);

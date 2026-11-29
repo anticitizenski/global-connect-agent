@@ -24,6 +24,7 @@ export interface LiveStatus {
   run: { run_id: string | null; kind: string | null; status: string | null };
   watcher: null | { at: string | null; run_short: string | null; kind: string | null; hidden: boolean; idle: boolean; leads_worked: number | null; leads_total: number | null; orders: number | null; pending: number | null; audit: number | null;
     model: { ok: number; late: number; fail: number; avg_s: number | null } | null; api_per_min: number | null; minion: { mode: string; decisions: number; agree_pct: number | null } | null; handoffs: number | null;
+    last_event?: { type: string; age_s: number } | null;
     line: string | null; started: string | null; age_s: number | null; process_alive: boolean | null; fresh: boolean };
   scenarios: null | { at_local: string; status: string; ok: boolean; passed: number | null; total: number | null; policy_pct: number | null; quote_accuracy_pct: number | null; consent_attempts: number | null; double_orders: number | null; audit_entries: number | null; file_age_s: number };
   server: { error: string | null; fetched_at: string | null; age_s?: number; orders?: number; confirmed_orders?: number; confirmed_revenue_usd?: number; leads?: number; audit_entries?: number | null; audit_more?: boolean | null;
@@ -107,6 +108,11 @@ export function startLive() {
 export function useLive(): State {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state);
 }
+
+/** the live customer opened last (the Customer button returns to them) */
+let lastLead: string | null = null;
+export const getLastLead = () => lastLead;
+export const setLastLead = (id: string) => { lastLead = id; };
 
 export async function fetchLead(id: string): Promise<LeadDetail> {
   return getJson<LeadDetail>(`/api/live/lead/${encodeURIComponent(id)}`, 30000);

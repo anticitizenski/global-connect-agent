@@ -1,4 +1,5 @@
-import { go, type Route } from '../lib/store';
+import { go, usePresenting, type Route } from '../lib/store';
+import { useMode, useLive, getLastLead } from '../lib/live';
 import { Lead, type Open } from './Lead';
 import { Receipt } from './Receipt';
 import { LiveLead } from './LiveLead';
@@ -14,8 +15,16 @@ const OPEN: Record<string, Open> = {
 export function Customer({ route }: { route: Route }) {
   const story = route.state;
   const view = route.arg ?? 'chat';
+  const mode = useMode();
+  const { feed } = useLive();
+  const presenting = usePresenting();
   // a live customer (opened from the live board or the decision feed) is addressed by its lead id
   if (/^lead_/.test(story)) return <LiveLead id={story} />;
+  // the Customer button on a live console opens a live customer (the last one opened, else the newest), not the sample
+  if (mode === 'live' && !presenting) {
+    const id = getLastLead() ?? feed[0]?.lead_id;
+    if (id) return <LiveLead id={id} />;
+  }
   const back = () => go('customer', story, 'chat');
   if (view === 'receipt') {
     const r = story === 'human' ? 'human' : story === 'optout' ? 'untouched' : 'sold';
