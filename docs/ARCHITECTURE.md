@@ -1,6 +1,12 @@
 # Kairos: when to ask for the sale
 
-Status, 29.11 morning: every layer is built and tested (1,163 tests, all offline). On the judged run **Kairos decides
+Status, 29.11 11:20: every layer is built and tested (1,221 tests, all offline). **Since 11:20 the hand-written rules pick
+the move and Kairos runs in shadow** (`GC_DECIDER=shadow`): the organizers changed the customer, the core's readiness
+read about 0 % right before purchases, and in 22 % of its decisions it chose "answer" where the rules would name the
+price. It returns to control when the refit on the new customer passes the same comparison. What follows describes
+the core as built and as it ran until then.
+
+Status, 29.11 morning: every layer is built and tested. On the judged run **Kairos decides
 the move** (`--decider control`) inside the hard rules of the Shield; every decision, with its reason, is written to
 `.runs/foresight/<run_id>.jsonl`. It was promoted through a gate, in this order:
 

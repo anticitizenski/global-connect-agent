@@ -29,7 +29,15 @@ CHAT_MODEL=gpt-6-luna
 # OPENAI_API_KEY=sk-...
 ```
 
-Without a working model the watcher still runs, but the agent can only use its built-in lines. The status line then shows `model 0 ok/N fail`, and an alarm fires after 5 failures in a row.
+Without a working model the watcher still runs, but the agent can only use its built-in lines. The status line shows
+`model N ok/M late/K fail, X s`: answers that came in time, answers the turn stopped waiting for (cancelled), failed
+calls, and the average answer time. Alarms: 5 failures in a row, or 10 late answers in a row (then lower
+`GC_CONCURRENCY` or raise `LLM_CONCURRENCY`; by default there is one model slot per conversation).
+
+The repo is on an external disk. If the disk drops out, the watcher stops itself (`the working folder … is gone`) and
+`scripts/watch-forever.sh` starts a new one as soon as the disk is back; nothing is contacted twice, because every
+lead is checked against the server first. `GC_DECIDER=shadow` makes the hand-written rules pick the move while Kairos
+only records its choice (use it whenever the customer has changed and the refit is not validated yet).
 
 ## 3. Commands
 

@@ -15,9 +15,10 @@ experiments and are not shipped.
 | What | Result | Source |
 |---|---|---|
 | 10 open scenarios, live sandbox, morning of 29.11 | **10 / 10 in thirteen measuring cycles in a row**, zero entries in the violations log | [night-report.md](docs/evidence/night-report.md) |
+| **The 1,000-customer run** the organizers opened on 29.11 at 10:28 (176 founders, 157 investors, 510 operators, 157 students) | **202 orders, 47,289 USD confirmed by the organizers' server, zero entries in the violations log** by 11:17, 14 conversations at a time; the Community Pass is sold out (91 of its last seats are ours). Live numbers: `node scripts/run-summary.js` | [night-report.md](docs/evidence/night-report.md) |
 | Orders in a run of 25 synthetic customers | 17–18 (each confirmed by the organizers' server; 3 customers have a budget below the cheapest pass) | [night-report.md](docs/evidence/night-report.md) |
 | The road there, same 10 scenarios | 10 / 10 (28.11 18:33) → 3 / 10 right after the organizers changed the lead API, zero violations: no consent data, no contact → 8 / 10 → 10 / 10 | [open-scenarios-v1.json](docs/evidence/open-scenarios-v1.json), [before migration](docs/evidence/open-scenarios-2152-before-api-migration.json) |
-| Tests (offline, against a local twin of the sandbox) | 1,163 green, under a minute | `npm test` |
+| Tests (offline, against a local twin of the sandbox) | 1,221 green, under a minute | `npm test` |
 | Self-play arena, about 770 rounds overnight | pass rate 77 % → 85 % → 94 % as the failures it found were fixed in code (more than twenty, each with a test) | [night-report.md](docs/evidence/night-report.md) |
 | Decision core on 20,000 held-out simulated conversations | +0.80 orders per 100 against the hand-written move selection (95 % CI +0.65 … +0.95), zero safety violations | [kairos-policy-comparison.md](docs/evidence/kairos-policy-comparison.md) |
 | What actually decides a sale (200,000 conversations, half of the moves chosen by coin) | the customer: 54 % of the variance; the move: 0.9 % | [kairos-what-matters.md](docs/evidence/kairos-what-matters.md) |

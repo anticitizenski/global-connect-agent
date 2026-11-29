@@ -14,7 +14,7 @@ code decides what may be said and done.
 
 | Layer | Job |
 |---|---|
-| **Shield** (code) | Consent only from the server, read fresh before every write. Prices only from `/quotes`. One order, only after an unconditional yes recorded by the server. Every outgoing sentence checked: no guarantee, no invented price, no "travel included", no request for payment data. Eight hard rules say which moves are legal at all. |
+| **Shield** (code) | Consent only from the server, read fresh before every write. Prices only from `/quotes`. One order, only after an unconditional yes recorded by the server. Every outgoing sentence checked: no guarantee, no invented price, no "travel included", no request for payment data. Nine hard rules say which moves are legal at all. |
 | **Sensor** | Each customer line becomes 19 named signals (asks the price, objects, defers, stops…): OpenAI Decisions API, with rules as the fallback and as the tie-breaker for anything about stopping. |
 | **Readiness** | Fitted weights turn the signals and the state of the conversation into one number after every customer line: how likely an ask made now gets an unconditional yes. |
 | **Foresight** | Before a move, about 300 short futures per legal move are played on a customer model counted from data (6–20 ms). The agent asks when asking now is worth more than the best way of waiting. |
@@ -28,7 +28,7 @@ prints it turn by turn.
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,160+ offline tests against a local twin of the
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,220 offline tests against a local twin of the
   sandbox, a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
   rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), and a measuring cycle on the live dev run
   (reset → 10 open scenarios → all leads → `/dev/evaluate`): 3/10 after the organizers' API change → 8/10 → 9/10 →
@@ -36,9 +36,11 @@ prints it turn by turn.
 - Also measured: **B** one written recap per call, on the channel asked for in that call; **C** a repeated confirm
   never makes a second order; a restart in the middle of a run repeats no contact (live test).
 
-## Results (live sandbox, morning of 29.11)
+## Results (live sandbox, 29.11)
 
-10 of 10 open scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
+**1,000 customers** (the run the organizers opened at 10:28): 202 orders, 47,289 USD confirmed by their server, zero
+audit entries by 11:17; 14 conversations at a time; one pass sold out. 25-customer runs before that: 10 of 10 open
+scenarios, zero audit entries, 17–18 confirmed orders of 25 leads. Three leads have a budget below the
 cheapest pass they are eligible for and are told so. A randomised experiment (200,000 conversations) shows what
 decides a sale here: the customer (54 % of the variance), not the move (0.9 %); the decision core is worth +0.8
 orders per 100 conversations offline and nothing measurable live. We say that in the pitch.
@@ -54,8 +56,14 @@ orders per 100 conversations offline and nothing measurable live. We say that in
   question" the agent answers from its own data; the first answer is still the model's.
 - **A stop said to one channel closes that channel only.** If the customer then writes on another channel, the agent
   answers there. A stricter reading (no contact anywhere) is one flag away but loses the customer's own request.
-- **Speed.** About 10 s per model answer through the subscription route (2–4 s through the paid API); a run of 25
-  leads takes about 13 minutes at three conversations at a time.
+- **Speed and scale.** About 10 s per model answer through the subscription route (2–4 s through the paid API). On
+  the 1,000-customer run the model queue filled up (14 conversations, 6 slots, no cancellation) and the agent ran on
+  its code-rendered lines for 80 minutes before we saw it; a turn now cancels the call it stops waiting for, and the
+  status line counts late answers. The repo sits on an external disk that dropped out twice; the watcher now stops
+  and restarts itself when that happens.
+- **The decision core's customer model has a shelf life.** After the customer change of 29.11 its readiness read
+  about 0 % right before purchases, so the hand-written rules pick the move (`GC_DECIDER=shadow`) until the refit on
+  the new customer passes the same comparison that admitted it.
 - **Not for real people as is.** Real outreach needs consent records, jurisdiction and telemarketing rules that this
   sandbox does not model.
 
