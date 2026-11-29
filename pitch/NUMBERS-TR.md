@@ -45,7 +45,7 @@ alındı, koşu `543d32f0` (organizatörlerin 10:28'de açtığı 1,000 müşter
 | 1,183 yazılı mesajımızdaki tutarlar | yalnızca sunucunun fiyatları (89, 169, 289, 549, 231.20, 57.80 USD) |
 | Arama / gönderilen WhatsApp / gönderilen e-posta | 667 / 770 / 413 |
 | CRM'de bir kişiye devredilen görevler (1,000 müşterilik koşunun 10:28'de açılmasından beri) | 196 (uygunluk incelemesi 152, şirket faturası 44) |
-| Çevrimdışı testler (`npm test`) | 1,270, hepsi geçiyor |
+| Çevrimdışı testler (`npm test`, commit 9fe9754) | 1,273, varsayılan modda hepsi geçiyor |
 
 ## Kazanılan emek
 

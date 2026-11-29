@@ -61,7 +61,7 @@ ayardır (`GC_DECIDER=control`).
 Canlı, 1,000 müşterilik koşu, 29.11 saat 13:54 (organizatörlerin sunucusu, salt okunur): **304 sipariş, onaylı
 68,871.40 USD, ihlal kaydında 0 giriş, iki siparişi olan müşteri yok, açık senaryolarda 10 üzerinden 10** (politika
 100 %, fiyat teklifi doğruluğu 100 %). 663 müşteriye ulaşıldı; bunlarda satın alma oranı 45.9 %. Çevrimdışı: yaklaşık
-bir dakikada 1,270 test (`npm test`), 14 değişmezli (invariant) bir fuzzer (son kod üzerinde 30,000 konuşma: izin,
+bir dakikada 1,273 test (`npm test`), 14 değişmezli (invariant) bir fuzzer (son kod üzerinde 30,000 konuşma: izin,
 garanti, fiyat ya da çift sipariş bulgusu yok) ve ikinci bir modelin zor müşterileri oynadığı bir self-play arenası.
 Tam tablo: [NUMBERS-TR.md](NUMBERS-TR.md).
 

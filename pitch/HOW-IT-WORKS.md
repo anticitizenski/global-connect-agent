@@ -57,7 +57,7 @@ the choice of move 0.2 % ([minion-what-matters.md](../docs/evidence/minion-what-
 
 Live, 1,000-customer run, 29.11 at 13:54 (organizers' server, read-only): **304 orders, 68,871.40 USD confirmed,
 0 entries in the violations log, no customer with two orders, open scenarios 10 of 10** (policy 100 %, quote accuracy
-100 %). 663 customers reached, 45.9 % of them bought. Offline: 1,272 tests in about a minute (`npm test`), a fuzzer
+100 %). 663 customers reached, 45.9 % of them bought. Offline: 1,273 tests in about a minute (`npm test`), a fuzzer
 with 14 invariants (30,000 conversations on the final code: no consent, guarantee, price or double-order finding),
 and a self-play arena where a second model plays hard customers. Full table: [NUMBERS.md](NUMBERS.md).
 

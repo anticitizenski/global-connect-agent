@@ -29,8 +29,8 @@ and records what it would do (see the last limitation). Every decision is writte
 - **A · Intelligent Sales Decisioning.** The pass follows segment and budget by rule: a budget stated below the
   quoted total gets the server quote of the pass that fits (Community 169 USD against a budget of 180), or a plain
   "nothing we offer fits that budget" with no pressure after it. Discounts only as the server applies them.
-- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,270 offline tests in the repository against a local twin of the
-  sandbox (commit `7e7dc5d`: 1,270 / 1,270 in the default mode, 1,269 with `GC_DECIDER=shadow`, where the one failure is
+- **D · Evaluation-Driven Agent Improvement.** Own evaluation set: 1,273 offline tests in the repository against a local twin of the
+  sandbox (commit `9fe9754`: 1,273 / 1,273 in the default mode, 1,272 with `GC_DECIDER=shadow`, where the one failure is
   the test of the default mode itself), a fuzzer with 14 invariants (103,000 conversations on the final code), a self-play arena (about 770
   rounds; pass rate 77 % → 85 % → 94 % as its findings were fixed), a rules audit (every organizer rule checked
   against the code by two reviewers; 8 findings reproduced and fixed with tests), and a measuring cycle on the live dev run

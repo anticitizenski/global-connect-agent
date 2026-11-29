@@ -33,7 +33,7 @@ Değerlendirilen koşuda hamleyi elle yazılmış kurallar seçer (modelin öner
   Community 169 USD) ya da sade bir "bu bütçeye uyan bir seçeneğimiz yok" yanıtı alır; ardından hiçbir baskı yapılmaz.
   İndirimler yalnızca sunucunun uyguladığı şekilde.
 - **D · Evaluation-Driven Agent Improvement.** Kendi değerlendirme setimiz: depoda, sandbox'ın yerel ikizine karşı
-  çalışan 1,270 çevrimdışı test (commit `7e7dc5d`: varsayılan modda 1,270 / 1,270; `GC_DECIDER=shadow` ile 1,269 —
+  çalışan 1,273 çevrimdışı test (commit `9fe9754`: varsayılan modda 1,273 / 1,273; `GC_DECIDER=shadow` ile 1,272 —
   buradaki tek başarısızlık varsayılan modun kendi testidir), 14 değişmezli (invariant) bir fuzzer (son kod üzerinde
   103,000 konuşma), bir self-play arenası (yaklaşık 770 tur; bulguları düzeltildikçe geçme oranı 77 % → 85 % → 94 %),
   bir kural denetimi (organizatörlerin her kuralı iki inceleyici tarafından koda karşı kontrol edildi; 8 bulgu yeniden

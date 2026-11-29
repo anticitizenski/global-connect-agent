@@ -500,7 +500,7 @@ LESSONS (advice only; the hard rules above always win)» — «советы; ж�
 | Открытые сценарии | панель → Agent Testing Lab → «Skorla»: 10 из 10 |
 | Как он думает | `node scripts/explain.js --lead <клиент>` |
 | Что код не пропустил | макет, экран Guard; либо `grep reply_blocked .runs/serve/*.log.jsonl` |
-| Он проверен | `npm test` — 1272 теста меньше чем за минуту |
+| Он проверен | `npm test` — 1273 теста меньше чем за минуту |
 | Мы сверены с правилами | [COMPLIANCE.md](COMPLIANCE.md) — каждое правило организаторов, где оно закрыто в коде и чем проверено |
 | Сколько продано | `node scripts/run-summary.js` — заказы, выручка и остатки мест с сервера организаторов |
 

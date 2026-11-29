@@ -14,7 +14,7 @@ one more answer; it now keeps the rules' move when the customer closed the conve
 agreed in 10 of 11 live decisions, and offline on 20,000 fresh seeds Minion deciding gets +0.63 ± 0.11 orders per 100
 customers over the rules, no safety failure. The rules keep the wheel because a clean live run with the refitted Minion
 deciding needs a reset of the dev run, which holds 304 orders (13:54). Switching is one variable (`GC_DECIDER=control`) and a watcher restart, no
-code change. Tests now (commit f0666e2): 1,272, all green with the decider off (in shadow 1 fails, in control 2; the failing ones test
+code change. Tests now (commit 9fe9754): 1,273, all green with the decider off (in shadow 1 fails, in control 2; the failing ones test
 the mode itself).
 
 Status, 29.11 11:20: every layer is built and tested (1,228 tests, all offline). **Since 11:20 the hand-written rules pick
