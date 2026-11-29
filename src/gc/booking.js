@@ -272,8 +272,10 @@ function createBookingOps({ client, step }) {
     try {
       const res = await client.messages({ lead_id: mem.leadId, channel, limit: 200 });
       return (res?.data || []).some(m => m.direction === 'outbound' && m.in_reply_to === messageId);
-    } catch (err) { step(mem, 'dedup_read_error', { code: err.code ?? null }); return false; }
+    } catch (err) { step(mem, 'dedup_read_error', { code: err.code ?? null }); return mem.retryingMessages?.has(messageId) ? null : false; }
   }
+  // null = could not be checked. Only returned for a message whose earlier attempt failed during an outage (the reply may
+  // have reached the server without our seeing it): the caller then waits instead of answering, never risks a second reply.
 
   // The newest open quote of this lead whose final price we already stated to the customer (an earlier run's offer).
   async function presentedOpenQuote(mem, nowMs, fmt) {

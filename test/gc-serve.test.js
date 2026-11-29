@@ -707,3 +707,36 @@ test('a written message that cannot be answered during an outage is answered onc
   assert.equal(w.outbound('lead_019').length, before + 1, 'answered once the API is back, exactly once');
   await p.stop();
 });
+
+// Security review of the outage retry (29.11): a reply the server accepted but whose answer was lost must not be sent
+// twice. The retry checks the server first; when that check cannot be made, it waits instead of answering.
+test('outage retry: a reply the server took but did not confirm is not sent again; an unreadable check waits', async () => {
+  const w = world({ kind: 'hidden', runId: 'run_lost_reply' });
+  const dir = tmpDir();
+  let mode = 'up'; // up | lose (POST reaches the server, the answer is lost) | blind (GET /messages fails)
+  const inner = w.fetch;
+  w.fetch = async (url, init = {}) => {
+    const method = String(init.method || 'GET').toUpperCase(), path = new URL(String(url)).pathname;
+    const err = () => new Response(JSON.stringify({ error: { code: 'SERVICE_UNAVAILABLE', message: 'down', retryable: true } }), { status: 503, headers: { 'content-type': 'application/json' } });
+    if (mode === 'lose' && method === 'POST' && /\/messages$/.test(path)) { await inner(url, init); return err(); }
+    if (mode === 'blind' && method === 'GET' && /\/messages$/.test(path)) return err();
+    return inner(url, init);
+  };
+  const p = watcher(w, dir, { leads: ['lead_019'], concurrency: 2 });
+  assert.ok((await p.runOnce()).ok);
+  const before = w.outbound('lead_019').length;
+  mode = 'lose';
+  w.twin.inbound('lead_019', 'whatsapp', 'Merhaba, Founder Pass fiyatı ne kadar?');
+  await p.runOnce();
+  const afterLost = w.outbound('lead_019').length;
+  assert.ok(afterLost > before, 'the reply reached the server although the agent saw an error');
+  mode = 'blind';
+  await p.runOnce();
+  await p.runOnce();
+  assert.equal(w.outbound('lead_019').length, afterLost, 'while the check cannot be made, nothing more is sent');
+  mode = 'up';
+  assert.ok((await p.runOnce()).ok);
+  assert.ok((await p.runOnce()).ok);
+  assert.equal(w.outbound('lead_019').length, afterLost, 'the server shows the reply, so it is not sent a second time');
+  await p.stop();
+});

@@ -808,10 +808,18 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     // event is NOT marked handled. The pump keeps its cursor and offers it again on the next drain, so a customer is not
     // left without an answer across a restart because of an outage (reviewer finding, 29.11). Before an answer goes out,
     // the agent checks the server for one already sent, so a retry never answers twice.
+    // One event is retried for at most 10 minutes: a request the server keeps refusing must not hold the queue forever.
+    // (Consent is re-read from the server before every write, so events waiting behind it never let a contact through.)
     if (ACTING_EVENT.test(String(ev?.event_type || ev?.type || '')) && res && res.action === 'error' && apiUnreachable(res)) {
-      record(c, { lead: res.lead_id ?? null, action: 'event_retry_later', event_id: ev?.event_id ?? null, ...(res.error || {}) });
-      throw refusal('EVENT_RETRY', `event ${ev?.event_id} not answered: the API was unreachable; it is offered again`);
-    }
+      const since = (c.retrySince ||= new Map());
+      if (!since.has(ev?.event_id)) since.set(ev?.event_id, now());
+      if (now() - since.get(ev?.event_id) < 10 * 60000) {
+        record(c, { lead: res.lead_id ?? null, action: 'event_retry_later', event_id: ev?.event_id ?? null, ...(res.error || {}) });
+        throw refusal('EVENT_RETRY', `event ${ev?.event_id} not answered: the API was unreachable; it is offered again`);
+      }
+      alarm(`!!! ${res.lead_id}: event ${ev?.event_id} could not be answered for 10 minutes; it is left as handled so the queue moves on`);
+      since.delete(ev?.event_id);
+    } else if (c.retrySince) c.retrySince.delete(ev?.event_id);
     // An event the agent may have answered is persisted as handled right away, not at the end of the page: a crash
     // later in the same page must not make the next process answer it a second time.
     const type = String(ev?.event_type || ev?.type || '');

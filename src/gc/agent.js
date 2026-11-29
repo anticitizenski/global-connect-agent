@@ -3573,7 +3573,11 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       // event is answered. Whether an answer already went out is checked on the server first (alreadyAnswered).
       const status = Number(err?.status);
       const msgId = ev?.data?.message_id || ev?.payload?.message_id || null;
-      if (leadId && msgId && (status === 0 || status >= 500 || /NETWORK|TIMEOUT|UNAVAILABLE/.test(String(err?.code || '')))) memoryFor(leadId).seenMessages?.delete(msgId);
+      if (leadId && msgId && (status === 0 || status >= 500 || /NETWORK|TIMEOUT|UNAVAILABLE/.test(String(err?.code || '')))) {
+        const m = memoryFor(leadId);
+        m.seenMessages?.delete(msgId);
+        (m.retryingMessages ||= new Set()).add(msgId); // the retry must prove on the server that no reply went out
+      }
       return { lead_id: leadId, action: 'error', stopped_reason: 'error', error: { code: err?.code ?? null, status: err?.status ?? null, message: String(err?.message || err).slice(0, 300) } };
     }
   }
@@ -3613,7 +3617,10 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (mem.seenMessages.has(messageId)) return { lead_id: leadId, action: 'duplicate' };
     mem.seenMessages.add(messageId);
     // Replayed after a restart (memory is empty, the server is not): a message we already answered is not answered again.
-    if (await ops.alreadyAnswered(mem, data.message_id, channel)) { step(mem, 'message_already_answered', { message_id: messageId }); return { lead_id: leadId, action: 'duplicate' }; }
+    const answered = await ops.alreadyAnswered(mem, data.message_id, channel);
+    // A retry after an outage whose earlier reply cannot be ruled out: no answer now; the watcher offers the event again.
+    if (answered === null) { mem.seenMessages.delete(messageId); throw Object.assign(new Error('cannot check on the server whether this message was already answered'), { code: 'DEDUP_UNREADABLE', status: 503 }); }
+    if (answered) { mem.retryingMessages?.delete(data.message_id); step(mem, 'message_already_answered', { message_id: messageId }); return { lead_id: leadId, action: 'duplicate' }; }
     mem.lastInboundAt = Date.parse(ev?.occurred_at || ev?.created_at || '') || opt.now();
     // Reordered delivery: a message older than one already handled is recorded but not answered
     // (answering it would reply to a question the customer has moved on from, e.g. after a "not interested").
