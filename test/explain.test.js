@@ -28,6 +28,6 @@ test('the last conversation of a customer starts at its last "turn 1"; outcome l
 test('a bare trace line (no foresight, no contributions, no prediction) is still printed', () => {
   const out = [];
   show([{ lead_id: 'lead_z', turn: 1, at: '2026-11-29T06:11:00.000Z', channel: 'whatsapp', mode: 'shadow', decision: { move: 'answer', reason: 'legacy move kept' }, readiness: { p: 0.05 } }], l => out.push(l));
-  assert.match(out.join('\n'), /Kairos in shadow/);
+  assert.match(out.join('\n'), /Minion in shadow/);
   assert.match(out.join('\n'), /move:\s+ANSWER/);
 });

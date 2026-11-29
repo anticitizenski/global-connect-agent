@@ -1,5 +1,5 @@
 'use strict';
-// Second triage of the Kairos self-play arena (.runs/arena, rounds >= 110, played on code with the first triage's fixes).
+// Second triage of the Minion self-play arena (.runs/arena, rounds >= 110, played on code with the first triage's fixes).
 // Each fix is a rule about a class of customer behaviour; every positive case has its neighbouring negative case.
 const test = require('node:test');
 const assert = require('node:assert/strict');

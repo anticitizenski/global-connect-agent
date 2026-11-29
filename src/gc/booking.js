@@ -73,7 +73,7 @@ const withoutGivenApproval = text => fold(text).replace(APPROVED_BY_OTHER_FOLDED
 const WORTH_DOUBT_FOLDED_RE = /(?:deger\s+mi|degip\s+degmeyecegin\w*|degecegin\w*|degmez\s+mi|karsiligini\s+ver\w*(?:\s+mi)?)[^.!?]{0,40}?(?:emin\s+degilim|emin\s+olamiyorum|bilmiyorum|bilemiyorum)|(?:not\s+sure|unsure|do(?:n't|\s+not)\s+know)\s+(?:(?:if|whether|that)\s+)?[^.!?]{0,60}?(?:worth|pays?\s+off|value\s+for)/gu;
 const deferralIn = text => DEFER_RE.test(withoutGivenApproval(text).replace(WORTH_DOUBT_FOLDED_RE, ' '));
 // The decision is put off (not declined): the lead stays open with a follow-up. Shared by the agent's intent reader and the
-// Kairos signal reader (s_defers vs s_no), so both read the same lines the same way.
+// Minion signal reader (s_defers vs s_no), so both read the same lines the same way.
 const deferralNotDecline = text => deferralIn(text) && !declineIn(text);
 
 // Side remarks next to a purchase answer: a clause only about the contact channel ("Aramaya gerek yok", "WhatsApp’tan devam

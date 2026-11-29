@@ -19,9 +19,9 @@ fi
 # The API allows 600 requests a minute; one conversation needs about 30. GC_EXTRA: more serve.js flags, e.g.
 # GC_EXTRA="--order founder,operator,investor,student --skip-sold-out" for a run with hundreds of leads.
 # GC_DECIDER: who picks the move. shadow (the default, and the setting for the judged run, decided 29.11) = the
-# hand-written rules decide while the Kairos decision core only records what it would do; control = Kairos decides
-# inside the hard rules. The two situations where Kairos disagreed with the rules live on 29.11 were fixed in 5a48e82
-# (hard rule H10, the closed conversation). It stays in shadow because a clean live run with the refitted Kairos
+# hand-written rules decide while the Minion decision core only records what it would do; control = Minion decides
+# inside the hard rules. The two situations where Minion disagreed with the rules live on 29.11 were fixed in 5a48e82
+# (hard rule H10, the closed conversation). It stays in shadow because a clean live run with the refitted Minion
 # deciding could not be measured without resetting the dev run that holds the sales.
 CONC="${GC_CONCURRENCY:-3}"
 DECIDER="${GC_DECIDER:-shadow}"
@@ -38,7 +38,7 @@ while true; do
   mkdir -p .runs/serve
   echo $$ > .runs/serve/loop.pid
   echo "--- watcher start $(date '+%d.%m %H:%M:%S') on $(git rev-parse --short HEAD), decider $DECIDER ---" >> .runs/serve/watch.out
-  /opt/homebrew/bin/node src/gc/serve.js --decider "$DECIDER" --lessons src/gc/kairos/lessons.json \
+  /opt/homebrew/bin/node src/gc/serve.js --decider "$DECIDER" --lessons src/gc/minion/lessons.json \
     --base codex --model gpt-6.2-sol --effort medium --interval 10 --concurrency "$CONC" --persona auto \
     --max-outbound 10 --grace 60 --evaluate-dev ${=GC_EXTRA} >> .runs/serve/watch.out 2>&1 &
   pid=$!

@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const A = require('../src/gc/agent');
-const arena = require('../src/gc/kairos/arena');
+const arena = require('../src/gc/minion/arena');
 const improve = require('../src/gc/improve');
 
 function strictProblems(schema, where = '$', out = []) {
@@ -28,8 +28,8 @@ function strictProblems(schema, where = '$', out = []) {
 }
 
 const SCHEMAS = {
-  'agent TURN_SCHEMA (Kairos on)': A.TURN_SCHEMA,
-  'agent TURN_SCHEMA_CORE (Kairos off)': A.TURN_SCHEMA_CORE,
+  'agent TURN_SCHEMA (Minion on)': A.TURN_SCHEMA,
+  'agent TURN_SCHEMA_CORE (Minion off)': A.TURN_SCHEMA_CORE,
   'arena BRIEF_SCHEMA': arena.BRIEF_SCHEMA,
   'arena TURN_SCHEMA': arena.TURN_SCHEMA,
   'arena LESSON_SCHEMA': arena.LESSON_SCHEMA,
@@ -48,7 +48,7 @@ test('the check itself: an optional field outside required is reported, at any d
   assert.deepEqual(strictProblems(bad), ["$: 'b' is in properties but not in required", "$.a: 'x' is in properties but not in required"]);
 });
 
-test('the Kairos-off schema is the Kairos-on schema without customer_text_en', () => {
+test('the Minion-off schema is the Minion-on schema without customer_text_en', () => {
   assert.ok(A.TURN_SCHEMA.required.includes('customer_text_en'));
   assert.ok(!A.TURN_SCHEMA_CORE.required.includes('customer_text_en') && !('customer_text_en' in A.TURN_SCHEMA_CORE.properties));
 });

@@ -1,6 +1,6 @@
 'use strict';
 // One shared set of customer lines that put the decision off, and of lines that refuse or stop, in both languages.
-// The agent's intent reader (codeIntent, the model-"no" override in respond) and the Kairos signal reader (s_defers vs
+// The agent's intent reader (codeIntent, the model-"no" override in respond) and the Minion signal reader (s_defers vs
 // s_no) are both tested against these lists, so the two readers cannot drift apart.
 // Live, 2026-11-28: "Teşekkürler, şu an için karar vermeyeceğim." was read as "not interested" and the lead was closed.
 

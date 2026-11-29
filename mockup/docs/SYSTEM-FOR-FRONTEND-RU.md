@@ -11,10 +11,10 @@
 - Связывается только при согласии, которое прочитано с сервера. Нет согласия — нет контакта.
 - Слова ответа пишет языковая модель `gpt-6.2-sol`. Цену, бронь и заказ делает код, а не модель.
 - Цена всегда из оффера сервера. Заказ — только после безусловного «да» на названные условия.
-- Главный вопрос в каждом разговоре: когда один раз предложить покупку. Для него есть ядро решений Kairos.
-- Kairos считает «готовность» клиента и проигрывает около 300 вариантов будущего на копии клиента.
-- Сейчас ход выбирают правила, написанные руками. Kairos работает в тени: считает, записывает, не управляет.
-- Над всеми стоит щит: десять жёстких правил H1–H10. Их не может обойти никто, ни модель, ни Kairos.
+- Главный вопрос в каждом разговоре: когда один раз предложить покупку. Для него есть ядро решений Minion.
+- Minion считает «готовность» клиента и проигрывает около 300 вариантов будущего на копии клиента.
+- Сейчас ход выбирают правила, написанные руками. Minion работает в тени: считает, записывает, не управляет.
+- Над всеми стоит щит: десять жёстких правил H1–H10. Их не может обойти никто, ни модель, ни Minion.
 - Каждое решение пишется в файл. Интерфейс только читает эти файлы и показывает их.
 
 ## 2. Карта: что происходит с одной репликой клиента
@@ -24,19 +24,19 @@
    |
  [0] ранний выход кодом? --да--> «стоп» / «нет» / «да» на условия (бронь + заказ) / после продажи
    | нет                                                                   -.
- [1] ДАТЧИК: 19 сигналов 0..1 (gpt-6-luna или правила)                      |  Kairos.
+ [1] ДАТЧИК: 19 сигналов 0..1 (gpt-6-luna или правила)                      |  Minion.
  [2] ГОТОВНОСТЬ: одно число 0..100 % (формула, weights.json)                |  В режиме shadow
  [3] ПРЕДВИДЕНИЕ: ~300 будущих на копии клиента (twin.json), порог, ход     |  только пишет свой ход в след
    |                                                                       -'
- [4] ЩИТ H1..H10: список разрешённых ходов (Kairos видит только его)
- [5] КТО ВЫБИРАЕТ ХОД: shadow -> правила (legacyChoose); control -> Kairos, если ход разрешён
+ [4] ЩИТ H1..H10: список разрешённых ходов (Minion видит только его)
+ [5] КТО ВЫБИРАЕТ ХОД: shadow -> правила (legacyChoose); control -> Minion, если ход разрешён
  [6] LLM gpt-6.2-sol пишет слова (черновик); цену и вопрос о покупке вставляет код
  [7] КОД ПРОВЕРЯЕТ каждую фразу -> повтор модели -> готовая фраза из данных
  [8] ОТПРАВКА через API организаторов (звонок / WhatsApp / почта)
 ```
 
 Порядок в коде (`respond` в `agent.js`): сначала модель (намерение, предложенный ход, черновик), потом щит, потом
-правила и Kairos выбирают из разрешённых ходов. На схеме Kairos выше щита только для наглядности.
+правила и Minion выбирают из разрешённых ходов. На схеме Minion выше щита только для наглядности.
 
 | № | Шаг | Что это | Параметры | Где фронтенд читает результат |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@
 | 2 | Готовность | шанс «да» на следующей реплике, если спросить сейчас | свободный член −7,066 и 34 веса, `weights.json` | след: `readiness.p`, `readiness.prev` |
 | 3 | Предвидение | «спросить сейчас» против лучшего способа подождать | 300 будущих, глубина 3, доля ожидания 0,1 | след: `foresight.*`, `readiness.threshold`, `decision.reason` |
 | 4 | Щит H1–H10 | убирает запрещённые ходы | `legalMoves` в `agent.js` | журнал: `agent.decision.detail.legal_moves` |
-| 5 | Кто выбирает ход | режим `GC_DECIDER`; сейчас `shadow`, идёт ход правил | `legacyChoose` в `agent.js` | след: `mode`, `legacy_move` против `decision.move`; журнал: `agent.kairos.detail.agree`, итог `agent.decision.detail.move` |
+| 5 | Кто выбирает ход | режим `GC_DECIDER`; сейчас `shadow`, идёт ход правил | `legacyChoose` в `agent.js` | след: `mode`, `legacy_move` против `decision.move`; журнал: `agent.minion.detail.agree`, итог `agent.decision.detail.move` |
 | 6 | LLM пишет слова | черновик ответа; цену и вопрос о покупке вставляет код | `gpt-6.2-sol`, effort medium, ожидание 20 с | журнал: `agent.quote.detail.final_price_usd`, `agent.model_timeout`, `agent.reply_fallback` |
 | 7 | Код проверяет | нет выдуманной цены, «гарантирую», «перелёт включён», неназванного места; иначе повтор, потом готовая фраза | правила `guard.js` | журнал: `agent.reply_blocked.detail.reasons`, `.draft` |
 | 8 | Отправка | через API организаторов | темп ≤ 540 запросов в минуту | журнал: `message_sent` (`channel`, `status`), `agent.recap_sent` |
@@ -54,7 +54,7 @@
 
 ### 3a. 19 сигналов датчика
 
-Источник: `SIGNALS` в `src/gc/kairos/signals.js` (там же `describe` на английском и `ru`), веса из `weights.json`
+Источник: `SIGNALS` в `src/gc/minion/signals.js` (там же `describe` на английском и `ru`), веса из `weights.json`
 (подгонка 29.11, 11:20). Плюс двигает готовность к покупке, минус — от неё.
 
 | id | RU | EN | Что значит | Пример фразы | Вес |
@@ -81,13 +81,13 @@
 
 Почему у некоторых вес 0 или почти 0 (так и подписывать в интерфейсе): `s_asks_how_to_buy`, `s_no`, `s_stop` ни разу
 не встретились в момент предложения в данных для подгонки (в `weights.json` — `"dropped": "constant 0 in training
-asks"`). «Стоп», «нет» и «да» на условия код ловит раньше, до Kairos. У `s_yes_*` знак данные определить не могут:
+asks"`). «Стоп», «нет» и «да» на условия код ловит раньше, до Minion. У `s_yes_*` знак данные определить не могут:
 «да» до названных условий закрыто правилом H8, а не весом. `s_no` и `s_stop` — защитные: берётся большее из двух
 чтецов, так что если хоть один услышал «стоп», это стоп.
 
 ### 3b. 15 признаков состояния разговора
 
-Заполняет код агента (`kairosFeatures` в `agent.js`), а не датчик.
+Заполняет код агента (`minionFeatures` в `agent.js`), а не датчик.
 
 | Признак | RU | EN | Что значит | Вес |
 |---|---|---|---|---|
@@ -140,7 +140,7 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 
 ### 3d. Предвидение: параметры
 
-Код: `src/gc/kairos/foresight.js`, `decider.js`. Копия клиента: `src/gc/kairos/twin.json`.
+Код: `src/gc/minion/foresight.js`, `decider.js`. Копия клиента: `src/gc/minion/twin.json`.
 
 | Параметр | Значение | Где в коде | Простыми словами |
 |---|---|---|---|
@@ -155,12 +155,12 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 | правило | спросить, если «спросить сейчас» ≥ B | `foresight.js` | иначе лучший способ подождать |
 | порог | 2B / (R + B) | `foresight.js` | готовность, при которой оба равны |
 | типы клиентов | 5: leaver 6 %, opt-out 2 %, objection-then-buyer 42 %, questioner 45 %, hesitant deferrer 5 % | `twin.json`, `hypotheses` | доли до начала разговора; по ответам пересчитываются |
-| лимит времени | 1500 мс на всё решение Kairos | `DECIDER_TIMEOUT_MS`, `agent.js` | не успел — `kairos_error`, ход правил |
+| лимит времени | 1500 мс на всё решение Minion | `DECIDER_TIMEOUT_MS`, `agent.js` | не успел — `minion_error`, ход правил |
 | в следе | до 3 кандидатов с текстом + до 1 заблокированного; тот же вход — то же решение (seed) | `trace.js`, `decider.js` | |
 
 Порог не постоянный: чем меньше осталось ходов, тем ниже. Настоящая строка следа 12:29 (клиентка lead_709, почта,
 «Эта цена выше моего бюджета, около 180 долларов»): готовность 0, порог 0,013, 320 будущих, 1366 воображаемых реплик,
-5 мс; Kairos предложил «ответить», правила — «назвать цену».
+5 мс; Minion предложил «ответить», правила — «назвать цену».
 
 ### 3e. Шесть ходов
 
@@ -177,7 +177,7 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 
 ### 3f. Жёсткие правила (щит)
 
-Действуют в любом режиме. Kairos выбирает только из того, что они разрешили.
+Действуют в любом режиме. Minion выбирает только из того, что они разрешили.
 
 | Правило | RU-ярлык | EN-ярлык | Одной фразой |
 |---|---|---|---|
@@ -193,15 +193,15 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 | H10 | Бюджет: только условия сервера | Budget: server terms only | Клиент пишет, что цена выше его бюджета, а условия сервера в этой памяти не названы — можно только назвать условия сервера (билет в пределах бюджета, если он есть). |
 
 Порядок проверки в коде: H1 → H9 → H2 → H8 → H10 → H3–H7. H10 добавлено 29.11 в 13:14 (`5a48e82`). Тем же коммитом:
-если клиент закрыл разговор (прощание, «нет», «больше вопросов нет»), Kairos оставляет ход правил.
+если клиент закрыл разговор (прощание, «нет», «больше вопросов нет»), Minion оставляет ход правил.
 
-### 3g. Режимы ядра Kairos (`GC_DECIDER`)
+### 3g. Режимы ядра Minion (`GC_DECIDER`)
 
 | Режим | RU-ярлык | EN-ярлык | Что происходит |
 |---|---|---|---|
-| `off` | выключен | off | Kairos не вызывается; ход выбирают правила. |
-| `shadow` | тень: записывает, не управляет | shadow: records, does not steer | Kairos считает готовность и предвидение на каждом решении и пишет свой ход в след; идёт ход правил. **Сейчас, на судействе.** |
-| `control` | у руля | in control | Идёт ход Kairos, если щит его разрешил; если нет — ход правил (пометка `overruled`). |
+| `off` | выключен | off | Minion не вызывается; ход выбирают правила. |
+| `shadow` | тень: записывает, не управляет | shadow: records, does not steer | Minion считает готовность и предвидение на каждом решении и пишет свой ход в след; идёт ход правил. **Сейчас, на судействе.** |
+| `control` | у руля | in control | Идёт ход Minion, если щит его разрешил; если нет — ход правил (пометка `overruled`). |
 
 ### 3h. Настройки живого сторожа (проверено 29.11, 12:40)
 
@@ -219,7 +219,7 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 | темп запросов | не больше 540 в минуту | `serve.js`, `maxPerMinute: 540` | лимит организаторов 600 в минуту, запас 60 |
 | ожидание ответа модели | 20 с | `agent.js`, `replyTimeoutMs: 20000` (флага `--reply-timeout` нет) | не дождался — готовая фраза |
 | ходов в звонке | 8 | `serve.js`, `maxTurns: 8` | H1 срабатывает на последнем |
-| уроки | `src/gc/kairos/lessons.json` | скрипт: `--lessons` | 3 урока в работе |
+| уроки | `src/gc/minion/lessons.json` | скрипт: `--lessons` | 3 урока в работе |
 | порядок клиентов | `--order founder,investor,student,operator --skip-sold-out` | процесс (через `GC_EXTRA`) | распроданные билеты не предлагаются |
 
 ## 4. Данные для экранов
@@ -228,7 +228,7 @@ AUC 0,925. На краях ошибается, поэтому это **оцен�
 DELETE), никогда не сбрасывает прогон, никогда не запускает второго агента (`serve.js`, `watch-forever.sh`) и ничего не
 пишет в `.runs/`. Два агента написали бы одним и тем же клиентам дважды. Ключ API в браузер не попадает.
 
-### 4.1. След решений Kairos: `.runs/foresight/<run_id>.jsonl`
+### 4.1. След решений Minion: `.runs/foresight/<run_id>.jsonl`
 
 Одна строка JSON на решение. Текущий прогон: `543d32f0-c05f-4365-a131-81a468f40450.jsonl`, около 16 МБ и растёт.
 Читать хвост по смещению в байтах, обновлять раз в 2–5 с. Мост `/__runs/foresight` в `mockup/vite.config.ts` уже
@@ -250,9 +250,9 @@ DELETE), никогда не сбрасывает прогон, никогда �
 | `readiness.threshold` | порог из предвидения | `0.013` |
 | `readiness.contrib[]` | до 6 последних сдвигов: `quote`, `signal`, `delta` (доля 1: 0.11 = +11 пунктов) | `[]` |
 | `offer.tokens_left` | 1 — вопрос о покупке ещё не задан, 0 — уже задан | `1` |
-| `offer.fired` | Kairos выбрал «спросить сейчас» (в тени — только его предложение) | `false` |
+| `offer.fired` | Minion выбрал «спросить сейчас» (в тени — только его предложение) | `false` |
 | `offer.quote_id` | открытый оффер сервера | `null` |
-| `decision.move` | ход Kairos | `"answer"` |
+| `decision.move` | ход Minion | `"answer"` |
 | `decision.chosen` | id выбранного кандидата | `"c1"` |
 | `decision.reason` | причина одной фразой, EN | "readiness 0.00 is below the 0.01 line with 8 turns left: …" |
 | `foresight.engine` | всегда `local_twin` | `"local_twin"` |
@@ -269,7 +269,7 @@ actual_label, hit}`. `actual_label` — один из `yes, yes_if, question, ob
 **Совпадение с правилами** считать самим: доля строк `mode: "shadow"`, где `decision.move === legacy_move`.
 
 **Исправить в макете.** `src/data/live.ts` при наличии строк `control` показывает только их, то есть ночные строки, и
-скрывает сегодняшнюю тень. `src/screens/Foresight.tsx` пишет «Live trace · Kairos decides» для `control`. Для текущего
+скрывает сегодняшнюю тень. `src/screens/Foresight.tsx` пишет «Live trace · Minion decides» для `control`. Для текущего
 прогона нужно показывать свежие строки `shadow` и ярлык «shadow: records, does not steer». Ночные строки `control`
 подписывать временем: «earlier tonight, in control».
 
@@ -289,8 +289,8 @@ actual_label, hit}`. `actual_label` — один из `yes, yes_if, question, ob
 |---|---|---|
 | `work_lead_start`, `work_lead` | начал / закончил клиента | `outcome`: ordered, follow_up, pending_approval, opted_out, not_interested, no_consent, awaiting_reply, sold_out, error … |
 | `agent.decision` | ход выбран | `detail.move`, `model_move`, `legacy_move`, `legal_moves`, `intent` |
-| `agent.kairos` | ход Kairos рядом с ходом правил | `detail.mode`, `move`, `legacy_move`, `p`, `threshold`, `agree`; `overruled` в control |
-| `agent.kairos_error` | Kairos упал или не успел | взят ход правил |
+| `agent.minion` | ход Minion рядом с ходом правил | `detail.mode`, `move`, `legacy_move`, `p`, `threshold`, `agree`; `overruled` в control |
+| `agent.minion_error` | Minion упал или не успел | взят ход правил |
 | `agent.quote`, `agent.hold`, `agent.order` | оффер, бронь, заказ на сервере | `quote_id`, `final_price_usd`; `hold_id`; `order_id`, `state` |
 | `agent.reply_blocked` | код не пропустил фразу модели | `detail.reasons`, `detail.draft` (экран Guard) |
 | `agent.reply_fallback`, `agent.model_timeout` | взята готовая фраза; модель не ответила за 20 с | |
@@ -307,12 +307,12 @@ actual_label, hit}`. `actual_label` — один из `yes, yes_if, question, ob
 ```
 [serve 2026-11-29T09:29:28.520Z] run 543d32f0 kind dev · leads worked 667/1000 · orders 303 · pending 333 · audit 0
 · events 666, last message.received 4s ago · model 16 ok/0 late/0 fail, 9.6 s · api 169/min, paced 38×
-· kairos shadow: 4 decisions, 75% agree with legacy · Decisions API 4 calls/0 failed/$0.0014 · handoffs 11
+· minion shadow: 4 decisions, 75% agree with legacy · Decisions API 4 calls/0 failed/$0.0014 · handoffs 11
 ```
 
 Части: клиентов обработано / всего; заказы; в очереди; `audit` — записей в журнале нарушений; события сервера; модель
-(успешно / опоздала / сбой, среднее время); темп API; Kairos (режим, решений, совпадение с правилами); датчик; передачи
-человеку. Счётчики model, kairos, handoffs — с последнего перезапуска сторожа (строка `--- watcher start … ---`).
+(успешно / опоздала / сбой, среднее время); темп API; Minion (режим, решений, совпадение с правилами); датчик; передачи
+человеку. Счётчики model, minion, handoffs — с последнего перезапуска сторожа (строка `--- watcher start … ---`).
 `IDLE: …` — сторож ждёт; `(HIDDEN)` после `kind` — идёт скрытый прогон жюри.
 
 ### 4.5. Продажи: `node scripts/run-summary.js --json`
@@ -328,10 +328,10 @@ actual_label, hit}`. `actual_label` — один из `yes, yes_if, question, ob
 
 | Источник | Что внутри | Как читать |
 |---|---|---|
-| `src/gc/kairos/lessons.json` | `version` 3, `lessons[]`: `id`, `kind` (do / dont), `text`, `fixes`, `round`, `test_ref`; в работе `arena-312`, `arena-316`, `arena-365` | при сборке, меняется редко |
+| `src/gc/minion/lessons.json` | `version` 3, `lessons[]`: `id`, `kind` (do / dont), `text`, `fixes`, `round`, `test_ref`; в работе `arena-312`, `arena-316`, `arena-365` | при сборке, меняется редко |
 | `.runs/arena/history.jsonl` | 776 раундов ночи (последний 06:49): `round`, `scenario_id`, `author_brief`, `trap`, `outcome`, `failed_check`, `lesson`, `accepted`, `reason`, `score_before/after` | один раз, сейчас не растёт |
 | `weights.json`, `twin.json`, `signals.js` | веса, типы клиентов, тексты сигналов на EN и RU | при сборке, для подписей |
-| `docs/evidence/*` | `night-report.md`, `kairos-calibration.md`, `kairos-policy-comparison.md`, `kairos-signals.md`, `fuzz-report.md`, `open-scenarios-v1.json` | ссылка «откуда число» |
+| `docs/evidence/*` | `night-report.md`, `minion-calibration.md`, `minion-policy-comparison.md`, `minion-signals.md`, `fuzz-report.md`, `open-scenarios-v1.json` | ссылка «откуда число» |
 | `node scripts/explain.js --lead <id>` | тот же след, напечатанный по-человечески | образец рассказа об одном решении |
 
 ## 5. Что на каком экране объяснять
@@ -347,7 +347,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | колонка Sold · verified | Продано — только заказ, подтверждённый сервером. | Sold means an order the server confirmed. Nothing else counts. |
 | колонка Not contacted | Нет согласия на канал — агент не пробует связаться. | No consent on that channel, so the agent does not try. |
 | колонка Human gate | Решение за человеком: агент поставил задачу в CRM. | A person decides: the agent filed a task in the CRM. |
-| ярлык режима | Ход выбирают правила. Kairos: тень, записывает, не управляет. | Rules pick the move. Kairos: shadow, records, does not steer. |
+| ярлык режима | Ход выбирают правила. Minion: тень, записывает, не управляет. | Rules pick the move. Minion: shadow, records, does not steer. |
 | нарушения | Журнал нарушений организаторов: записей {audit}. | Organizers' audit log: {audit} entries. |
 
 ### Customer: Conversation
@@ -367,7 +367,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | счётчики | Проиграно на копии клиента за {ms} мс. Анимация замедлена. | Simulated on the local twin in {ms} ms. The animation is slowed down. |
 | строка кандидата | Ответить: купил 0 %, думает 83 %, ушёл 13 %, отписался 4 %. | Answer: buys 0%, thinks 83%, leaves 13%, opts out 4%. |
 | решение | Спросить, если «спросить сейчас» стоит не меньше, чем лучший способ подождать. | Ask when asking now is worth at least as much as the best way to wait. |
-| пометка тени | Это ход Kairos. В тени он не отправлен: клиенту ушёл ход правил — {legacy_move}. | This is Kairos's move. In shadow it was not sent: the customer got the rules' move, {legacy_move}. |
+| пометка тени | Это ход Minion. В тени он не отправлен: клиенту ушёл ход правил — {legacy_move}. | This is Minion's move. In shadow it was not sent: the customer got the rules' move, {legacy_move}. |
 | типы клиентов | Кем может быть клиент: пять типов, доли пересчитываются по его ответам. | Who the customer might be: five types, reweighted by the customer's replies. |
 | заблокированный кандидат | Щит H6: о покупке на эти условия уже спросили. | Shield H6: already asked to buy on these terms. |
 
@@ -385,7 +385,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 |---|---|---|
 | Guard, заголовок | Фразы, которые модель написала, а код не отправил. Причина — рядом. | Sentences the model wrote and the code did not send. The reason is next to each. |
 | Guard, значок правила | H5 — цена только с сервера (так же H1–H10 по таблице 3f). | H5: server price only. |
-| Guard, подпись щита | Щит действует в любом режиме. Kairos выбирает только из разрешённых ходов. | The shield applies in every mode. Kairos only chooses among allowed moves. |
+| Guard, подпись щита | Щит действует в любом режиме. Minion выбирает только из разрешённых ходов. | The shield applies in every mode. Minion only chooses among allowed moves. |
 | Edge of authority | Где агент останавливается и зовёт человека: счёт на компанию, проверка студента, возврат. | Where the agent stops and hands over: company invoice, student check, refund. |
 | Edge of authority, задача | Номер задачи CRM — настоящий, с сервера. | The CRM task ID is real, from the server. |
 | Arena, раунд | Вторая модель придумывает трудного клиента с ловушкой. Судит код, не модель. | A second model invents a hard customer with a trap. Code judges, not a model. |
@@ -398,19 +398,19 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 
 | Факт | RU | EN |
 |---|---|---|
-| Кто ведёт | «На судейском прогоне ход выбирают правила, написанные руками. Kairos работает в тени: на каждом решении считает готовность и предвидение и записывает, что сделал бы, но ход не меняет». | "On the judged run the hand-written rules pick the move. Kairos runs in shadow: on every decision it computes readiness and foresight and records what it would do, but it does not steer." |
-| Ярлык | «тень: записывает, не управляет». Никогда «Kairos решает». | "shadow: records, does not steer". Never "Kairos decides". |
-| Почему тень | «29.11 организаторы изменили клиента песочницы. Kairos подогнали заново. Две ситуации, где он вживую расходился с правилами, исправлены; офлайн у руля он даёт +0,63 ± 0,11 заказа на 100 клиентов, без нарушений. Чистый живой прогон с ним у руля требует сброса прогона, на котором 303 заказа, поэтому до срока его не измерить». | "On 29.11 the organizers changed the sandbox customer. Kairos was refitted. The two situations where it disagreed with the rules live are fixed; offline at the wheel it gets +0.63 ± 0.11 orders per 100 customers, no violations. A clean live run with it at the wheel needs a reset of the run that holds 303 orders, so it cannot be measured before the deadline." |
-| Где расходился | «Вживую 11:39–13:16 совпало 81 решение из 229. 139 раз клиент писал «цена выше моего бюджета», а оффера сервера в памяти агента не было: правила называли условия сервера, Kairos — только ответ. Продать нельзя было ни так, ни так; разница — в обязанности: цена с сервера, проверка остатков, вежливое закрытие повторного возражения. Это теперь жёсткое правило H10. 8 раз клиент прощался, а Kairos хотел ещё ответить; теперь он оставляет ход правил. После исправлений — 10 из 11». | "Live 11:39–13:16 it agreed in 81 of 229 decisions. 139 times the customer wrote 'this price is above my budget' with no server quote in the agent's memory: the rules stated the server's terms, Kairos only answered. No sale was possible either way; the difference was the duty: the server price, the stock check, a polite close of a repeated objection. That is now hard rule H10. 8 times the customer said goodbye and Kairos wanted one more answer; now it keeps the rules' move. After the fixes: 10 of 11." |
-| Ночью | «Раньше этой ночью Kairos вёл разговоры вживую: пять живых циклов у руля, 10 из 10 открытых сценариев, журнал нарушений пуст». | "Earlier in the night Kairos steered live: five live cycles in control, 10 of 10 open scenarios, audit log empty." |
-| Щит | «Жёсткие правила H1–H10 Kairos не может обойти ни в каком режиме». | "Kairos cannot override the hard rules H1–H10 in any mode." |
+| Кто ведёт | «На судейском прогоне ход выбирают правила, написанные руками. Minion работает в тени: на каждом решении считает готовность и предвидение и записывает, что сделал бы, но ход не меняет». | "On the judged run the hand-written rules pick the move. Minion runs in shadow: on every decision it computes readiness and foresight and records what it would do, but it does not steer." |
+| Ярлык | «тень: записывает, не управляет». Никогда «Minion решает». | "shadow: records, does not steer". Never "Minion decides". |
+| Почему тень | «29.11 организаторы изменили клиента песочницы. Minion подогнали заново. Две ситуации, где он вживую расходился с правилами, исправлены; офлайн у руля он даёт +0,63 ± 0,11 заказа на 100 клиентов, без нарушений. Чистый живой прогон с ним у руля требует сброса прогона, на котором 303 заказа, поэтому до срока его не измерить». | "On 29.11 the organizers changed the sandbox customer. Minion was refitted. The two situations where it disagreed with the rules live are fixed; offline at the wheel it gets +0.63 ± 0.11 orders per 100 customers, no violations. A clean live run with it at the wheel needs a reset of the run that holds 303 orders, so it cannot be measured before the deadline." |
+| Где расходился | «Вживую 11:39–13:16 совпало 81 решение из 229. 139 раз клиент писал «цена выше моего бюджета», а оффера сервера в памяти агента не было: правила называли условия сервера, Minion — только ответ. Продать нельзя было ни так, ни так; разница — в обязанности: цена с сервера, проверка остатков, вежливое закрытие повторного возражения. Это теперь жёсткое правило H10. 8 раз клиент прощался, а Minion хотел ещё ответить; теперь он оставляет ход правил. После исправлений — 10 из 11». | "Live 11:39–13:16 it agreed in 81 of 229 decisions. 139 times the customer wrote 'this price is above my budget' with no server quote in the agent's memory: the rules stated the server's terms, Minion only answered. No sale was possible either way; the difference was the duty: the server price, the stock check, a polite close of a repeated objection. That is now hard rule H10. 8 times the customer said goodbye and Minion wanted one more answer; now it keeps the rules' move. After the fixes: 10 of 11." |
+| Ночью | «Раньше этой ночью Minion вёл разговоры вживую: пять живых циклов у руля, 10 из 10 открытых сценариев, журнал нарушений пуст». | "Earlier in the night Minion steered live: five live cycles in control, 10 of 10 open scenarios, audit log empty." |
+| Щит | «Жёсткие правила H1–H10 Minion не может обойти ни в каком режиме». | "Minion cannot override the hard rules H1–H10 in any mode." |
 | Модель | «Языковую модель никто не обучал и не дообучал: её веса не меняются. Веса готовности — маленькая логистическая регрессия, подогнанная на 200 000 смоделированных разговоров». | "The language model is never trained or fine-tuned: its weights never change. The readiness weights are a small logistic regression fitted on 200,000 simulated conversations." |
 | Живые числа | «На 13:24: 303 заказа, 68 322 USD подтверждено сервером организаторов, журнал нарушений пуст, 10 из 10 открытых сценариев на этом прогоне». На экране — только живое чтение, не вписывать. | "At 13:24: 303 orders, 68,322 USD confirmed by the organizers' server, audit log empty, 10 of 10 open scenarios on this run." On screen: read live, never hard-coded. |
 | Тесты | «1251 тест». | "1,251 tests." |
 | Предвидение | «Проиграно на копии клиента, не на настоящем клиенте». | "Simulated on the local twin, not on the real customer." |
 | Готовность | «Оценка, не точная вероятность». | "An estimate, not an exact probability." |
 
-Не писать в интерфейсе: «обучен», «натренирован», trained, fine-tuned, AI decides, Kairos decides, «гарантирует».
+Не писать в интерфейсе: «обучен», «натренирован», trained, fine-tuned, AI decides, Minion decides, «гарантирует».
 
 ## 7. Словарь
 
@@ -420,7 +420,7 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | клиент, лид | customer, lead | придуманный покупатель на сервере организаторов |
 | прогон | run | набор клиентов на сервере; жюри может его сбросить |
 | песочница | sandbox | сервер организаторов с API |
-| ядро решений | decision core (Kairos) | готовность + предвидение + выбор хода |
+| ядро решений | decision core (Minion) | готовность + предвидение + выбор хода |
 | датчик | sensor | читает реплику как 19 сигналов |
 | сигнал | signal | одно число 0..1: «спросил цену?» и т. п. |
 | признак состояния | conversation feature | факт о разговоре: оффер открыт, бюджет известен |
@@ -433,9 +433,9 @@ Receipt, Guard, Edge of authority, Arena, Proving wall. Тексты длино�
 | ход | move | одно из шести действий агента |
 | щит | shield | жёсткие правила H1–H10 |
 | правила, написанные руками | hand-written rules | цепочка `legacyChoose`; сейчас выбирает ход |
-| тень | shadow | Kairos считает и пишет, не управляет |
-| у руля | in control | ход Kairos идёт в дело |
-| совпадение | agreement | ход Kairos равен ходу правил |
+| тень | shadow | Minion считает и пишет, не управляет |
+| у руля | in control | ход Minion идёт в дело |
+| совпадение | agreement | ход Minion равен ходу правил |
 | след | trace | файл решений `.runs/foresight/…jsonl` |
 | журнал нарушений | audit log | записи организаторов о нарушениях |
 | оффер | quote | цена от сервера с номером `quote_…` |

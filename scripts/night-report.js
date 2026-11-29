@@ -3,8 +3,8 @@
 
 // Tables for docs/evidence/night-report.md, built from the night's own records (nothing is typed by hand):
 //   .runs/night/cycles.jsonl         one line per live measuring cycle of the dev run (scripts/dev-cycle.js)
-//   .runs/arena/history.jsonl        one line per self-play round (src/gc/kairos/arena.js)
-//   .runs/foresight/<run_id>.jsonl   Kairos decisions and their outcomes (shadow or control)
+//   .runs/arena/history.jsonl        one line per self-play round (src/gc/minion/arena.js)
+//   .runs/foresight/<run_id>.jsonl   Minion decisions and their outcomes (shadow or control)
 //
 //   node scripts/night-report.js                 prints the markdown tables
 //   node scripts/night-report.js --write FILE    replaces the block between <!-- tables:start --> and <!-- tables:end -->
@@ -19,12 +19,12 @@ const local = iso => { const d = new Date(iso); return Number.isFinite(+d) ? d.t
 const pct = (a, b) => (b ? `${Math.round((100 * a) / b)} %` : '—');
 
 function cyclesTable(rows) {
-  const out = ['| # | Started | Commit | Model | Kairos | Open scenarios | Failed | Audit | Orders | Model p50 / p95 | Min | USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|'];
+  const out = ['| # | Started | Commit | Model | Minion | Open scenarios | Failed | Audit | Orders | Model p50 / p95 | Min | USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of rows) {
     if (r.refused || r.failed_at) { out.push(`| ${r.n} | ${local(r.at)} | ${r.commit || ''} | | | not measured: ${r.refused || r.failed_at} | | | | | ${r.minutes ?? ''} | |`); continue; }
     const model = typeof r.model === 'string' ? r.model : `${r.model?.name || ''} ${r.effort || ''}`.trim();
     const lat = r.model && typeof r.model === 'object' && r.model.p50_ms ? `${(r.model.p50_ms / 1000).toFixed(1)} / ${(r.model.p95_ms / 1000).toFixed(1)} s` : '—';
-    const k = r.kairos ? `${r.kairos.mode || r.decider || ''}${r.kairos.decisions != null ? `, ${r.kairos.decisions} moves` : ''}${r.kairos.agreement != null ? `, agrees ${Math.round(r.kairos.agreement)} %` : ''}` : (r.decider || 'off');
+    const k = r.minion ? `${r.minion.mode || r.decider || ''}${r.minion.decisions != null ? `, ${r.minion.decisions} moves` : ''}${r.minion.agreement != null ? `, agrees ${Math.round(r.minion.agreement)} %` : ''}` : (r.decider || 'off');
     out.push(`| ${r.n} | ${local(r.at)} | \`${r.commit || '?'}\` | ${model} | ${k} | **${r.passed}/${r.total}** | ${(r.failed || []).map(f => f.scenario).join(' ') || '—'} | ${r.audit_entries ?? '?'} | ${r.orders ?? '?'} | ${lat} | ${r.minutes ?? ''} | ${r.usd ?? 0} |`);
   }
   return out.join('\n');
@@ -57,7 +57,7 @@ function arenaSummary(rows) {
   return lines.join('\n');
 }
 
-function kairosSummary(dir) {
+function minionSummary(dir) {
   let files = [];
   try { files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl') && !f.startsWith('handoffs-') && !f.startsWith('offline-')); } catch { /* none */ }
   const out = ['| Trace | Mode | Decisions | Same move as the hand-written chooser | Next customer line predicted | Foresight p50 |', '|---|---|---|---|---|---|'];
@@ -72,7 +72,7 @@ function kairosSummary(dir) {
     const modes = [...new Set(dec.map(r => r.mode))].join(', ');
     out.push(`| \`${f.slice(0, 8)}…\` | ${modes} | ${dec.length} | ${same}/${withLegacy.length} (${pct(same, withLegacy.length)}) | ${outc.filter(r => r.hit).length}/${outc.length} (${pct(outc.filter(r => r.hit).length, outc.length)}) | ${ms.length ? `${ms[Math.floor(ms.length / 2)]} ms` : '—'} |`);
   }
-  return out.length > 2 ? out.join('\n') : 'No live Kairos trace yet.';
+  return out.length > 2 ? out.join('\n') : 'No live Minion trace yet.';
 }
 
 function build({ night = path.join(ROOT, '.runs/night'), arena = path.join(ROOT, '.runs/arena'), foresight = path.join(ROOT, '.runs/foresight') } = {}) {
@@ -82,7 +82,7 @@ function build({ night = path.join(ROOT, '.runs/night'), arena = path.join(ROOT,
     '### Live measuring cycles (dev run, reset → 10 open scenarios with `scenario_id` → the other leads → `/dev/evaluate`)', '', cyclesTable(cycles), '',
     '### Open scenarios, cycle by cycle', '', scenarioTable(cycles), '',
     '### Arena (self-play on the offline twin)', '', arenaSummary(jsonl(path.join(arena, 'history.jsonl'))), '',
-    '### Kairos in the live cycles', '', kairosSummary(foresight), '',
+    '### Minion in the live cycles', '', minionSummary(foresight), '',
   ].join('\n');
 }
 
@@ -101,4 +101,4 @@ function main(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) process.exitCode = main();
-module.exports = { build, cyclesTable, scenarioTable, arenaSummary, kairosSummary };
+module.exports = { build, cyclesTable, scenarioTable, arenaSummary, minionSummary };

@@ -13,8 +13,8 @@
 //   ... --max-outbound 6 --max-turns 8 --evaluate-dev (dev runs only) --dev-approval (dev runs only)
 //   ... --kinds hidden,demo                         work only runs of these kinds (dev, hidden, demo; default all);
 //                                                   any other run is left alone: no lead read, no write, idle status
-//   ... --lessons src/gc/kairos/lessons.json   (the arena's accepted lessons; a missing file means none)
-//   ... --decider off|shadow|control                the decision core Kairos (default: GC_DECIDER, else off). shadow: asked
+//   ... --lessons src/gc/minion/lessons.json   (the arena's accepted lessons; a missing file means none)
+//   ... --decider off|shadow|control                the decision core Minion (default: GC_DECIDER, else off). shadow: asked
 //                                                   and traced (.runs/foresight/<run_id>.jsonl), the legacy move is used
 //   ... --decisions-budget-usd 0.50                 cap of the Decisions API (signals) for this process; 0 = rules only
 //
@@ -31,7 +31,7 @@ const { createEventPump } = require('./events');
 const { createAgent } = require('./agent');
 const K = require('./knowledge');
 const { loadEnv, readOnlyClient } = require('./run');
-const KR = require('./kairos/runtime');
+const KR = require('./minion/runtime');
 
 const ACTIVE_ORDER = new Set(['confirmed_mock', 'confirmed', 'pending_approval', 'pending', 'paid', 'completed', 'booked']);
 const RETRYABLE_OUTCOMES = new Set(['error', 'simulation_busy', 'already_running']);
@@ -511,8 +511,8 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
           // A run that carries its own scenario id (a judged run may): every call names it. If the server does not
           // take the id on /simulations/start, the agent calls without it (step scenario_rejected).
           ...(c.run.scenario_id ? { scenarioId: c.run.scenario_id } : {}),
-          // One decider per process (shared by every run's agent) and the handoffs recorder: src/gc/kairos/runtime.js.
-          ...(opt.kairos ? opt.kairos.agentOptions() : {}) },
+          // One decider per process (shared by every run's agent) and the handoffs recorder: src/gc/minion/runtime.js.
+          ...(opt.minion ? opt.minion.agentOptions() : {}) },
         onStep: rec => record(c, { lead: rec.lead_id, action: `agent.${rec.step}`, detail: rec.detail }) });
       if (!opt.dry) {
         c.pump = createEventPump({ client: c.client, load: async () => c.state.events,
@@ -897,9 +897,9 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
     const model = llm ? ` · model ${modelStats.ok} ok/${modelStats.late} late/${modelStats.failed} fail${modelStats.ok ? `, ${(modelStats.ms / modelStats.ok / 1000).toFixed(1)} s` : ''}` : ' · model off';
     let api = '';
     try { const pc = typeof baseClient.pacing === 'function' ? baseClient.pacing() : null; if (pc && pc.max_per_minute) api = ` · api ${pc.in_last_minute}/min${pc.waits ? `, paced ${pc.waits}×` : ''}${pc.rate_limited ? `, 429 ${pc.rate_limited}×` : ''}`; } catch { /* a status line never fails */ }
-    let kairos = '';
-    try { kairos = opt.kairos ? ` · ${opt.kairos.summary()}` : ''; } catch { /* a status line never fails */ }
-    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${api}${kairos}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
+    let minion = '';
+    try { minion = opt.minion ? ` · ${opt.minion.summary()}` : ''; } catch { /* a status line never fails */ }
+    return `[serve ${stamp()}] run ${String(c.runId).slice(0, 8)} kind ${c.kind}${c.kind !== 'dev' ? ' (HIDDEN)' : ''} · leads worked ${worked}/${ids.length} · orders ${c.orders ? `${c.orders.total}${c.orders.pending ? ` (${c.orders.pending} pending approval)` : ''}` : '?'} · pending ${queue}${c.passPromise ? ' (working)' : ''}${capped ? ` · CAPPED ${capped}` : ''} · audit ${audit} · events ${c.events.handled}, last ${ev}${model}${api}${minion}${failures ? ` · NETWORK FAILURES ${failures} (${lastError})` : ''}${stopping ? ' · STOPPING' : ''}`;
   }
 
   // ------------------------------------------------ organizer reset of the same run
@@ -1108,7 +1108,7 @@ function createWatcher({ client: baseClient, llm = null, options = {}, stateDir,
         saveState(c);
       }
       halted = true;
-      try { opt.kairos?.close(); } catch { /* handoff lines still waiting are written with no CRM id; never fails a stop */ }
+      try { opt.minion?.close(); } catch { /* handoff lines still waiting are written with no CRM id; never fails a stop */ }
       say(statusLine());
     })();
     return stopPromise;
@@ -1148,9 +1148,9 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
   const e = env || { ...loadEnv(path.join(cwd, '.env')), ...process.env };
   if (!e.GC_API_KEY || !String(e.GC_API_KEY).trim()) { err('GC_API_KEY is empty: refusing to start (set it in .env).'); return 2; }
   const stateDir = path.resolve(cwd, args.stateDir || path.join('.runs', 'serve'));
-  // --lessons src/gc/kairos/lessons.json: the arena's accepted lessons (a missing file means none).
+  // --lessons src/gc/minion/lessons.json: the arena's accepted lessons (a missing file means none).
   if (args.lessonsFile) {
-    try { args.lessons = require('./kairos/lessons').loadLessons(path.resolve(cwd, args.lessonsFile)); } catch (x) { err(`--lessons: ${x.message}`); return 2; }
+    try { args.lessons = require('./minion/lessons').loadLessons(path.resolve(cwd, args.lessonsFile)); } catch (x) { err(`--lessons: ${x.message}`); return 2; }
     log(`serve: ${args.lessons.length} lesson(s) from ${args.lessonsFile}`);
   }
   let watcher = null;
@@ -1159,12 +1159,12 @@ async function main(argv = process.argv.slice(2), { env = null, cwd = process.cw
   const client = makeClient({ baseUrl: e.GC_API_BASE_URL || undefined, apiKey: e.GC_API_KEY, maxPerMinute: 540, rateLimitAttempts: 10, rateLimitJitterMs: 400,
     onCall: line => { const c = watcher?.context; if (c) { try { fs.appendFileSync(path.join(stateDir, `${String(c.runId).replace(/[^A-Za-z0-9._-]/g, '_')}${args.dry ? '.dry' : ''}.log.jsonl`), `${JSON.stringify({ at: new Date().toISOString(), run_id: c.runId, action: 'api', ...line })}\n`); } catch { /* ignore */ } } } });
   const llm = args.dry ? null : makeLLM ? makeLLM(e, args) : buildLLM(e, args, err);
-  // Kairos: one decider for the whole process, trace and handoffs under <checkout>/.runs/foresight (none with --dry).
+  // Minion: one decider for the whole process, trace and handoffs under <checkout>/.runs/foresight (none with --dry).
   const deciderMode = args.decider ?? KR.modeFromEnv(e);
-  const kairos = args.dry ? null : KR.createKairosRuntime({ mode: deciderMode, root: cwd, env: e, budgetUsd: args.decisionsBudgetUsd, err });
+  const minion = args.dry ? null : KR.createMinionRuntime({ mode: deciderMode, root: cwd, env: e, budgetUsd: args.decisionsBudgetUsd, err });
   watcher = createWatcher({ client, llm, stateDir, log, err, engineMapPath: path.join(cwd, 'docs/api/live/engine-map.json'),
-    options: { ...args, kairos } });
-  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · kinds ${args.kinds ? args.kinds.join(',') : 'all'} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}${kairos ? ` · decider ${kairos.mode}${kairos.mode !== 'off' ? ` (signals: ${kairos.decisions ? `Decisions API, cap $${args.decisionsBudgetUsd}` : 'rules'}; trace ${kairos.traceDir})` : ''}` : ''}`);
+    options: { ...args, minion } });
+  log(`serve: ${args.dry ? 'DRY (read-only) ' : ''}${args.once ? 'one pass' : `every ${args.interval}s`} · kinds ${args.kinds ? args.kinds.join(',') : 'all'} · concurrency ${args.concurrency} · persona ${args.persona} · max outbound ${args.maxOutbound}/lead · state ${stateDir}${args.leads ? ` · leads ${args.leads.join(',')}` : ''}${minion ? ` · decider ${minion.mode}${minion.mode !== 'off' ? ` (signals: ${minion.decisions ? `Decisions API, cap $${args.decisionsBudgetUsd}` : 'rules'}; trace ${minion.traceDir})` : ''}` : ''}`);
   if (args.once) {
     const r = await watcher.runOnce();
     if (!args.dry) await watcher.stop({ graceMs: 0 });

@@ -20,7 +20,7 @@ code decides what may be said and done.
 | **Foresight** | Before a move, about 300 short futures per decision, shared between the legal moves, are played on a customer model counted from data (6–20 ms). The agent asks when asking now is worth more than the best way of waiting. |
 | **Arena** | A second model invents hard customers; code judges; every failure becomes a code fix with a test or a written reason why the agent was right. |
 
-On the judged run hand-written rules pick the move (they correct the move the model proposes); Kairos runs in shadow
+On the judged run hand-written rules pick the move (they correct the move the model proposes); Minion runs in shadow
 and records what it would do (see the last limitation). Every decision is written with its reason
 (`.runs/foresight/<run_id>.jsonl`); `node scripts/explain.js --lead <id>` prints it turn by turn.
 

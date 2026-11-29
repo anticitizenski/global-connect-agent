@@ -80,7 +80,7 @@
   "securityFindings": 4
  },
  "scenarios": 130,
- "kairos": {
+ "minion": {
   "signals": 19,
   "p50ms": 329,
   "p95ms": 698,
@@ -88,7 +88,7 @@
   "agreementPct": 99,
   "readings": 1387,
   "foresightMs": "1–8",
-  "source": "docs/evidence/kairos-signals.md"
+  "source": "docs/evidence/minion-signals.md"
  },
  "openLive": [
   {

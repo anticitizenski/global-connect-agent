@@ -134,7 +134,7 @@ write('evidence.json', {
   bugsFixed: 127,
   bugsFixedSplit: { catalogue: 105, reviewer: 22, securityFindings: 4 },
   scenarios: 130,
-  kairos: { signals: 19, p50ms: 329, p95ms: 698, usdPerLine: 0.000345, agreementPct: 99.0, readings: 1387, foresightMs: '1–8', source: 'docs/evidence/kairos-signals.md' },
+  minion: { signals: 19, p50ms: 329, p95ms: 698, usdPerLine: 0.000345, agreementPct: 99.0, readings: 1387, foresightMs: '1–8', source: 'docs/evidence/minion-signals.md' },
   openLive: [{ at: '18:33', pass: 10 }, { at: '21:52', pass: 3, note: 'organizers changed the lead API · 0 violations' }],
   runCost: { usd: 0.35, source: 'docs/evidence/model-bakeoff-v2.md' },
 });

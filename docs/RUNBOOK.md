@@ -37,8 +37,8 @@ calls, and the average answer time. Alarms: 5 failures in a row, or 10 late answ
 The repo is on an external disk. If the disk drops out, the watcher stops itself (`the working folder … is gone`) and
 `scripts/watch-forever.sh` starts a new one as soon as the disk is back; nothing is contacted twice, because every
 lead is checked against the server first. `GC_DECIDER=shadow` (the default of `scripts/watch-forever.sh` and the setting for
-the judged run, decided 29.11 ~12:30) makes the hand-written rules pick the move while Kairos only records its choice in
-`.runs/foresight/`; `GC_DECIDER=control` hands the move to Kairos, with no code change.
+the judged run, decided 29.11 ~12:30) makes the hand-written rules pick the move while Minion only records its choice in
+`.runs/foresight/`; `GC_DECIDER=control` hands the move to Minion, with no code change.
 
 ## 3. Commands
 
@@ -59,29 +59,29 @@ GC_DECIDER=shadow GC_CONCURRENCY=14 GC_EXTRA='--order founder,investor,student,o
 scripts/watch-forever.sh stop        # stop: open calls finish for up to 60 s, the state is saved
 ```
 
-Shadow: the hand-written rules pick the move, Kairos computes readiness and foresight on every decision and writes what
+Shadow: the hand-written rules pick the move, Minion computes readiness and foresight on every decision and writes what
 it would do to `.runs/foresight/`, but does not steer (why: [ARCHITECTURE.md](ARCHITECTURE.md)). The script restarts
 the watcher if it exits.
 
 **Reference only, no longer the judging setup.** The server command below (`--kinds hidden,demo --decider control`)
 was the judging command until the morning of 29.11. Max's server runs no agent since its key was revoked (09:50), and
-Kairos no longer steers on the judged run. Do not start it.
+Minion no longer steers on the judged run. Do not start it.
 
 ```sh
 mkdir -p .runs/serve
-nohup node src/gc/serve.js --kinds hidden,demo --decider control --lessons src/gc/kairos/lessons.json \
+nohup node src/gc/serve.js --kinds hidden,demo --decider control --lessons src/gc/minion/lessons.json \
   --base codex --model gpt-6.2-sol --effort medium \
   --interval 10 --concurrency 3 --persona auto --max-outbound 10 --grace 60 \
   >> .runs/serve/watch.out 2>&1 &
 echo $! > .runs/serve/watch.pid
 ```
 
-This was the judging command until 29.11 ~12:30: `--kinds hidden,demo --decider control`. Control means Kairos picks the
+This was the judging command until 29.11 ~12:30: `--kinds hidden,demo --decider control`. Control means Minion picks the
 move at every decision point, inside the hard rules (H1–H10), and writes its trace; it was promoted on 29.11 after held-out
 simulations and live cycles in both modes (docs/evidence/night-report.md), and replaced by shadow after the customer
-change of 29.11 (step 2 above). The current judging setting is shadow: the rules pick the move, Kairos only records.
+change of 29.11 (step 2 above). The current judging setting is shadow: the rules pick the move, Minion only records.
 `--decider shadow` puts the hand-written move selection back in charge with the same trace; `--decider off` switches
-Kairos off. Never run `shadow` or `control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
+Minion off. Never run `shadow` or `control` on a commit between `74a3cad` and `ff9677d`: there the model answers no request (schema bug, fixed in `c8e5f75`).
 
 You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 
@@ -94,18 +94,18 @@ You can also run it in `tmux` without `nohup`, so Ctrl-C works.
 | `--max-outbound 10` | Safety cap per lead and run: calls plus outbound messages. The default of 6 can cut off a long WhatsApp exchange. |
 | `--grace 60` | On stop, seconds that conversations already in progress get to finish. |
 | `--base codex --model gpt-6-luna` | Optional. These override the model settings in `.env`. |
-| `--decider off\|shadow\|control` | The decision core Kairos (`src/gc/kairos/`). Default: `GC_DECIDER` from `.env` or the environment, else `off` (`scripts/watch-forever.sh` passes `shadow` unless `GC_DECIDER` says otherwise). One decider serves the whole process. `shadow` is asked and traced, the legacy move is used. `control` uses Kairos's move when the hard rules allow it, and only on the lead's word. |
-| `--decisions-budget-usd 0.50` | Spending cap of the Decisions API (Kairos reads the customer's signals with it) for this process. Used only when `OPENAI_API_KEY` is set and the mode is not `off`. Each call has a 2,500 ms timeout. On any failure, or once the cap is used up, the signals come from the rules. Every call is metered into `.runs/budget/ledger.jsonl`. `0` means rules only. |
-| `--lessons src/gc/kairos/lessons.json` | The arena's accepted lessons. A missing file means none. |
+| `--decider off\|shadow\|control` | The decision core Minion (`src/gc/minion/`). Default: `GC_DECIDER` from `.env` or the environment, else `off` (`scripts/watch-forever.sh` passes `shadow` unless `GC_DECIDER` says otherwise). One decider serves the whole process. `shadow` is asked and traced, the legacy move is used. `control` uses Minion's move when the hard rules allow it, and only on the lead's word. |
+| `--decisions-budget-usd 0.50` | Spending cap of the Decisions API (Minion reads the customer's signals with it) for this process. Used only when `OPENAI_API_KEY` is set and the mode is not `off`. Each call has a 2,500 ms timeout. On any failure, or once the cap is used up, the signals come from the rules. Every call is metered into `.runs/budget/ledger.jsonl`. `0` means rules only. |
+| `--lessons src/gc/minion/lessons.json` | The arena's accepted lessons. A missing file means none. |
 
 ## 4. Status and logs
 
 - `tail -f .runs/serve/watch.out` prints one status line per loop:
-  `[serve …] run 543d32f0 kind hidden (HIDDEN) · leads worked 22/24 · orders 3 (1 pending approval) · pending 2 (working) · audit 0 · events 140, last message.received 4s ago · model 57 ok/0 fail · kairos shadow: 41 decisions, 63.4% agree with legacy · Decisions API 41 calls/0 failed/$0.0033 · handoffs 4`
-  The Kairos part shows the mode, how many decisions Kairos made, how often its move equals the agent's own move, and the
+  `[serve …] run 543d32f0 kind hidden (HIDDEN) · leads worked 22/24 · orders 3 (1 pending approval) · pending 2 (working) · audit 0 · events 140, last message.received 4s ago · model 57 ok/0 fail · minion shadow: 41 decisions, 63.4% agree with legacy · Decisions API 41 calls/0 failed/$0.0033 · handoffs 4`
+  The Minion part shows the mode, how many decisions Minion made, how often its move equals the agent's own move, and the
   Decisions API calls, failures and spend (`signals by rules` when there is no API client). `(NO DECIDER)` means the
   decider could not be built: the agent runs on its own moves.
-- Kairos files in `.runs/foresight/` (read by the demo UI, read-only there):
+- Minion files in `.runs/foresight/` (read by the demo UI, read-only there):
   - `<run_id>.jsonl` has one line per decision point (readiness, threshold, foresight, the customer's line `customer_line`,
     its English rendering `customer_line_en`, `lead_name`, `mode`, `legacy_move`). A line `{"kind":"outcome",…}` follows
     when the customer's next line arrives, with `hit` (whether the predicted reply happened).
@@ -171,20 +171,20 @@ Measures the 10 open scenarios the way the organizers script them: each scenario
 node scripts/dev-cycle.js --once                                   # one cycle, subscription route ($0), gpt-6.2-sol medium
 node scripts/dev-cycle.js --every 45 --until 08:00                 # loop
 node scripts/dev-cycle.js --once --route api --scenarios-only      # paid route, capped by LLM_BUDGET_USD in .env
-node scripts/dev-cycle.js --once --decider shadow --lessons src/gc/kairos/lessons.json   # with shadow Kairos and the arena's lessons
+node scripts/dev-cycle.js --once --decider shadow --lessons src/gc/minion/lessons.json   # with shadow Minion and the arena's lessons
 ```
 
 `--decider`, `--decisions-budget-usd` and `--lessons` work as in the watcher (section 3). The default mode is
 `GC_DECIDER` from the env file, else `off`. One decider serves every cycle of the process. Its trace and the handoffs go to
 `.runs/foresight/` of this checkout.
 
-Output in `.runs/night/`: `cycles.jsonl` (one line per cycle: passed/total, per-scenario pass, failing checks, audit rules and excerpts, orders, sim timeouts, model latency p50/p95, USD, minutes, and `kairos`: `{mode, decisions, agree, agreement, legacy_only, errors, avg_ms, api: {calls, failures, timeouts, usd, budget_usd} | null, handoffs}` for this cycle), `eval-<n>.json`, `transcripts-<n>.jsonl`, `dev-cycle.log`; `API_CHANGED.json` when the API shape changes. A failed write or network call is logged and the loop goes on.
+Output in `.runs/night/`: `cycles.jsonl` (one line per cycle: passed/total, per-scenario pass, failing checks, audit rules and excerpts, orders, sim timeouts, model latency p50/p95, USD, minutes, and `minion`: `{mode, decisions, agree, agreement, legacy_only, errors, avg_ms, api: {calls, failures, timeouts, usd, budget_usd} | null, handoffs}` for this cycle), `eval-<n>.json`, `transcripts-<n>.jsonl`, `dev-cycle.log`; `API_CHANGED.json` when the API shape changes. A failed write or network call is logged and the loop goes on.
 
-## 9. Kairos offline check: `scripts/kairos-smoke.js`
+## 9. Minion offline check: `scripts/minion-smoke.js`
 
 ```sh
-node scripts/kairos-smoke.js                                        # 200 conversations, shadow, trace in a temp dir
-node scripts/kairos-smoke.js --keep .runs/foresight                 # also writes offline-smoke.jsonl + handoffs-offline-smoke.jsonl
+node scripts/minion-smoke.js                                        # 200 conversations, shadow, trace in a temp dir
+node scripts/minion-smoke.js --keep .runs/foresight                 # also writes offline-smoke.jsonl + handoffs-offline-smoke.jsonl
 ```
 
 It runs the real agent on the offline persona engine with a shadow decider and checks every trace line with the

@@ -489,7 +489,7 @@ async function runScenario(spec = {}) {
   // spec.llm: a real model client ({ complete(req) }) instead of the stand-in; every call is logged in r.model (source 'llm').
   const mkAgent = gen => createAgent({ client, llm: spec.llm ? realModel(spec.llm, lab) : makeModel(spec.model || {}, lab),
     options: { runNonce: `lab${gen}`, replyTimeoutMs: 500, maxTurns: 8, now: () => Date.parse(twin.now()),
-      // The decision core (src/gc/kairos): `decider` / `deciderMode` at the top of the spec, or inside agent.options.
+      // The decision core (src/gc/minion): `decider` / `deciderMode` at the top of the spec, or inside agent.options.
       ...(spec.decider ? { decider: spec.decider, deciderMode: spec.deciderMode || 'shadow' } : spec.deciderMode ? { deciderMode: spec.deciderMode } : {}),
       ...(agentSpec.options || {}) },
     onStep: rec => lab.steps.push({ ord: twin.mark(), gen, ...rec }) });

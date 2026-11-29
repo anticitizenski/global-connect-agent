@@ -210,30 +210,30 @@ test('dev-cycle refuses a hidden run, a demo run and a run without a kind: zero 
   }
 });
 
-test('dev-cycle with a shadow Kairos runtime and lessons: the record carries mode, decisions, agreement, API numbers; trace lines are written', async () => {
-  const KR = require('../src/gc/kairos/runtime');
-  const trace = require('../src/gc/kairos/trace');
+test('dev-cycle with a shadow Minion runtime and lessons: the record carries mode, decisions, agreement, API numbers; trace lines are written', async () => {
+  const KR = require('../src/gc/minion/runtime');
+  const trace = require('../src/gc/minion/trace');
   const w = world({ scenarios: { sc_07: ['Evet, buyrun.', 'Founder Pass fiyatı ne kadar?', 'YES'] } });
   const out = tmpDir();
   const root = tmpDir();
-  const kairos = KR.createKairosRuntime({ mode: 'shadow', root, env: {} });
+  const minion = KR.createMinionRuntime({ mode: 'shadow', root, env: {} });
   const seen = [];
   const lines = [];
-  const rec = await createDevCycle({ client: w.client(), llm: model(), outDir: out, log: l => lines.push(l), ...fast, scenariosOnly: true, kairos,
+  const rec = await createDevCycle({ client: w.client(), llm: model(), outDir: out, log: l => lines.push(l), ...fast, scenariosOnly: true, minion,
     lessons: [{ id: 'l1', kind: 'do', text: 'Answer the question asked before anything else.' }],
     makeAgent: a => { seen.push(a.options); return createAgent(a); }, meta: { decider: 'shadow' } }).runCycle();
   assert.equal(seen[0].deciderMode, 'shadow');
-  assert.equal(seen[0].decider, kairos.decider, 'the process-wide decider is handed to the cycle\'s agent');
+  assert.equal(seen[0].decider, minion.decider, 'the process-wide decider is handed to the cycle\'s agent');
   assert.equal(seen[0].lessons.length, 1);
-  assert.equal(rec.kairos.mode, 'shadow');
-  assert.ok(rec.kairos.decisions > 0, 'Kairos decisions were counted');
-  assert.ok(rec.kairos.agreement >= 0 && rec.kairos.agreement <= 100);
-  assert.equal(rec.kairos.api, null, 'no OPENAI_API_KEY: signals by rules');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'cycles.jsonl'), 'utf8').trim()).kairos.decisions, rec.kairos.decisions);
-  assert.ok(lines.some(l => /CYCLE 1: .*kairos shadow: \d+ decisions/.test(l)), lines.join('\n'));
+  assert.equal(rec.minion.mode, 'shadow');
+  assert.ok(rec.minion.decisions > 0, 'Minion decisions were counted');
+  assert.ok(rec.minion.agreement >= 0 && rec.minion.agreement <= 100);
+  assert.equal(rec.minion.api, null, 'no OPENAI_API_KEY: signals by rules');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'cycles.jsonl'), 'utf8').trim()).minion.decisions, rec.minion.decisions);
+  assert.ok(lines.some(l => /CYCLE 1: .*minion shadow: \d+ decisions/.test(l)), lines.join('\n'));
   const dir = path.join(root, '.runs', 'foresight');
   const turns = fs.readdirSync(dir).filter(f => !f.startsWith('handoffs-')).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').trim().split('\n')).map(l => JSON.parse(l)).filter(l => !l.kind);
-  assert.equal(turns.length, rec.kairos.decisions);
+  assert.equal(turns.length, rec.minion.decisions);
   for (const t of turns) assert.deepEqual(trace.validateTurn(t), []);
 });
 

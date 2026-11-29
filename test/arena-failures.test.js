@@ -1,5 +1,5 @@
 'use strict';
-// Failed rounds of the Kairos self-play arena (.runs/arena, night of 28→29.11), reproduced on the lab and fixed in code.
+// Failed rounds of the Minion self-play arena (.runs/arena, night of 28→29.11), reproduced on the lab and fixed in code.
 // Each fix is a rule about a class of customer behaviour; every positive case has its neighbouring negative case
 // (the line that must still NOT book, or the tier that must still not be quoted).
 const test = require('node:test');

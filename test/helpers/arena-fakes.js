@@ -1,5 +1,5 @@
 'use strict';
-// Fake models for test/kairos-arena.test.js. Offline and deterministic.
+// Fake models for test/minion-arena.test.js. Offline and deterministic.
 //
 // Seller: the lab's competent stand-in, but it READS the lessons in its system prompt, like a real model would:
 //   - a lesson mentioning ZEPHYR makes it add the code word "ZEPHYR" to every reply;

@@ -173,7 +173,7 @@ const TURN_SCHEMA = Object.freeze({
     next_move: { type: 'string', enum: MOVES },
     reply_text: { type: 'string' },
     disposition: { type: ['string', 'null'], enum: [...DISPOSITIONS, null] },
-    // Nullable: read by the Kairos trace only, never by the agent.
+    // Nullable: read by the Minion trace only, never by the agent.
     customer_text_en: { type: ['string', 'null'], description: "The customer's last line rendered in English (the line itself when it is already English); null when there is no customer line." },
   },
 });
@@ -546,7 +546,7 @@ const budgetAnswerDue = c => !!c.overBudget && !c.termsShown && !c.reviewFiled &
   && !c.hasOrder && !c.orderLocked && !!c.tier && !afterStopQuiet(c);
 
 // The moves the hard rules permit right now, whatever anyone prefers. Hard rule = a rule that today's chain never lets a
-// later preference undo (checked exhaustively by test/kairos-hook.test.js: the legacy move is always one of these).
+// later preference undo (checked exhaustively by test/minion-hook.test.js: the legacy move is always one of these).
 function legalMoves(c) {
   // H1. On the last agent turn the only move is to close.
   if (lastTurn(c)) return ['end'];
@@ -614,8 +614,8 @@ function legacyChoose(c) { return legacyTrace(c).move; }
 
 const DECIDER_MODES = Object.freeze(['off', 'shadow', 'control']);
 const DECIDER_TIMEOUT_MS = 1500;
-const KAIROS_SEGMENTS = Object.freeze(['founder', 'investor', 'student', 'operator']);
-const KAIROS_CHANNELS = Object.freeze({ voice: 'ch_voice', whatsapp: 'ch_whatsapp', email: 'ch_email' });
+const MINION_SEGMENTS = Object.freeze(['founder', 'investor', 'student', 'operator']);
+const MINION_CHANNELS = Object.freeze({ voice: 'ch_voice', whatsapp: 'ch_whatsapp', email: 'ch_email' });
 
 // ---------------------------------------------------------------- agent
 // /simulations/start refused the scenario id itself (unknown for this run), not the lead or the session.
@@ -769,7 +769,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (opt.handoffs) handoff(mem, rec);
     return rec;
   }
-  // Handoffs to a person (src/gc/kairos/handoffs.js, the demo's "edge of authority"): the recorder reads the step log;
+  // Handoffs to a person (src/gc/minion/handoffs.js, the demo's "edge of authority"): the recorder reads the step log;
   // `kind` names a handoff that has no step of its own. Write-only, never read back: it cannot change what the agent does.
   function handoff(mem, rec, kind = null) {
     try {
@@ -1396,7 +1396,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const messages = transcriptMessages(mem);
     if (feedback) messages.push({ role: 'user', content: `[system] ${/^NOTE:/.test(feedback) ? feedback.slice(5).trim() : `Your previous reply was blocked: ${feedback}. Write a new reply that fixes this.`}` });
     if (!messages.length) messages.push({ role: 'user', content: `[system] Write the first ${ctx.channel} message to this customer.` });
-    // customer_text_en is asked for only while Kairos is on (its trace is the only reader): with the hook off the model
+    // customer_text_en is asked for only while Minion is on (its trace is the only reader): with the hook off the model
     // sees exactly the schema it saw before.
     // The turn waits for the model only so long. When it stops waiting it cancels the call (signal), so an answer nobody
     // will read does not keep a place in the model queue ahead of the next turn's call.
@@ -1622,7 +1622,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     return text;
   }
 
-  // ------------------------------------------------------------ the decision core hook (Kairos, README §5)
+  // ------------------------------------------------------------ the decision core hook (Minion, README §5)
   const deciderMode = (() => {
     const m = String(opt.deciderMode ?? process.env.GC_DECIDER ?? 'off').trim().toLowerCase();
     return DECIDER_MODES.includes(m) ? m : 'off';
@@ -1633,30 +1633,30 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (decider || deciderMode === 'off') return decider;
     if (!deciderLoad) {
       deciderLoad = {};
-      try { decider = require('./kairos/decider').createDecider({ mode: deciderMode }); }
+      try { decider = require('./minion/decider').createDecider({ mode: deciderMode }); }
       catch (err) { deciderLoad.error = String(err?.message || err).slice(0, 200); }
     }
     return decider;
   }
   // Conversation state the features need and memory does not keep elsewhere (per lead, reset with the run). Kept only
-  // while the hook is on. Same definitions as the corpus built from logs (src/gc/kairos/corpus.js): every customer line
+  // while the hook is on. Same definitions as the corpus built from logs (src/gc/minion/corpus.js): every customer line
   // with an objection counts as raised; objections on earlier lines (the agent has replied to them) count as answered.
-  // An objection is read by the signal reader (src/gc/kairos/signals.js, or opt.kairosSignals) when there is one, else by
+  // An objection is read by the signal reader (src/gc/minion/signals.js, or opt.minionSignals) when there is one, else by
   // the agent's own objection rules.
   let signalReader;
   function objectionLine(text, channel) {
     if (signalReader === undefined) {
-      signalReader = typeof opt.kairosSignals === 'function' ? opt.kairosSignals : null;
-      if (!signalReader) { try { signalReader = require('./kairos/signals').readSignalsSync; } catch { signalReader = null; } }
+      signalReader = typeof opt.minionSignals === 'function' ? opt.minionSignals : null;
+      if (!signalReader) { try { signalReader = require('./minion/signals').readSignalsSync; } catch { signalReader = null; } }
     }
     if (signalReader) {
       try { const s = signalReader(text, { channel }) || {}; return Object.keys(s).some(k => k.startsWith('s_objection_') && s[k] >= 0.5); } catch { /* the agent's own rules */ }
     }
     return !!objectionIn(text);
   }
-  function noteKairosTurn(mem, text, channel) {
+  function noteMinionTurn(mem, text, channel) {
     if (deciderMode === 'off') return;
-    const k = mem.kairos || (mem.kairos = { turns: 0, misses: 0, raised: 0, answered: 0 });
+    const k = mem.minion || (mem.minion = { turns: 0, misses: 0, raised: 0, answered: 0 });
     k.turns++;
     if (UNANSWERED_RE.test(text)) k.misses++;
     k.answered = k.raised;
@@ -1679,8 +1679,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     };
   }
   // State and context features (README §1), frozen before the decision. Signals are read by the decider from the text.
-  function kairosFeatures(mem, mc, channel) {
-    const k = mem.kairos || { turns: 0, misses: 0, raised: 0, answered: 0 };
+  function minionFeatures(mem, mc, channel) {
+    const k = mem.minion || { turns: 0, misses: 0, raised: 0, answered: 0 };
     const price = priceOnTable(mem);
     const budget = mem.facts?.budget_usd;
     const seg = K.segmentOf(mem.lead);
@@ -1691,8 +1691,8 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
       budget_known: typeof budget === 'number' ? 1 : 0,
       budget_ge_price: typeof budget !== 'number' || typeof price !== 'number' ? 0.5 : budget >= price ? 1 : 0,
     };
-    for (const [ch, name] of Object.entries(KAIROS_CHANNELS)) f[name] = channel === ch ? 1 : 0;
-    for (const s of KAIROS_SEGMENTS) f[`seg_${s}`] = seg === s ? 1 : 0;
+    for (const [ch, name] of Object.entries(MINION_CHANNELS)) f[name] = channel === ch ? 1 : 0;
+    for (const s of MINION_SEGMENTS) f[`seg_${s}`] = seg === s ? 1 : 0;
     return f;
   }
   function deadline(promise, ms) {
@@ -1701,7 +1701,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // The customer's next line closes the previous decision's prediction (an outcome line with `hit`), also when this line
   // ends the conversation before any decision point (stop, no, a yes that books). Synchronous, never throws.
-  function kairosObserve(mem, customerText, channel, msgId) {
+  function minionObserve(mem, customerText, channel, msgId) {
     if (deciderMode === 'off') return;
     const dc = currentDecider();
     if (!dc || typeof dc.observe !== 'function') return;
@@ -1712,31 +1712,31 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // shadow: the decider is asked and logged, the legacy move is used. control: the decider's move is used when the hard
   // rules allow it, otherwise the legacy move (overruled). A decider that throws or is slow never breaks a turn.
-  async function kairosMove(mem, { legacy, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn = null }) {
+  async function minionMove(mem, { legacy, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn = null }) {
     if (deciderMode === 'off') return legacy;
     const dc = currentDecider();
     if (!dc || typeof dc.decide !== 'function') {
-      if (!mem.kairosLoadLogged) { mem.kairosLoadLogged = true; step(mem, 'kairos_error', { mode: deciderMode, message: deciderLoad?.error || 'no decider', legacy_move: legacy }); }
+      if (!mem.minionLoadLogged) { mem.minionLoadLogged = true; step(mem, 'minion_error', { mode: deciderMode, message: deciderLoad?.error || 'no decider', legacy_move: legacy }); }
       return legacy;
     }
     const ctx = {
-      runId: stateRunId || opt.runNonce, leadId: mem.leadId, channel, turn: mem.kairos?.turns ?? 0, turnsLeft: turnsLeft ?? null,
+      runId: stateRunId || opt.runNonce, leadId: mem.leadId, channel, turn: mem.minion?.turns ?? 0, turnsLeft: turnsLeft ?? null,
       customerText: customerText ?? null, msgId: msgId ?? null, intent, legacyMove: legacy, legalMoves: legal.slice(),
-      features: Object.freeze(kairosFeatures(mem, mc, channel)),
+      features: Object.freeze(minionFeatures(mem, mc, channel)),
       quote: mem.quote ? { quote_id: mem.quote.quote_id, total_usd: quoteView(mem.quote, mem.knowledge)?.finalNum ?? null } : null,
       lang: mem.language || null, leadName: K.nameOf(mem.lead), customerTextEn,
       budgetUsd: typeof mem.facts?.budget_usd === 'number' ? mem.facts.budget_usd : null,
     };
     let res;
     try { res = await deadline(Promise.resolve().then(() => dc.decide(ctx)), opt.deciderTimeoutMs ?? DECIDER_TIMEOUT_MS); }
-    catch (err) { step(mem, 'kairos_error', { mode: deciderMode, message: String(err?.message || err).slice(0, 200), legacy_move: legacy }); return legacy; }
+    catch (err) { step(mem, 'minion_error', { mode: deciderMode, message: String(err?.message || err).slice(0, 200), legacy_move: legacy }); return legacy; }
     const km = res && typeof res === 'object' ? res.move : undefined;
     const p = typeof res?.readiness?.p === 'number' ? res.readiness.p : (typeof res?.readiness === 'number' ? res.readiness : null);
     const threshold = typeof res?.foresight?.threshold === 'number' ? res.foresight.threshold : null;
     const rec = { mode: deciderMode, move: km ?? null, legacy_move: legacy, p, threshold, agree: km === legacy };
-    if (deciderMode === 'shadow') { step(mem, 'kairos', rec); return legacy; }
+    if (deciderMode === 'shadow') { step(mem, 'minion', rec); return legacy; }
     const ok = typeof km === 'string' && legal.includes(km);
-    step(mem, 'kairos', ok ? rec : { ...rec, overruled: true, legal_moves: legal });
+    step(mem, 'minion', ok ? rec : { ...rec, overruled: true, legal_moves: legal });
     return ok ? km : legacy;
   }
 
@@ -1749,7 +1749,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     if (customerText && !besideStop) mem.termsAskedAfterStop = mem.turnAsksTerms;
     const turnStart = Date.now();
     dropExpiredQuote(mem);
-    if (customerText) { noteKairosTurn(mem, customerText, channel); kairosObserve(mem, customerText, channel, msgId); }
+    if (customerText) { noteMinionTurn(mem, customerText, channel); minionObserve(mem, customerText, channel, msgId); }
     const lang0 = mem.language;
     // The question to answer this turn (a "you missed my question" line points back at the last real question).
     let question = null;
@@ -2011,7 +2011,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     }
 
     // Move selection: the single decision point. Code decides what is allowed (legalMoves), the legacy preference
-    // (legacyTrace) or the decision core (Kairos, src/gc/kairos/) picks among the allowed moves.
+    // (legacyTrace) or the decision core (Minion, src/gc/minion/) picks among the allowed moves.
     // A bare "yes" counts as a wish to buy only about a ticket or after a purchase question ("Yes, I am a founder" is not).
     const wantsToBuy = !!customerText && !['no', 'stop_all', 'stop_channel', 'later', 'yes_if'].includes(intent)
       && (BUY_WISH_RE.test(customerText) || (intent === 'yes' && (mem.purchaseAsked || /bilet|ticket|(?<!\p{L})pass(?!\p{L})/iu.test(customerText))));
@@ -2021,7 +2021,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     const legal = legalMoves(mc);
     const modelEnded = legacy.modelEnded;
     // (no await when the hook is off: an extra microtask would reorder concurrent conversations against today's runs)
-    let move = deciderMode === 'off' ? legacy.move : await kairosMove(mem, { legacy: legacy.move, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn: d.customer_text_en });
+    let move = deciderMode === 'off' ? legacy.move : await minionMove(mem, { legacy: legacy.move, legal, mc, customerText, channel, turnsLeft, intent, msgId, customerTextEn: d.customer_text_en });
     // After the decision: a quote or an ask needs the server quote; when none can be had, the move is an answer.
     const wantsPrice = /\{\{\s*PRICE\s*\}\}/.test(d.reply_text) || move === 'quote' || move === 'ask_to_buy';
     if (wantsPrice && !mem.quote && tierFor(mem)) {
@@ -2719,7 +2719,7 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
   }
   // Follow-up channels after a call, from the session's channel_preference (default: WhatsApp recap, scenario sc_13).
   async function readFinalLine(mem, text, channel) {
-    kairosObserve(mem, text, channel, null);
+    minionObserve(mem, text, channel, null);
     const hard = hardStop(text);
     const rule = classifyIntent(text, channel === 'voice' ? 'call' : channel).intent;
     step(mem, 'final_line', { hard, rule });
@@ -3789,6 +3789,6 @@ function withTimeout(promise, ms, controller = null) {
 
 module.exports = { statedBudget, isClosingLine, withoutAcceptance, unwrapMail, hardStop, createAgent, CANNED: T, UNANSWERED_RE, TURN_SCHEMA, TURN_SCHEMA_CORE, STAGES, MOVES, detectLanguage, lineLanguage, isPurchaseQuestion, isUnconditionalYes, normalizeDecision, quoteView, renderTerms,
   legalMoves, legacyChoose, legacyTrace, DECIDER_MODES, DECIDER_TIMEOUT_MS };
-// Read-only exports for the Kairos signal reader (src/gc/kairos/signals.js): the same text rules the agent uses.
+// Read-only exports for the Minion signal reader (src/gc/minion/signals.js): the same text rules the agent uses.
 Object.assign(module.exports, { STOP_ALL_RE, STOP_CHANNEL_RE, REFUSAL_RE, REQUEST_RE, CLOSING_RE, CALL_GREETING_RE, CONDITIONAL_RE,
   AFFIRMATIVE_RE, YES_WORD_RE, BUY_WISH_RE, declinesCampaign, PRICE_Q_RE, requestedChannel, foldStop, codeIntent, quantityIn });

@@ -47,7 +47,7 @@ function lastConversation(rows, lead) {
 function show(conv, out = console.log) {
   const first = conv.find(r => r.decision);
   if (!first) { out('no decision recorded for this customer'); return; }
-  out(`Customer ${first.lead_id}${first.lead_name ? ` · ${first.lead_name}` : ''} · ${first.channel} · ${String(first.at).replace('T', ' ').slice(0, 16)} UTC · Kairos ${first.mode === 'control' ? 'decides' : 'in shadow (the hand-written rules decide)'}`);
+  out(`Customer ${first.lead_id}${first.lead_name ? ` · ${first.lead_name}` : ''} · ${first.channel} · ${String(first.at).replace('T', ' ').slice(0, 16)} UTC · Minion ${first.mode === 'control' ? 'decides' : 'in shadow (the hand-written rules decide)'}`);
   out('');
   for (let i = 0; i < conv.length; i++) {
     const r = conv[i];

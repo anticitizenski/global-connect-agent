@@ -1,5 +1,5 @@
 // Live trace from the backend (mockup/CONTRACT.md), read through the dev server's read-only /__runs bridge.
-// Converts Kairos turns into the shape the Foresight screen draws. Falls back to the sample when nothing is there.
+// Converts Minion turns into the shape the Foresight screen draws. Falls back to the sample when nothing is there.
 import type { Turn, Candidate, Outcome, Move } from './story';
 
 interface RawPersona { id: string; label: string; weight: number; outcome: string; path?: { by: string; text: string; text_en?: string }[] }
@@ -20,7 +20,7 @@ const asOutcome = (o: string): Outcome => (OUT.includes(o as Outcome) ? (o as Ou
 const MOVES: Move[] = ['discover', 'answer', 'quote', 'ask_to_buy', 'follow_up', 'end'];
 const asMove = (m: string): Move => (MOVES.includes(m as Move) ? (m as Move) : 'answer');
 
-// Kairos candidates are moves, described in brackets (Turkish or English): map them to a move and an English label.
+// Minion candidates are moves, described in brackets (Turkish or English): map them to a move and an English label.
 const MOVE_TEXT: [RegExp, Move, string][] = [
   [/yanıtlar|answers your question/i, 'answer', 'Answer the question or objection'],
   [/satın almak isteyip|asks whether you want to buy/i, 'ask_to_buy', 'Present the terms and ask to buy'],
@@ -65,7 +65,7 @@ async function readTrace(name: string, files: string[]): Promise<LiveTrace | nul
     const { text } = (await (await fetch(`/__runs/foresight/${name}`)).json()) as { text: string };
     const rows = text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     let raw = rows.filter((r: RawTurn) => r.kind !== 'outcome' && r.foresight) as RawTurn[];
-    // once Kairos decides (mode: control), show only those turns: earlier shadow rows were a test phase
+    // once Minion decides (mode: control), show only those turns: earlier shadow rows were a test phase
     if (raw.some((r) => r.mode === 'control')) raw = raw.filter((r) => r.mode === 'control');
     const outcomes = rows.filter((r: RawOutcome) => r.kind === 'outcome') as RawOutcome[];
     if (!raw.length) return null;

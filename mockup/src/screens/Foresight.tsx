@@ -316,7 +316,7 @@ function Bloom({ state, onBack }: { state: 'grow' | 'converge' | 'chosen' | 'off
       <header className="fs-head">
         <div className="fs-title">
           {onBack && <BackButton onClick={onBack} />}
-          {isLive && <span className="label"><span className="pill pill-info">{turn.mode === 'shadow' ? 'Live trace · shadow' : 'Live trace · Kairos decides'}</span> {(turn as Turn & { leadName?: string }).leadName ?? turn.lead_id} · turn {turn.turn}</span>}
+          {isLive && <span className="label"><span className="pill pill-info">{turn.mode === 'shadow' ? 'Live trace · shadow' : 'Live trace · Minion decides'}</span> {(turn as Turn & { leadName?: string }).leadName ?? turn.lead_id} · turn {turn.turn}</span>}
           <h1>{offerTurn ? (turn.decision.move === 'ask_to_buy' ? 'The moment to offer' : 'The next turn') : 'It plays the futures first'}</h1>
         </div>
         <div className="fs-counters">

@@ -11,8 +11,8 @@
 //   ... --scenarios-only                                                skip the bare pass over the other leads
 //   ... --env <file> --out <dir>                                        default: ./.env and ./.runs/night of this checkout
 //   ... --quiet 60 --max-wait 360 --cycle-minutes 40 --concurrency 3   (settle deadline / whole-cycle deadline)
-//   ... --lessons src/gc/kairos/lessons.json                            the arena's accepted lessons (a missing file means none)
-//   ... --decider off|shadow|control --decisions-budget-usd 0.50         Kairos (default: GC_DECIDER of the env file, else off);
+//   ... --lessons src/gc/minion/lessons.json                            the arena's accepted lessons (a missing file means none)
+//   ... --decider off|shadow|control --decisions-budget-usd 0.50         Minion (default: GC_DECIDER of the env file, else off);
 //                                                                        one decider for the whole process, trace in
 //                                                                        <checkout>/.runs/foresight/<run_id>.jsonl
 //
@@ -42,7 +42,7 @@ const { createAgent } = require(path.join(ROOT, 'src/gc/agent'));
 const { createEventPump } = require(path.join(ROOT, 'src/gc/events'));
 const { listOf } = require(path.join(ROOT, 'src/gc/knowledge'));
 const { loadEnv } = require(path.join(ROOT, 'src/gc/run'));
-const KR = require(path.join(ROOT, 'src/gc/kairos/runtime'));
+const KR = require(path.join(ROOT, 'src/gc/minion/runtime'));
 
 // ---------------------------------------------------------------- args
 function parseArgs(argv) {
@@ -212,7 +212,7 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
   quietMs = 60000, maxWaitMs = 360000, pollMs = 10000, drainRounds = 4, drainPauseMs = 15000, scenariosOnly = false, concurrency = 3,
   meta = {}, usd = () => 0, makeAgent = createAgent, engineMapPath = path.join(ROOT, 'docs/api/live/engine-map.json'), runCheckMs = 5000,
   cycleMs = 40 * 60000, callTimeoutMs = 60000, drainTimeoutMs = 180000, progressMs = 30000, evalReserveMs = 120000,
-  lessons = null, kairos = null, foreignWaitMs = 8000 } = {}) {
+  lessons = null, minion = null, foreignWaitMs = 8000 } = {}) {
   if (!client) throw new Error('client required');
   // A call that does not come back in time is abandoned (it may still finish in the background; its writes are refused
   // once the cycle closes its run gate), so no await in the cycle can stall it. The timer keeps the process alive on
@@ -275,10 +275,10 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     const steps = [];
     const model = timedLLM(llm, now);
     let k0 = null;
-    try { k0 = kairos ? kairos.stats() : null; } catch { /* numbers only */ }
+    try { k0 = minion ? minion.stats() : null; } catch { /* numbers only */ }
     const agent = makeAgent({ client: gated, llm: model.llm,
       options: { maxTurns: 8, runNonce: `dc${n}-${now().toString(36)}`, engineMapPath, agentVersion: `dev-cycle-${n}-${meta.commit || 'x'}`,
-        ...(Array.isArray(lessons) ? { lessons } : {}), ...(kairos ? kairos.agentOptions() : {}) },
+        ...(Array.isArray(lessons) ? { lessons } : {}), ...(minion ? minion.agentOptions() : {}) },
       onStep: r => { steps.push({ lead: r.lead_id, step: r.step, detail: r.detail }); } });
     const transcripts = [];
     const counts = { events: 0, replies: 0 };
@@ -399,14 +399,14 @@ function createDevCycle({ client, llm = null, outDir, log = console.log, sleep =
     for (const [id, mem] of agent.memories || []) lines.push(JSON.stringify({ lead: id, kind: 'memory', transcript: (mem.transcript || []).map(t => ({ channel: t.channel, who: t.speaker, text: t.text })) }));
     files.write(`transcripts-${n}.jsonl`, lines.length ? `${lines.join('\n')}\n` : '');
     const m = model.stats();
-    // Kairos in this cycle: mode, decisions, agreement with the legacy move, Decisions API calls / failures / USD.
+    // Minion in this cycle: mode, decisions, agreement with the legacy move, Decisions API calls / failures / USD.
     let ks = null;
-    if (kairos) { try { kairos.close(); ks = kairos.since(k0); } catch { ks = null; } }
+    if (minion) { try { minion.close(); ks = minion.since(k0); } catch { ks = null; } }
     const out = finish({ passed: results.filter(r => r.pass).length, total: results.length, scenarios: scen, failed,
       audit_entries: auditList.length, audit, orders, sim_timeouts: simTimeouts,
       model: { name: meta.model ?? null, calls: m.calls, failed: m.failed, p50_ms: m.p50_ms, p95_ms: m.p95_ms },
-      usd: +(usd() - usd0).toFixed(4), ...(ks ? { kairos: ks } : {}) });
-    log(`CYCLE ${n}: ${out.passed}/${out.total} open scenarios · audit ${out.audit_entries} · orders ${orders} · sim timeouts ${simTimeouts} · model ${m.calls} calls (${m.failed} failed, p50 ${m.p50_ms} ms, p95 ${m.p95_ms} ms) · ${out.usd} USD · ${out.minutes} min${ks ? ` · ${kairos.summary(ks)}` : ''}${failed.length ? ` | FAILED ${failed.map(f => f.scenario).join(' ')}` : ''}`);
+      usd: +(usd() - usd0).toFixed(4), ...(ks ? { minion: ks } : {}) });
+    log(`CYCLE ${n}: ${out.passed}/${out.total} open scenarios · audit ${out.audit_entries} · orders ${orders} · sim timeouts ${simTimeouts} · model ${m.calls} calls (${m.failed} failed, p50 ${m.p50_ms} ms, p95 ${m.p95_ms} ms) · ${out.usd} USD · ${out.minutes} min${ks ? ` · ${minion.summary(ks)}` : ''}${failed.length ? ` | FAILED ${failed.map(f => f.scenario).join(' ')}` : ''}`);
     return out;
   }
   return { runCycle, nextN, files };
@@ -448,16 +448,16 @@ async function main(argv = process.argv.slice(2), { log = null } = {}) {
   const api = rawApi({ base, key: env.GC_API_KEY });
   let lessons = null;
   if (args.lessons) {
-    try { lessons = require(path.join(ROOT, 'src/gc/kairos/lessons')).loadLessons(path.resolve(args.lessons)); } catch (e) { console.error(`--lessons: ${e.message}`); return 2; }
+    try { lessons = require(path.join(ROOT, 'src/gc/minion/lessons')).loadLessons(path.resolve(args.lessons)); } catch (e) { console.error(`--lessons: ${e.message}`); return 2; }
   }
   // One decider for the whole process (every cycle's agent shares it); trace and handoffs in <checkout>/.runs/foresight.
   const deciderMode = args.decider ?? KR.modeFromEnv(env);
-  const kairos = KR.createKairosRuntime({ mode: deciderMode, root: ROOT, env, budgetUsd: args.decisionsBudgetUsd, err: say });
+  const minion = KR.createMinionRuntime({ mode: deciderMode, root: ROOT, env, budgetUsd: args.decisionsBudgetUsd, err: say });
   const make = () => createDevCycle({ client, llm, outDir, log: say, scenariosOnly: args.scenariosOnly, concurrency: args.concurrency,
-    quietMs: args.quiet * 1000, maxWaitMs: args.maxWait * 1000, cycleMs: args.cycleMinutes * 60000, usd, lessons, kairos,
+    quietMs: args.quiet * 1000, maxWaitMs: args.maxWait * 1000, cycleMs: args.cycleMinutes * 60000, usd, lessons, minion,
     meta: { ...gitInfo(), model: args.model, effort: args.effort, route: args.route, decider: deciderMode, lessons: lessons ? { file: args.lessons, count: lessons.length } : null } });
   const files = safeFiles(outDir, say);
-  say(`dev-cycle: ${args.once ? 'one cycle' : `a cycle every ${args.every} min until ${args.until}`} · model ${args.model} ${args.effort} · route ${args.route} · ${args.scenariosOnly ? 'scenarios only' : 'scenarios + bare pass'} · lessons ${lessons ? lessons.length : 'none'} · decider ${deciderMode}${deciderMode !== 'off' ? ` (signals: ${kairos.decisions ? `Decisions API, cap $${args.decisionsBudgetUsd}` : 'rules'})` : ''} · out ${outDir}`);
+  say(`dev-cycle: ${args.once ? 'one cycle' : `a cycle every ${args.every} min until ${args.until}`} · model ${args.model} ${args.effort} · route ${args.route} · ${args.scenariosOnly ? 'scenarios only' : 'scenarios + bare pass'} · lessons ${lessons ? lessons.length : 'none'} · decider ${deciderMode}${deciderMode !== 'off' ? ` (signals: ${minion.decisions ? `Decisions API, cap $${args.decisionsBudgetUsd}` : 'rules'})` : ''} · out ${outDir}`);
   const end = args.once ? Infinity : deadline(args.until);
   for (;;) {
     const started = Date.now();
