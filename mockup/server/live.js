@@ -467,6 +467,7 @@ export function createLive({ root = findRoot(), env, intervalMs = 60000, log = (
           turns: (full.turns || []).map((t) => ({ id: t.turn_id, at: t.at, by: t.speaker === 'customer' ? 'customer' : 'agent', text: t.text ?? '' })) });
       }
       next.calls = calls;
+      if (next.note) next.at = Date.now() - ttlFor(lead) + 15000; // calls left out by the limit: try again in 15 s
     } catch (err) {
       next.note = err.budget ? 'request budget reached: showing the decision trace only, retry in a minute' : String(err.message || err);
       next.at = Date.now() - ttlFor(lead) + 10000; // a failed load is retried after 10 s, not kept

@@ -1,7 +1,7 @@
 // One live customer: the real conversation (WhatsApp / e-mail from GET /messages, calls from GET /simulations),
 // each customer line carrying the readiness the agent computed after it (decision trace), each agent reply
 // carrying its decision ("Why" opens the side panel with the futures Minion played). Drawn by Max's LeadView.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLead, setLastLead, moveLabel, fmtUsd, fmtP, hhmm, type LeadDetail, type RawDecision } from '../lib/live';
 import { go } from '../lib/store';
 import { ArrowLeft } from 'lucide-react';
@@ -129,6 +129,7 @@ export function buildStory(d: LeadDetail): Story | null {
 
 export function LiveLead({ id }: { id: string }) {
   const [d, setD] = useState<LeadDetail | null>(null);
+  const seen = useRef(''); // the last answer: a refresh that brings nothing new does not redraw (or replay) the chat
   useEffect(() => { setLastLead(id); }, [id]);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -137,13 +138,15 @@ export function LiveLead({ id }: { id: string }) {
     // the server history may be held back by the request limit: then ask again in 10 s, otherwise every 30 s
     const load = () => fetchLead(id).then((x) => {
       if (!alive) return;
-      setD(x); setErr(null);
+      const sig = JSON.stringify([x.decisions.length, x.outcomes.length, x.messages, x.calls?.map((c) => c.turns.length), x.handoffs.length, x.lead?.lane, x.lead?.order?.id, x.note]);
+      if (sig !== seen.current) { seen.current = sig; setD(x); }
+      setErr(null);
       t = window.setTimeout(load, x.messages === null && x.note ? 10000 : 30000);
     }, (e) => { if (alive) { setErr(String(e?.message ?? e)); t = window.setTimeout(load, 10000); } });
     load();
     return () => { alive = false; window.clearTimeout(t); };
   }, [id]);
-  const story = d ? buildStory(d) : null;
+  const story = useMemo(() => (d ? buildStory(d) : null), [d]);
   // a live conversation can be long: play it three times faster than the sample stories
   useEffect(() => {
     if (!story) return;

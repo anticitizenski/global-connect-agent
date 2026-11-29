@@ -1,15 +1,15 @@
 /* Live run (LiveRun.tsx): Max's board (run.css) with five live lanes and a decision feed. No scene timeline here,
    so the parts run.css reveals with GSAP are simply visible. */
 .lr .rn-lane-head, .lr .rn-feed-head, .lr .rn-orb, .lr .rn-summary { visibility: visible; }
-.lr-body { grid-template-columns: minmax(0, 1fr) 360px; }
-.lr-board { grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
-.lr-orb-row { justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.lr .lr-body { grid-template-columns: minmax(0, 1fr) 360px; }
+.lr .lr-board { grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+.lr .lr-orb-row { justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .lr-mode { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); text-align: right; min-width: 0; }
 .lr-ring { animation: lr-ring 2.4s var(--ease-out) infinite; }
 @keyframes lr-ring { 0% { transform: scale(1); opacity: 0.5; } 70%, 100% { transform: scale(1.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .lr-ring { animation: none; } }
 
-.lr-lanes { grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
+.lr .lr-lanes { grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: hidden; }
 .lr .rn-lane { min-height: 0; overflow: hidden; }
 .lr .rn-lane { display: flex; flex-direction: column; }
 .lr-cards { display: flex; flex-direction: column; gap: 6px; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
@@ -50,18 +50,20 @@
 .lr-summary { flex: none; }
 
 @container stage (max-width: 1130px) {
-  .lr-body { grid-template-columns: minmax(0, 1fr) 300px; }
-  .lr-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lr .lr-body { grid-template-columns: minmax(0, 1fr) 300px; }
+  .lr .rn-head h1 { white-space: normal; overflow: visible; }
+  .lr .lr-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
 }
 @container stage (max-width: 860px) {
-  .lr-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); }
-  .lr-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lr .lr-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(320px, 1fr); }
+  .lr .lr-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .lr .rn-lane-title svg { display: none; }
 .lr .fs-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .lr-lede { margin: 0; max-width: 760px; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-muted); }
 .lr .rn-head { align-items: flex-end; }
-.lr-lanes { grid-template-rows: minmax(0, 1fr); min-height: 0; }
+@container stage (min-width: 1131px) { .lr .lr-lanes { grid-template-rows: minmax(0, 1fr); } }
+.lr .lr-lanes { min-height: 0; }
 
 /* narrow stage (phones, a judge opening the link): one column that scrolls; lanes keep a height so they scroll inside */
 @container stage (max-width: 860px) {

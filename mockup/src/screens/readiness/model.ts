@@ -30,7 +30,8 @@ export function readinessModel(story: Story): RV {
   const before = series.map((_, i) => (i > 0 ? series[i - 1] : story.startP ?? START_P));
   const n = Math.max(1, lines.length - 1);
   // live stories carry the real offer line from the trace on their lines; the samples draw a falling line
-  const live = lines.some((l) => typeof l.thr === 'number');
+  // a live story (it carries its own decision turns) never gets the drawn sample line: its offer line comes from the trace
+  const live = !!story.turns || lines.some((l) => typeof l.thr === 'number');
   let t = story.threshold;
   const thr = lines.map((l, i) => { if (typeof l.thr === 'number') t = l.thr; return live ? t : story.threshold + 0.08 - 0.16 * (i / n); });
   const offerIdx = story.offerAt ? lines.findIndex((l) => l.id === story.offerAt) : -1;
