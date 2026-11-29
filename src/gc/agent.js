@@ -1903,9 +1903,12 @@ function createAgent({ client, llm, knowledge = null, options = {}, onStep = nul
     // quote in hand, so the draft gives way to the terms (live, 29.11: asked twice, told twice "not verified", sale lost).
     if (customerText && mem.quote && !mem.order && !mem.shortage && PRICE_ASK_RE.test(customerText) && customerText.includes('?')) {
       const terms = renderTerms(mem.quote, mem.knowledge, mem.language);
-      if (!text.includes(terms)) {
-        const doubt = PRICE_DOUBT_RE.test(text);
-        text = doubt ? L.offer(terms) : `${text} ${L.offer(terms)}`;
+      // Also when the move already put the terms in front of the draft (move `quote`): a sentence beside them that
+      // doubts the price contradicts them and goes.
+      const doubt = PRICE_DOUBT_RE.test(text.split(terms).join(' '));
+      if (doubt || !text.includes(terms)) {
+        const kept = doubt ? G.sentencesOf(text).filter(x => x.includes(terms) || !PRICE_DOUBT_RE.test(x)).join(' ').trim() : text;
+        text = kept.includes(terms) ? kept : doubt ? L.offer(terms) : `${kept} ${L.offer(terms)}`.trim();
         step(mem, 'price_question_terms', { quote_id: mem.quote.quote_id, replaced_doubt: doubt });
       }
     }
