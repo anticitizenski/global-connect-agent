@@ -52,7 +52,8 @@ let route: Route = parse(typeof location !== 'undefined' ? location.hash : '');
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 
-export function go(screen: ScreenId | PartId, state?: string, arg?: string) {
+/** `plain`: switch at once, no view transition of its own (the caller runs a transition around it). */
+export function go(screen: ScreenId | PartId, state?: string, arg?: string, opts: { plain?: boolean } = {}) {
   const next = normal(translate(screen, state, arg));
   const apply = () => {
     route = next;
@@ -64,7 +65,7 @@ export function go(screen: ScreenId | PartId, state?: string, arg?: string) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
   const quiet = document.documentElement.dataset.qa === '1' || document.documentElement.dataset.reduced === '1' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const changes = next.screen !== route.screen || next.arg !== route.arg || (next.screen === 'run' && next.state !== route.state);
-  if (doc.startViewTransition && !quiet && changes && next.screen !== 'proof') doc.startViewTransition(() => flushSync(apply));
+  if (!opts.plain && doc.startViewTransition && !quiet && changes && next.screen !== 'proof') doc.startViewTransition(() => flushSync(apply));
   else apply();
 }
 

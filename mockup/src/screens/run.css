@@ -11,6 +11,8 @@
 .rn-board { position: relative; display: grid; grid-template-rows: 64px minmax(0, 1fr); min-height: 0; min-width: 0; }
 .rn-orb-row { display: flex; justify-content: center; align-items: flex-start; }
 .rn-orb { position: relative; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px 0 6px; border-radius: 999px; border: 1px solid var(--color-line); background: var(--color-card); visibility: hidden; }
+/* the badge is visible from the first frame when the run is launched from START (it is the button, arrived) */
+html.vt-launch .rn-orb { visibility: visible; }
 .rn-orb-core { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--color-accent); color: var(--color-accent-ink); }
 .rn-orb-ring { position: absolute; left: 6px; top: 5px; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--color-accent-line); opacity: 0; }
 .rn-orb-text { font-size: var(--type-section-title); line-height: var(--type-section-title-lh); font-weight: 600; white-space: nowrap; }

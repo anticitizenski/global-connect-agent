@@ -6,7 +6,7 @@ import { gsap, D, rise } from '../lib/motion';
 import { useScene } from '../lib/mock';
 import { STORIES, langOf, type Story } from '../data/stories';
 import { TURNS, type Line, type Stamp } from '../data/story';
-import { Monogram, Tag } from '../components/ui';
+import { Monogram } from '../components/ui';
 import './lead.css';
 
 const CH_ICON = { call: Phone, whatsapp: MessageCircle, email: Mail } as const;
@@ -128,39 +128,33 @@ function LeadView({ story }: { story: Story }) {
       </header>
 
       <div className="ld-body">
-        <aside className="ld-left">
-          <div className="ld-card">
-            <Monogram name={story.lead.name} size={52} tone="var(--by-customer)" />
-            <div className="ld-name">{story.lead.name}</div>
-            <div className="faint ld-meta">{story.lead.meta}</div>
-            <Tag>{story.lead.tier}</Tag>
-          </div>
-          <div className="ld-block ld-consent">
-            <span className="label">Consent per channel</span>
-            {(['call', 'whatsapp', 'email'] as const).map((c) => {
-              const Icon = CH_ICON[c];
-              return (
-                <div key={c} className="ld-consent-row" data-on={story.lead.consent[c] ? '1' : '0'} data-flip={c === 'call' ? consentFlip : undefined}>
-                  <Icon size={16} aria-hidden /><span>{CH_NAME[c]}</span>
-                  <span className="ld-yes"><Check size={15} strokeWidth={2.6} aria-hidden /></span>
-                  <span className="ld-no"><X size={15} strokeWidth={2.6} aria-hidden /></span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="ld-block">
-            <span className="label">CRM stage · forward only</span>
-            <ol className="ld-stage">
-              {stages.map((s) => <li key={s.name} data-at={s.at} data-done={s.at ? '0' : '1'}><span className="ld-stage-dot" />{s.name}</li>)}
+        <section className="ld-center">
+          {/* who, on which channels, and how far along: one strip */}
+          <div className="ld-strip panel">
+            <div className="ld-who">
+              <Monogram name={story.lead.name} size={34} tone="var(--by-customer)" />
+              <span className="ld-who-text">
+                <span className="ld-name">{story.lead.name}</span>
+                <span className="ld-meta">{story.lead.meta} · {story.lead.tier}</span>
+              </span>
+            </div>
+            <div className="ld-chans" aria-label="Consent per channel">
+              {(['call', 'whatsapp', 'email'] as const).map((c) => {
+                const Icon = CH_ICON[c];
+                return (
+                  <span key={c} className="ld-chan" data-on={story.lead.consent[c] ? '1' : '0'} data-flip={c === 'call' ? consentFlip : undefined} title={`${CH_NAME[c]}: consent`}>
+                    <Icon size={15} aria-hidden />
+                    <span className="ld-yes"><Check size={12} strokeWidth={3} aria-hidden /></span>
+                    <span className="ld-no"><X size={12} strokeWidth={3} aria-hidden /></span>
+                  </span>
+                );
+              })}
+            </div>
+            <ol className="ld-crm" aria-label="CRM stage">
+              {stages.map((s) => <li key={s.name} data-at={s.at} data-done={s.at ? '0' : '1'}><span className="ld-crm-dot" />{s.name}</li>)}
             </ol>
           </div>
-          <div className="ld-block ld-token">
-            <span className="ld-coin" aria-hidden><Coins size={15} /></span>
-            <div><div className="ld-token-title">One offer per customer</div><div className="ld-token-state faint">{offerIdx >= 0 ? 'Not spent yet' : 'Not spent'}</div></div>
-          </div>
-        </aside>
 
-        <section className="ld-center">
           <div className="ld-feed panel" data-clip-ok>
             <div className="ld-list">
               {story.lines.map((l, i) => {
@@ -176,37 +170,63 @@ function LeadView({ story }: { story: Story }) {
               })}
             </div>
           </div>
-          <div className="ld-tide panel" ref={tideRef}>
+          <div className="ld-tide panel">
             <div className="ld-tide-head">
               <span className="label">Readiness to buy</span>
+              <span className="ld-now">
+                <b className="ld-now-v mono">{series[last].toFixed(2)}</b>
+                <span className="ld-now-state">{statusAt[last]}</span>
+              </span>
             </div>
-            {tw > 0 && (
-              <svg width={tw} height={TH} className="ld-tide-svg" aria-hidden>
-                <defs>
-                  <clipPath id="tideClip" className="ld-clip"><rect x="0" y="0" width="0" height={TH} /></clipPath>
-                </defs>
-                <line className="ld-tide-axis" x1={20} x2={tw - 20} y1={TH - 20} y2={TH - 20} />
-                <path className="ld-tide-thresh" d={thrD} />
-                <text className="ld-tide-tlabel" x={xs[xs.length - 1]} y={y(thr[thr.length - 1]) + 18} textAnchor="end">offer line</text>
-                <g clipPath="url(#tideClip)">
-                  <path d={areaD} className="ld-tide-area" />
-                  <path d={pathD} className="ld-tide-line" />
-                </g>
-                {pts.map(([px, py], i) => (story.lines[i].by === 'customer' ? (
-                  <g key={i} className="ld-tide-dot" data-i={i} style={{ transformOrigin: `${px}px ${py}px` }}>
-                    <circle cx={px} cy={py} r={4.5} />
-                    <text x={px} y={py - 10} textAnchor="middle">{series[i].toFixed(2)}</text>
-                  </g>
-                ) : null))}
-                {offerIdx >= 0 && (
-                  <g className="ld-tide-coin" style={{ transformOrigin: `${xs[offerIdx]}px ${y(series[offerIdx])}px` }}>
-                    <circle cx={xs[offerIdx]} cy={y(series[offerIdx])} r={11} />
-                    <text x={xs[offerIdx]} y={y(series[offerIdx]) + 4} textAnchor="middle">$</text>
-                  </g>
+            <div className="ld-tide-body">
+              <div className="ld-tide-plot" ref={tideRef}>
+                {tw > 0 && (
+                  <svg width={tw} height={TH} className="ld-tide-svg" aria-hidden>
+                    <defs>
+                      <clipPath id="tideClip" className="ld-clip"><rect x="0" y="0" width="0" height={TH} /></clipPath>
+                    </defs>
+                    {[0, 0.5, 1].map((v) => (
+                      <g key={v} className="ld-tide-grid">
+                        <line x1={PAD_L} x2={tw - PAD_R / 2} y1={y(v)} y2={y(v)} />
+                        <text x={PAD_L - 10} y={y(v) + 4} textAnchor="end">{v === 0.5 ? '0.5' : String(v)}</text>
+                      </g>
+                    ))}
+                    <path className="ld-tide-thresh" d={thrD} />
+                    <text className="ld-tide-tlabel" x={xs[last]} y={y(thr[last]) - 8} textAnchor="end">offer line {thr[last].toFixed(2)}</text>
+                    <g clipPath="url(#tideClip)">
+                      <path d={areaD} className="ld-tide-area" />
+                      <path d={pathD} className="ld-tide-line" />
+                    </g>
+                    {pts.map(([px, py], i) => (story.lines[i].by === 'customer' ? (
+                      <g key={i} className="ld-tide-dot" data-i={i} style={{ transformOrigin: `${px}px ${py}px` }}>
+                        <circle cx={px} cy={py} r={5} />
+                        <text x={px} y={py < PAD_T + 20 ? py + 20 : py - 11} textAnchor="middle">{series[i].toFixed(2)}</text>
+                      </g>
+                    ) : null))}
+                    {offerIdx >= 0 && (
+                      <g className="ld-tide-coin" style={{ transformOrigin: `${xs[offerIdx]}px ${y(series[offerIdx])}px` }}>
+                        <circle cx={xs[offerIdx]} cy={y(series[offerIdx])} r={11} />
+                        <text x={xs[offerIdx]} y={y(series[offerIdx]) + 4} textAnchor="middle">$</text>
+                      </g>
+                    )}
+                    <g className="ld-tide-cursor"><line x1={0} x2={0} y1={PAD_T - 8} y2={y(0)} /></g>
+                  </svg>
                 )}
-                <g className="ld-tide-cursor"><line x1={0} x2={0} y1={8} y2={TH - 20} /></g>
-              </svg>
-            )}
+              </div>
+              <ol className="ld-chgs" aria-label="What moved readiness">
+                <li className="ld-chgs-head label">What moved it</li>
+                {changes.map((c) => {
+                  const d = c.to - c.from;
+                  return (
+                    <li key={c.id} className="ld-chg" data-at={c.id}>
+                      <span className={`ld-delta ${d > 0.005 ? 'up' : d < -0.005 ? 'down' : 'flat'}`}>{d > 0.005 ? '+' : d < -0.005 ? '−' : '±'}{Math.abs(d).toFixed(2)}</span>
+                      <span className="ld-chg-to mono">→ {c.to.toFixed(2)}</span>
+                      <span className="ld-chg-q">“{c.quote}”</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </div>
         </section>
 

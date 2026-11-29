@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Users, Phone, MessageCircle, Mail, Check, Play, Ticket, ChevronDown, Upload, FileText, X, ArrowRight } from 'lucide-react';
 import { go, type Route } from '../lib/store';
 import { gsap, rise } from '../lib/motion';
@@ -238,22 +239,36 @@ function Reading({ label, ms, onDone }: { label: string; ms: number; onDone: () 
 }
 
 /**
- * The run grows out of the button: the stage's view transition reveals Live run as a circle that starts at the
- * button's size and centre and opens to the whole stage (CSS `html.vt-grow`), while the path stays underneath.
+ * START becomes the run, in three overlapping moves (one view transition, driven step by step):
+ *  1. the button itself flies up and turns into the agent badge at the top of the board
+ *     (shared element `run-core`: START here, `.rn-orb` on Live run);
+ *  2. the path of steps slides up and away, so nothing is covered;
+ *  3. the board opens out of the agent badge as a growing circle; the customers then fly out of it.
  * Without View Transitions (or in QA / Reduce Motion) it is a plain switch.
  */
+type VT = { ready: Promise<void>; finished: Promise<void> };
 function launch(btn: HTMLElement) {
-  const stage = document.querySelector('.stage');
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => VT };
+  if (!doc.startViewTransition || quiet()) { go('run', 'running'); return; }
   const root = document.documentElement;
-  if (stage && !quiet()) {
-    const s = stage.getBoundingClientRect(), b = btn.getBoundingClientRect();
-    root.style.setProperty('--vt-x', `${Math.round(b.left + b.width / 2 - s.left)}px`);
-    root.style.setProperty('--vt-y', `${Math.round(b.top + b.height / 2 - s.top)}px`);
-    root.style.setProperty('--vt-r', `${Math.round(b.width / 2)}px`);
-    root.classList.add('vt-grow');
-    window.setTimeout(() => root.classList.remove('vt-grow'), 1200);
-  }
-  go('run', 'running');
+  const stage = document.querySelector('.stage') as HTMLElement | null;
+  btn.style.setProperty('view-transition-name', 'run-core');
+  root.classList.add('vt-launch');
+  let at = { x: 0, y: 0 };
+  const vt = doc.startViewTransition(() => {
+    flushSync(() => go('run', 'running', undefined, { plain: true }));
+    // where the agent badge landed on the new page, relative to the stage
+    const orb = document.querySelector('.rn-orb'), s = stage?.getBoundingClientRect();
+    if (orb && s) { const o = orb.getBoundingClientRect(); at = { x: o.left + o.width / 2 - s.left, y: o.top + o.height / 2 - s.top }; }
+  });
+  vt.ready.then(() => {
+    const ease = 'cubic-bezier(0.22, 0.61, 0.36, 1)';
+    root.animate({ transform: ['translateY(0)', 'translateY(-56px)'], opacity: [1, 0] },
+      { duration: 320, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'both', pseudoElement: '::view-transition-old(stage)' });
+    root.animate({ clipPath: [`circle(24px at ${at.x}px ${at.y}px)`, `circle(150% at ${at.x}px ${at.y}px)`] },
+      { duration: 760, delay: 260, easing: ease, fill: 'both', pseudoElement: '::view-transition-new(stage)' });
+  }).catch(() => {});
+  vt.finished.finally(() => root.classList.remove('vt-launch'));
 }
 
 /** the button grows out of the end of the path */

@@ -139,10 +139,8 @@
   .la-start-core { width: 106px; height: 106px; }
 }
 
-/* START → Live run: the run opens as a circle out of the button (see launch() in Launch.tsx) */
-html.vt-grow::view-transition-old(stage) { animation: none; }
-html.vt-grow::view-transition-new(stage) { animation: la-grow 720ms var(--ease-out) both; }
-@keyframes la-grow {
-  from { clip-path: circle(var(--vt-r, 64px) at var(--vt-x, 50%) var(--vt-y, 50%)); }
-  to { clip-path: circle(150% at var(--vt-x, 50%) var(--vt-y, 50%)); }
-}
+/* START → Live run (launch() in Launch.tsx drives the stage with the Web Animations API):
+   the button flies into the agent badge, the path slides away, the board opens out of the badge */
+html.vt-launch::view-transition-old(stage), html.vt-launch::view-transition-new(stage) { animation: none; }
+html.vt-launch::view-transition-group(run-core) { animation-duration: 560ms; animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1); z-index: 2; }
+html.vt-launch::view-transition-old(run-core), html.vt-launch::view-transition-new(run-core) { animation-duration: 560ms; height: 100%; object-fit: contain; }

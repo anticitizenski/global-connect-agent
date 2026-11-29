@@ -100,7 +100,9 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
     rise(tl, q('.rn-head > *'), 0);
     rise(tl, q('.rn-lane-head'), 0.15, { stagger: 0.06 });
     rise(tl, q('.rn-feed-head'), 0.2);
-    tl.fromTo(q('.rn-orb'), { scale: 0.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: D.large, ease: 'out' }, 0.1);
+    // launched from START: the badge arrives by flying out of the button, so it is simply there
+    if (document.documentElement.classList.contains('vt-launch')) tl.set(q('.rn-orb'), { autoAlpha: 1, scale: 1 }, 0);
+    else tl.fromTo(q('.rn-orb'), { scale: 0.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: D.large, ease: 'out' }, 0.1);
     const step = apiChange ? 0.16 : 0.3;
     const start = 0.4;
     const counts: Record<string, number> = { sold: 0, think: 0, human: 0, untouched: 0 };
@@ -115,27 +117,24 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
       gsap.set(tok, { left: tx, top: ty, width: s.width });
       const t = animated ? start + i * step : 0;
       if (animated) {
-        tl.fromTo(tok,
-          { x: ox - tx - s.width / 2, y: oy - ty - 20, scale: 0.25, autoAlpha: 0 },
-          {
-            motionPath: { path: [{ x: ox - tx - s.width / 2, y: oy - ty - 20 }, { x: (ox - tx - s.width / 2) * 0.45, y: Math.min(oy - ty, 0) - 60 }, { x: 0, y: 0 }], curviness: 1.1 },
-            scale: 1, autoAlpha: 1, duration: 0.85, ease: 'move', immediateRender: true,
-          }, t);
-        tl.fromTo(q('.rn-orb-ring'), { scale: 1, autoAlpha: 0.7 }, { scale: 1.9, autoAlpha: 0, duration: 0.5, ease: 'out', immediateRender: false }, t);
-        tl.fromTo(tok, { '--land': 0 }, { '--land': 1, duration: 0.4, ease: 'out', immediateRender: false }, t + 0.85);
+        // a customer appears right where they belong: a short rise in their lane, no flight across the board
+        // (one tween per card keeps it light; at thousands of leads the lanes would show counts, not every card)
+        void ox; void oy;
+        tl.fromTo(tok, { y: 6, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.32, ease: 'out', immediateRender: true }, t);
+        tl.fromTo(q('.rn-orb-ring'), { scale: 1, autoAlpha: 0.5 }, { scale: 1.6, autoAlpha: 0, duration: 0.45, ease: 'out', immediateRender: false }, t);
+        tl.fromTo(tok, { '--land': 0 }, { '--land': 1, duration: 0.4, ease: 'out', immediateRender: false }, t + 0.2);
+        const land = t + 0.25;
         counts[l.lane]++;
         const el = laneCount.current[l.lane];
-        if (el) tl.set(el, { textContent: String(counts[l.lane]) }, t + 0.85);
+        if (el) tl.set(el, { textContent: String(counts[l.lane]) }, land);
         if (l.lane === 'sold') {
-          const before = rev;
           rev += l.order?.amount ?? PRICE[l.tier];
-          tl.to(revObj, { v: rev, duration: 0.5, ease: 'power2.out', onUpdate: () => { if (revRef.current) revRef.current.textContent = fmtUsd(revObj.v); } }, t + 0.85);
-          void before;
-          tl.fromTo(q(`.rn-tok[data-id="${l.id}"] .rn-tok-stamp`), { scale: 1.06, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.16, ease: 'out' }, t + 0.95);
+          tl.to(revObj, { v: rev, duration: 0.5, ease: 'power2.out', onUpdate: () => { if (revRef.current) revRef.current.textContent = fmtUsd(revObj.v); } }, land);
+          tl.fromTo(q(`.rn-tok[data-id="${l.id}"] .rn-tok-stamp`), { scale: 1.06, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.16, ease: 'out' }, land + 0.1);
         }
-        if (waitRef.current) tl.set(waitRef.current, { textContent: String(rows.length - i - 1) }, t + 0.2);
+        if (waitRef.current) tl.set(waitRef.current, { textContent: String(rows.length - i - 1) }, t);
         const ev = q(`.rn-ev[data-i="${i}"]`)[0];
-        if (ev) tl.fromTo(ev, { autoAlpha: 0, height: 0, paddingTop: 0, paddingBottom: 0, borderBottomWidth: 0 }, { autoAlpha: 1, height: 'auto', paddingTop: 6, paddingBottom: 6, borderBottomWidth: 1, duration: 0.35, ease: 'out' }, t + 0.8);
+        if (ev) tl.fromTo(ev, { autoAlpha: 0, height: 0, paddingTop: 0, paddingBottom: 0, borderBottomWidth: 0 }, { autoAlpha: 1, height: 'auto', paddingTop: 6, paddingBottom: 6, borderBottomWidth: 1, duration: 0.35, ease: 'out' }, land);
       } else {
         tl.fromTo(tok, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: D.medium }, 0.2 + i * 0.02);
         q(`.rn-ev[data-i="${i}"]`).forEach((ev: Element) => tl.set(ev, { autoAlpha: 1, height: 'auto' }, 0.2));
@@ -177,7 +176,7 @@ function RunView({ state }: { state: 'running' | 'done' | 'ratelimit' | 'apichan
       <div className="rn-body">
         <section className="rn-board" ref={boardRef}>
           <div className="rn-orb-row">
-            <div className="rn-orb">
+            <div className="rn-orb" style={{ ['viewTransitionName' as string]: 'run-core' }}>
               <span className="rn-orb-ring" />
               <span className="rn-orb-core"><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden><path d="M9 22.5 16 9.5l7 13" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /><path d="M12.2 17.6h7.6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg></span>
               <span className="rn-orb-text">{state === 'done' || state === 'ratelimit' ? 'Run complete' : 'Agent'}</span>

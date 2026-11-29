@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { X, BadgeCheck, Hourglass, ShieldCheck, Hand } from 'lucide-react';
+import { X, BadgeCheck, Hourglass, ShieldCheck, Hand, Server, Cpu, User, Bot } from 'lucide-react';
 import { type Route } from '../lib/store';
 import { gsap, D, rise, count } from '../lib/motion';
 import { useScene } from '../lib/mock';
@@ -11,6 +11,8 @@ import './receipt.css';
 
 const BY_ORDER: By[] = ['server', 'code', 'customer', 'human', 'model'];
 const DOT: Record<By, string> = { ...BY_COLOR, human: 'var(--human)' };
+/** who decided a line, as a small badge on the timeline */
+const BY_ICON: Record<By, typeof Server> = { server: Server, code: Cpu, customer: User, human: Hand, model: Bot };
 
 function useHeight(ref: React.RefObject<HTMLElement | null>) {
   const [s, set] = useState<string | null>(null);
@@ -135,19 +137,25 @@ export function Receipt({ route, onBack }: { route: Route; onBack?: () => void }
                     <div className="rc-who-row faint"><span>{def.lead.segment} · {def.lead.city}</span><span>{def.lead.tier}</span></div>
                   </div>
                 </div>
-                {def.lines.map((l, i) => (
+                {def.lines.map((l, i) => {
+                  // the time is printed only when it changes, so a burst of checks reads as one moment
+                  const newTime = i === 0 || def.lines[i - 1].t !== l.t;
+                  const Icon = l.kind === 'refused' ? X : l.kind === 'gate' ? Hand : BY_ICON[l.by];
+                  return (
                   <div key={i} className={`rc-step rc-line${l.kind ? ` ${l.kind}` : ''}`}>
-                    <div className={`rc-ink rc-grid${l.note ? '' : ' wide'}`}>
-                      <span className="rc-t mono">{l.t}</span>
-                      <span className="rc-dot" style={{ background: DOT[l.by] }} title={BY_INFO[l.by].name} />
-                      <span className="rc-what">
-                        {l.kind === 'refused' && <X size={15} strokeWidth={3} className="rc-x" aria-label="not used" />}
-                        {l.kind === 'gate' && <Hand size={15} strokeWidth={2.4} className="rc-hand" aria-hidden />}
-                        {l.what}
+                    <div className="rc-ink rc-row">
+                      <span className="rc-badge" style={{ ['--by' as string]: DOT[l.by] }} title={`${BY_INFO[l.by].name} · ${BY_INFO[l.by].role}`}>
+                        <Icon size={14} strokeWidth={l.kind === 'refused' ? 3 : 2.2} aria-hidden />
                       </span>
-                      <span className="mono rc-id">{l.id}</span>
-                      <span className="rc-via mono">{l.via}</span>
-                      {l.note && <span className="mono rc-note">{l.note}</span>}
+                      <span className="rc-main">
+                        <span className="rc-what">{l.what}{l.kind === 'refused' && <span className="rc-off">not used</span>}</span>
+                        <span className="rc-via"><span className="mono">{l.via}</span></span>
+                      </span>
+                      <span className="rc-end">
+                        <span className="mono rc-id">{l.id}</span>
+                        {l.note && <span className="mono rc-note">{l.note}</span>}
+                        {newTime && <span className="rc-t mono">{l.t}</span>}
+                      </span>
                     </div>
                     {l.stamp && (
                       <span className={`rc-stamp ${l.kind}`}>
@@ -156,7 +164,8 @@ export function Receipt({ route, onBack }: { route: Route; onBack?: () => void }
                       </span>
                     )}
                   </div>
-                ))}
+                  );
+                })}
                 <div className="rc-step rc-total">
                   <div className="rc-ink rc-total-grid">
                     <span className="rc-verdict">{isZero && <ShieldCheck size={18} strokeWidth={2.4} aria-hidden />}{def.verdict}</span>

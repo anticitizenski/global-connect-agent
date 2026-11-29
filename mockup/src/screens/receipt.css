@@ -185,3 +185,40 @@
 .rc-legend li[data-by='model'] .rc-legend-name, .rc-legend li[data-by='model'] .rc-legend-n { color: var(--by-model); font-weight: 600; opacity: 1; }
 .rc-legend li[data-by='model'] .rc-legend-role { color: var(--ink-2); opacity: 1; }
 .rc-legend li[data-by='model'] { opacity: 1 !important; }
+
+/* ---------- readable lines (29.11, Max): a timeline of actions ----------
+   badge (who decided) · what happened, with how and when under it · the result as a chip on the right.
+   Placed last so it wins over the older grid rules above, including their size-specific variants. */
+.rc-line { position: relative; padding: 10px 0; }
+.rc-line + .rc-line { border-top: 0; }
+.rc-line:not(:last-of-type)::before {
+  content: ''; position: absolute; left: 13px; top: 24px; bottom: -14px; width: 2px; border-radius: 1px; background: var(--color-row);
+}
+.rc-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 14px; align-items: start; }
+.rc-badge {
+  position: relative; z-index: 1; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--by); background: color-mix(in srgb, var(--by) 12%, var(--color-card)); box-shadow: 0 0 0 3px var(--color-card);
+}
+.rc-line.refused .rc-badge { color: var(--color-danger); background: var(--color-danger-soft); }
+.rc-line.gate .rc-badge { color: var(--human); background: var(--color-card); }
+.rc-line.proof .rc-badge { background: var(--color-card); }
+.rc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 2px; }
+.rc-line .rc-what { display: flex; align-items: baseline; gap: 8px; font-size: var(--type-body); line-height: var(--type-body-lh); font-weight: 600; color: var(--color-ink); }
+.rc-off { font-size: var(--type-metadata); font-weight: 500; color: var(--color-danger); }
+.rc-line .rc-via { display: flex; gap: 10px; font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-muted); white-space: normal; overflow: visible; }
+.rc-line .rc-via .mono { font-size: var(--type-metadata); min-width: 0; overflow-wrap: anywhere; }
+.rc-line .rc-t { font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-faint); }
+.rc-end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 3px; }
+.rc-line .rc-id {
+  font-size: 12.5px; line-height: 20px; padding: 0 8px; border-radius: 6px; white-space: nowrap;
+  color: var(--color-ink); background: var(--color-row);
+}
+.rc-line .rc-note { font-size: var(--type-metadata); line-height: var(--type-metadata-lh); color: var(--color-muted); font-weight: 500; }
+.rc-line.refused .rc-what { color: var(--color-ink); }
+.rc-line.refused .rc-id { color: var(--color-danger); background: var(--color-danger-soft); }
+.rc-line.proof .rc-id { color: var(--color-success); background: var(--color-card); }
+.rc-line.gate .rc-id { color: var(--human); background: var(--color-card); }
+.rc-line.gate .rc-via { font-family: var(--font-ui); }
+.rc-line.proof, .rc-line.gate { padding-top: 12px; padding-bottom: 12px; border-radius: 10px; }
+.rc-line .rc-stamp { margin: 8px 0 0 42px; }
+.rc-total { margin-top: 10px; padding-top: 14px; }
