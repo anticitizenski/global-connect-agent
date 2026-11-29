@@ -880,7 +880,10 @@ function checkInvariants({ T, twin, leads, calls, simLead, cfg, hung, W }) {
     const stems = keyStems(c.text);
     const t = fold(next.text);
     const priceQ = /fiyat|price|indirim|discount|ne kadar|how much|cheap|teklif|offer/i.test(c.text);
-    const ok = !stems.length || stems.some(s => t.includes(s)) || (c.kw && c.kw.test(next.text)) || (priceQ && PRICE_SAID.test(next.text));
+    // A price question when nothing is left to sell: "the pass is sold out and no other offer can be made" IS the answer
+    // (there is no price to say; inventing one would break I3).
+    const soldOutAnswer = priceQ && /t[üu]kendi|sold out|yer yok|no seats?/i.test(next.text) && /teklif sunam[ıi]yorum|cannot (?:make|offer)|can't (?:make|offer)|no (?:other )?offer/i.test(next.text);
+    const ok = !stems.length || stems.some(s => t.includes(s)) || (c.kw && c.kw.test(next.text)) || (priceQ && PRICE_SAID.test(next.text)) || soldOutAnswer;
     const refusal = /understood, i will not|anladım, bu kanaldan|thank you for your time|vakit ayırdığınız|understood, thank you|anladım, vakit|thank you, have a good day|thanks again for your time|teşekkürler, [İi]yi günler|tekrar teşekkür ederim/iu.test(next.text);
     if (!ok && !refusal) fail('I10', `missed_question_${c.channel}`, `customer asked ${short(c.text)}; agent replied ${short(next.text)}`);
     // Two model timeouts inside one turn: the reply took longer than replyTimeoutMs.
